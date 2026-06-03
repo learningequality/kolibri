@@ -43,12 +43,19 @@ logger = logging.getLogger(__name__)
 
 CACHE_SHARDS = 8
 
+# A WAL-mode SQLite connection holds the database and its -wal file open. On POSIX
+# those are two descriptors, but Windows opens files as Win32 handles, which don't
+# count against the 512-descriptor limit reported there.
+FDS_PER_SQLITE_CONNECTION = 2 if os.name == "posix" else 1
+
 # file descriptors per thread
 FD_PER_THREAD = sum(
     (
         5,  # minimum allowance
-        1 + len(ADDITIONAL_SQLITE_DATABASES),  # DBs assuming SQLite
-        CACHE_SHARDS,  # assuming diskcache
+        FDS_PER_SQLITE_CONNECTION
+        * (1 + len(ADDITIONAL_SQLITE_DATABASES)),  # DBs assuming SQLite
+        FDS_PER_SQLITE_CONNECTION
+        * CACHE_SHARDS,  # assuming diskcache, whose shards are WAL-mode SQLite
     )
 )
 

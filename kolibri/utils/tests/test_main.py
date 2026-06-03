@@ -3,6 +3,7 @@ Tests for `kolibri.utils.main` module.
 """
 
 import os
+import sqlite3
 import subprocess
 import sys
 import unittest
@@ -12,7 +13,9 @@ from unittest.mock import patch
 
 import pytest
 from django.conf import settings
+from django.db import connection
 from django.db.utils import OperationalError
+from django.test import TransactionTestCase
 from morango.models import InstanceIDModel
 
 import kolibri
@@ -285,3 +288,46 @@ def test_manage_command_initializes_a_fresh_home(tmp_path):
         timeout=300,
     )
     assert result.returncode == 0, result.stdout
+
+
+class MigrateDatabasesTestCase(TransactionTestCase):
+    databases = "__all__"
+
+    def setUp(self):
+        if connection.vendor != "sqlite":
+            self.skipTest("SQLite-specific behaviour")
+        cursor = connection.cursor()
+        cursor.execute(
+            "CREATE TABLE optimize_probe (id INTEGER PRIMARY KEY, tag INTEGER)"
+        )
+        cursor.execute("CREATE INDEX optimize_probe_tag ON optimize_probe (tag)")
+        cursor.executemany(
+            "INSERT INTO optimize_probe (tag) VALUES (%s)",
+            [(i % 10,) for i in range(100)],
+        )
+        self.addCleanup(self._drop_probe)
+
+    def _drop_probe(self):
+        connection.cursor().execute("DROP TABLE optimize_probe")
+
+    def _has_planner_stats(self):
+        cursor = connection.cursor()
+        cursor.execute(
+            "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='sqlite_stat1'"
+        )
+        if not cursor.fetchone()[0]:
+            return False
+        cursor.execute("SELECT count(*) FROM sqlite_stat1 WHERE tbl = 'optimize_probe'")
+        return cursor.fetchone()[0] > 0
+
+    def test_migrate_databases_refreshes_planner_statistics(self):
+        if sqlite3.sqlite_version_info < (3, 32, 0):
+            self.skipTest("Below SQLite 3.32 the vacuum task refreshes statistics")
+        self.assertFalse(self._has_planner_stats())
+        main._migrate_databases()
+        self.assertTrue(self._has_planner_stats())
+
+    def test_migrate_databases_leaves_unbounded_analyze_to_the_vacuum_task(self):
+        with patch("sqlite3.sqlite_version_info", (3, 31, 1)):
+            main._migrate_databases()
+        self.assertFalse(self._has_planner_stats())
