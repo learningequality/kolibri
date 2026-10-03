@@ -1,7 +1,10 @@
 import { render, screen, waitFor } from '@testing-library/vue';
+import userEvent from '@testing-library/user-event';
 import VueRouter from 'vue-router';
 import client from 'kolibri/client';
+import { createTranslator } from 'kolibri/utils/i18n';
 import { pageLoading } from 'kolibri-common/composables/usePageLoading';
+import classesRoutes from '../../../routes/classesRoutes';
 import store from '../../../store';
 import { ClassesPageNames, PageNames } from '../../../constants';
 import ExamPage from '../index.vue';
@@ -13,6 +16,10 @@ jest.mock('kolibri/utils/appError');
 const CLASS_ID = 'class-id';
 const EXAM_ID = 'exam-id';
 const QUESTION = { item: 'exercise-id:question-id', exercise_id: 'exercise-id', question_id: 'q' };
+const { nextQuestion$ } = createTranslator(ExamPage.name, ExamPage.$trs);
+const EXAM_VIEWER_META = classesRoutes.find(
+  route => route.name === ClassesPageNames.EXAM_VIEWER,
+).meta;
 const PREVIOUS_QUIZ = { id: 'previous-quiz', title: 'Previous quiz' };
 
 function makeRouter() {
@@ -22,6 +29,7 @@ function makeRouter() {
       {
         name: ClassesPageNames.EXAM_VIEWER,
         path: '/classes/:classId/exam/:examId/:questionNumber',
+        meta: EXAM_VIEWER_META,
       },
       {
         name: ClassesPageNames.EXAM_REPORT_VIEWER,
@@ -75,6 +83,35 @@ describe('ExamPage', () => {
     await waitFor(() =>
       expect(router.currentRoute.path).toBe(`/classes/${CLASS_ID}/examReport/${EXAM_ID}/0/0/0`),
     );
+  });
+
+  it('keeps focus on Next when it moves to the next question', async () => {
+    store.commit('examViewer/SET_STATE', {
+      exam: {
+        id: EXAM_ID,
+        title: 'Quiz',
+        question_count: 2,
+        question_sources: [{ section_id: 's', section_title: '', questions: [QUESTION, QUESTION] }],
+      },
+      questions: [QUESTION, QUESTION],
+      contentNodeMap: {},
+      questionNumber: 0,
+    });
+    pageLoading.value = false;
+    const router = makeRouter();
+    await router.push({
+      name: ClassesPageNames.EXAM_VIEWER,
+      params: { classId: CLASS_ID, examId: EXAM_ID, questionNumber: 0 },
+    });
+    render(ExamPage, { store, routes: router });
+    const next = await screen.findByRole('button', { name: nextQuestion$() });
+
+    next.focus();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(router.currentRoute.params.questionNumber).toBe(1));
+    await global.flushPromises();
+
+    expect(next).toHaveFocus();
   });
 
   describe('while the page loads', () => {
