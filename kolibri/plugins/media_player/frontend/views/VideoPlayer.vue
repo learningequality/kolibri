@@ -472,6 +472,7 @@
   /deep/ .custom-skin {
     $button-height-normal: 40px;
     $button-font-size-normal: 24px;
+
     @include font-family-noto;
 
     font-size: $video-player-font-size;
@@ -484,8 +485,8 @@
 
     /* Seek Bar */
     .vjs-progress-control {
-      height: initial;
       visibility: inherit;
+      height: initial;
       opacity: inherit;
 
       .vjs-progress-holder {
@@ -595,8 +596,8 @@
 
     /* Fixes volume panel appearing on hover. */
     .vjs-volume-vertical {
-      pointer-events: none;
       visibility: inherit;
+      pointer-events: none;
     }
 
     .vjs-volume-panel-vertical:hover .vjs-volume-vertical {
@@ -604,14 +605,14 @@
     }
 
     .vjs-mute-control:focus-visible ~ .vjs-volume-vertical {
-      pointer-events: auto;
       visibility: visible;
+      pointer-events: auto;
       opacity: 1;
     }
 
     .vjs-volume-vertical:focus-within {
-      pointer-events: auto;
       visibility: visible;
+      pointer-events: auto;
       opacity: 1;
     }
 
@@ -619,8 +620,8 @@
       position: absolute;
       top: calc(100% + 6px);
       left: 50%;
-      white-space: nowrap;
       visibility: hidden;
+      white-space: nowrap;
       transform: translateX(-50%);
     }
 
