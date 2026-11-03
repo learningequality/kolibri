@@ -14,7 +14,10 @@
         @shouldFocusLastEl="focusLastEl"
       >
         <section
+          ref="dialog"
           class="side-panel"
+          role="dialog"
+          aria-modal="true"
           :style="sidePanelStyles"
           :aria-label="ariaLabel"
         >
@@ -79,9 +82,10 @@
 
 <script>
 
-  import { ref } from 'vue';
+  import { onMounted, onUpdated, ref } from 'vue';
   import { get } from '@vueuse/core';
   import throttle from 'lodash/throttle';
+  import uniqueId from 'lodash/uniqueId';
   import Backdrop from 'kolibri/components/Backdrop';
   import commonCoreStrings from 'kolibri/uiText/commonCoreStrings';
   import useKResponsiveWindow from 'kolibri-design-system/lib/composables/useKResponsiveWindow';
@@ -93,7 +97,7 @@
       Backdrop,
     },
     mixins: [commonCoreStrings],
-    setup() {
+    setup(props) {
       useReturnFocusOnUnmount();
       const { windowBreakpoint } = useKResponsiveWindow();
 
@@ -105,12 +109,33 @@
 
       const handleScroll = throttle(_handleScroll, 100);
 
+      const dialog = ref(null);
+      const fixedHeader = ref(null);
+
+      function labelByHeaderHeading() {
+        const heading =
+          !props.ariaLabel && fixedHeader.value.querySelector('h1, h2, h3, h4, h5, h6');
+        if (!heading) {
+          dialog.value.removeAttribute('aria-labelledby');
+          return;
+        }
+        if (!heading.id) {
+          heading.id = uniqueId('side-panel-title-');
+        }
+        dialog.value.setAttribute('aria-labelledby', heading.id);
+      }
+
+      onMounted(labelByHeaderHeading);
+      onUpdated(labelByHeaderHeading);
+
       return {
         /* Will be calculated in mounted() as it will get the height of the fixedHeader then */
         // @type {RefImpl<number>}
         windowBreakpoint,
         isScrolled,
         handleScroll,
+        dialog,
+        fixedHeader,
       };
     },
     props: {
