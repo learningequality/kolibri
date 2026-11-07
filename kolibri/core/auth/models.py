@@ -1700,13 +1700,10 @@ class Role(AbstractFacilityDataModel):
                     kind=role_kinds.COACH,
                 ).delete()
             result = super().delete(**kwargs)
-            user = self.user
-            user.refresh_from_db(fields=["picture_password"])
-            if user.picture_password is None and not user.roles.exists():
-                # Deferred to avoid circular import: picture_passwords.py imports from models.py
-                from .utils.picture_passwords import assign_picture_password_if_enabled  # noqa: PLC0415
+            # Deferred to avoid circular import: picture_passwords.py imports from models.py
+            from .utils.picture_passwords import assign_picture_password_if_unprivileged  # noqa: PLC0415
 
-                assign_picture_password_if_enabled(user, user.facility)
+            assign_picture_password_if_unprivileged(self.user)
             return result
 
 
