@@ -1,6 +1,7 @@
-import { render, waitFor } from '@testing-library/vue';
+import { render, screen, waitFor } from '@testing-library/vue';
 import VueRouter from 'vue-router';
 import client from 'kolibri/client';
+import { pageLoading } from 'kolibri-common/composables/usePageLoading';
 import store from '../../../store';
 import { ClassesPageNames, PageNames } from '../../../constants';
 import ExamPage from '../index.vue';
@@ -12,6 +13,7 @@ jest.mock('kolibri/utils/appError');
 const CLASS_ID = 'class-id';
 const EXAM_ID = 'exam-id';
 const QUESTION = { item: 'exercise-id:question-id', exercise_id: 'exercise-id', question_id: 'q' };
+const PREVIOUS_QUIZ = { id: 'previous-quiz', title: 'Previous quiz' };
 
 function makeRouter() {
   return new VueRouter({
@@ -25,8 +27,19 @@ function makeRouter() {
         name: ClassesPageNames.EXAM_REPORT_VIEWER,
         path: '/classes/:classId/examReport/:examId/:tryIndex/:questionNumber/:questionInteraction',
       },
+      { name: ClassesPageNames.CLASS_ASSIGNMENTS, path: '/classes/:classId' },
     ],
   });
+}
+
+async function renderExamPage(examId) {
+  const router = makeRouter();
+  await router.push({
+    name: ClassesPageNames.EXAM_VIEWER,
+    params: { classId: CLASS_ID, examId, questionNumber: 0 },
+  });
+  store.commit('examViewer/SET_STATE', { exam: PREVIOUS_QUIZ, questions: [] });
+  render(ExamPage, { store, routes: router });
 }
 
 describe('ExamPage', () => {
@@ -62,5 +75,23 @@ describe('ExamPage', () => {
     await waitFor(() =>
       expect(router.currentRoute.path).toBe(`/classes/${CLASS_ID}/examReport/${EXAM_ID}/0/0/0`),
     );
+  });
+
+  describe('while the page loads', () => {
+    beforeEach(() => {
+      pageLoading.value = true;
+    });
+
+    it('renders no heading for the previous quiz while the next one loads', async () => {
+      await renderExamPage('next-quiz');
+      expect(screen.queryByRole('heading', { name: PREVIOUS_QUIZ.title })).not.toBeInTheDocument();
+    });
+
+    it('renders the h1 for the stored quiz when it is the one opened', async () => {
+      await renderExamPage(PREVIOUS_QUIZ.id);
+      expect(
+        screen.getByRole('heading', { level: 1, name: PREVIOUS_QUIZ.title }),
+      ).toBeInTheDocument();
+    });
   });
 });
