@@ -49,8 +49,28 @@ function wrapPerseusMessages(translatorObject, untranslatedMessages = {}) {
   return new PerseusMessageWrapper(translatorObject, untranslatedMessages);
 }
 
+// @khanacademy/kas, which scores expression answers, parses only these names, not translations
+// such as `sen` or `tg`.
+const MATH_INPUT_FUNCTION_NAMES = ['sin', 'cos', 'tan'];
+
+function wrapMathInputMessages(messages) {
+  if (window.Proxy) {
+    return new Proxy(messages, {
+      get: function (target, prop) {
+        return MATH_INPUT_FUNCTION_NAMES.includes(prop) ? prop : target[prop];
+      },
+    });
+  }
+  const functionNames = {};
+  for (const name of MATH_INPUT_FUNCTION_NAMES) {
+    functionNames[name] = { value: name, enumerable: true };
+  }
+  return Object.create(messages, functionNames);
+}
+
 module.exports = {
   replacePiText,
   revertPiText,
+  wrapMathInputMessages,
   wrapPerseusMessages,
 };

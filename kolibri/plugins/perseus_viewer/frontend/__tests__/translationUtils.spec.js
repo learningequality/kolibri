@@ -2,7 +2,7 @@ import { mockStrings as perseusMockStrings } from '@khanacademy/perseus/strings'
 import { mockStrings as mathInputMockStrings } from '@khanacademy/math-input/strings';
 import { createTranslator } from 'kolibri/utils/i18n';
 import perseusTranslator from '../translator';
-import { wrapPerseusMessages } from '../translationUtils';
+import { wrapMathInputMessages, wrapPerseusMessages } from '../translationUtils';
 
 describe('wrapPerseusMessages', () => {
   describe.each([
@@ -65,5 +65,38 @@ describe('wrapPerseusMessages', () => {
     it.each(calledKeys)('resolves %s, which Perseus calls, to a function', key => {
       expect(strings[key]).toEqual(expect.any(Function));
     });
+  });
+});
+
+describe.each([
+  ['with Proxy', window.Proxy],
+  ['without Proxy', undefined],
+])('wrapMathInputMessages %s', (_label, proxy) => {
+  function mathInputMessages(translations) {
+    const translator = { _defaultMessages: {} };
+    for (const [key, message] of Object.entries(translations)) {
+      translator._defaultMessages[key] = key;
+      translator[`${key}$`] = () => message;
+    }
+    const originalProxy = window.Proxy;
+    try {
+      window.Proxy = proxy;
+      return wrapMathInputMessages(wrapPerseusMessages(translator));
+    } finally {
+      window.Proxy = originalProxy;
+    }
+  }
+
+  it.each([
+    ['ar', { sin: 'جا', cos: 'جتا', tan: 'ظا' }, { sin: 'sin', cos: 'cos', tan: 'tan' }],
+    ['pt', { sin: 'sen', cos: 'cos', tan: 'tg' }, { sin: 'sin', cos: 'cos', tan: 'tan' }],
+    ['el', { sin: 'ημ', cos: 'συν', tan: 'εφ' }, { sin: 'sin', cos: 'cos', tan: 'tan' }],
+  ])('in %s gives the function names math-input writes', (language, translations, names) => {
+    const messages = mathInputMessages(translations);
+    expect({ sin: messages.sin, cos: messages.cos, tan: messages.tan }).toEqual(names);
+  });
+
+  it('passes other messages through', () => {
+    expect(mathInputMessages({ cos: 'جتا', cosine: 'جيب التمام' }).cosine).toBe('جيب التمام');
   });
 });
