@@ -219,7 +219,11 @@ class BulkUserExportManager(JobProgressMixin):
     def run(self):
         # set language for the translation of the messages
         with translation.override(self.locale or settings.LANGUAGE_CODE):
-            self._run()
+            try:
+                self._run()
+            except BulkUserExportError as error:
+                self.update_job_metadata(overall_error=[str(error)])
+                raise
 
     def _run(self):
         storage_filepath = None
@@ -251,7 +255,8 @@ class BulkUserExportManager(JobProgressMixin):
                 ):
                     progress_update(1)
             except (OSError, ValueError) as e:
-                raise BulkUserExportError(MESSAGES[FILE_WRITE_ERROR].format(e)) from e
+                logger.exception("Could not write the user CSV export")
+                raise BulkUserExportError(str(MESSAGES[FILE_WRITE_ERROR])) from e
 
         if self.job:
             self.job.update_metadata(

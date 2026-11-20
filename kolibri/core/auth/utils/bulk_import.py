@@ -98,7 +98,7 @@ MESSAGES = {
         "No default facility exists. Make sure to set up a facility on the  device before importing users and classes",
     ),
     FILE_READ_ERROR: _("Error trying to read csv file: {}"),
-    FILE_WRITE_ERROR: _("Error trying to write csv file: {}"),
+    FILE_WRITE_ERROR: _("Error trying to write csv file"),
     REQUIRED_PASSWORD: _(
         "The password field is required. To leave the password unchanged in existing users, insert an asterisk (*)"
     ),

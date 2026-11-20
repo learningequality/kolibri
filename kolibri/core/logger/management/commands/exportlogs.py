@@ -167,8 +167,9 @@ class Command(AsyncCommand):
                         overwrite=options["overwrite"],
                     ):
                         progress_update(1)
-                except (OSError, ValueError) as e:
-                    self.overall_error = str(MESSAGES[FILE_WRITE_ERROR].format(e))
+                except (OSError, ValueError):
+                    logger.exception("Could not write the %s log export", log_type)
+                    self.overall_error = str(MESSAGES[FILE_WRITE_ERROR])
 
         if job:
             job.extra_metadata["overall_error"] = self.overall_error

@@ -86,8 +86,7 @@ function getExportedCSVsInfo(store) {
       store.commit('SET_FINISHED_SUMMARY_CSV_CREATION', summaryTimeStamp);
     }
     if (data.user != null) {
-      const userTimeStamp = new Date(data.user * 1000);
-      store.commit('SET_FINISH_EXPORT_USERS', userTimeStamp);
+      store.commit('SET_EXPORT_USERS_DATE_CREATED', new Date(data.user));
     }
   });
 }
@@ -99,16 +98,28 @@ function checkTaskStatus(store, newTasks, taskType, taskId, commitStart, commitF
   // if task job has already been fetched, just continually check if its completed
   if (taskId) {
     const task = myNewTasks.find(task => task.id === taskId);
+    if (!task) {
+      return;
+    }
 
-    if (task && task.status === TaskStatuses.COMPLETED) {
+    if (task.status === TaskStatuses.COMPLETED) {
       if (task.type === TaskTypes.EXPORTUSERSTOCSV) {
         store.commit(commitFinish, task.extra_metadata.filename);
       } else {
         store.commit(commitFinish, new Date());
         getExportedCSVsInfo(store);
       }
-      TaskResource.clear(taskId);
+    } else if (task.type === TaskTypes.EXPORTUSERSTOCSV && task.status === TaskStatuses.FAILED) {
+      store.commit(
+        'SET_FAILED_EXPORT_USERS',
+        (task.extra_metadata?.overall_error || []).join('\n'),
+      );
+    } else {
+      return;
     }
+    TaskResource.clear(taskId).catch(error => {
+      logging.error('Could not clear the CSV export task: ', error);
+    });
   } else {
     const running = myNewTasks.filter(task => {
       return (
@@ -122,17 +133,26 @@ function checkTaskStatus(store, newTasks, taskType, taskId, commitStart, commitF
 }
 
 function startExportUsers(store) {
-  if (store.getters.exportingUsers) {
+  if (store.getters.exportingUsers || store.state.exportUsersStarting) {
     return;
   }
+  store.commit('SET_EXPORT_USERS_STARTING', true);
   return TaskResource.startTask({
     type: TaskTypes.EXPORTUSERSTOCSV,
     facility: store.rootGetters.activeFacilityId,
     locale: currentLanguage,
-  }).then(task => {
-    store.commit('START_EXPORT_USERS', task);
-    return task.id;
-  });
+  })
+    .then(task => {
+      store.commit('START_EXPORT_USERS', task);
+      return task.id;
+    })
+    .catch(error => {
+      logging.error('Could not start the user CSV export: ', error);
+      store.commit('SET_FAILED_EXPORT_USERS', '');
+    })
+    .finally(() => {
+      store.commit('SET_EXPORT_USERS_STARTING', false);
+    });
 }
 
 function refreshTaskList(store) {

@@ -1,5 +1,5 @@
 import { set } from 'vue';
-import { CSVGenerationStatuses, UsersExportStatuses } from '../../constants';
+import { CSVGenerationStatuses } from '../../constants';
 import actions from './actions';
 
 function defaultState() {
@@ -16,8 +16,10 @@ function defaultState() {
     facilities: [],
     facilityTaskId: '',
     exportUsersTaskId: '',
-    exportUsersStatus: CSVGenerationStatuses.NO_LOGS_CREATED,
+    exportUsersStarting: false,
     exportUsersDateCreated: null,
+    exportUsersError: null,
+    exportUsersCompleted: false,
   };
 }
 
@@ -50,10 +52,10 @@ export default {
       return state.summaryLogStatus === CSVGenerationStatuses.AVAILABLE;
     },
     exportingUsers(state) {
-      return state.exportUsersStatus === UsersExportStatuses.EXPORTING;
+      return Boolean(state.exportUsersTaskId);
     },
     exported(state) {
-      return state.exportUsersStatus !== CSVGenerationStatuses.NO_LOGS_CREATED;
+      return state.exportUsersDateCreated !== null;
     },
     summaryLogRequest(state) {
       return state.summaryLogRequest;
@@ -99,14 +101,25 @@ export default {
       }
     },
     /*State for export users tasks*/
-    START_EXPORT_USERS(state, payload) {
-      state.exportUsersStatus = UsersExportStatuses.EXPORTING;
-      state.exportUsersTaskId = payload.id;
+    SET_EXPORT_USERS_STARTING(state, starting) {
+      state.exportUsersStarting = starting;
     },
-    SET_FINISH_EXPORT_USERS(state, payload) {
-      state.exportUsersDateCreated = payload;
-      state.exportUsersStatus = UsersExportStatuses.FINISHED;
+    START_EXPORT_USERS(state, payload) {
+      state.exportUsersTaskId = payload.id;
+      state.exportUsersError = null;
+      state.exportUsersCompleted = false;
+    },
+    SET_EXPORT_USERS_DATE_CREATED(state, dateCreated) {
+      state.exportUsersDateCreated = dateCreated;
+    },
+    SET_FINISH_EXPORT_USERS(state, dateCreated) {
+      state.exportUsersCompleted = true;
+      state.exportUsersDateCreated = dateCreated;
       state.exportUsersTaskId = '';
+    },
+    SET_FAILED_EXPORT_USERS(state, error) {
+      state.exportUsersTaskId = '';
+      state.exportUsersError = error;
     },
     /*State for First Log Date*/
     SET_FIRST_LOG_DATE(state, payload) {

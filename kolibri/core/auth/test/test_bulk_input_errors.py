@@ -4,6 +4,7 @@ import io
 import struct
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 from uuid import uuid4
 
 from django.core.files.base import ContentFile
@@ -14,6 +15,7 @@ from django.test import TestCase
 from kolibri.core.auth.models import Classroom
 from kolibri.core.auth.models import Facility
 from kolibri.core.auth.models import FacilityUser
+from kolibri.core.auth.tasks import exportuserstocsv
 from kolibri.core.auth.tasks import importusersfromcsv
 from kolibri.core.auth.test.helpers import clear_process_cache
 from kolibri.core.auth.test.helpers import provision_device
@@ -27,6 +29,7 @@ HEADER = ",".join(fieldnames) + "\n"
 VALID_ROW = ",valid,pass,Valid,LEARNER,,,,,\n"
 NEW_CLASS_ROW = ",valid,pass,Valid,LEARNER,,,,New Class,\n"
 EMPTY_MESSAGE = "The selected file is empty. Select a CSV file that contains users."
+WRITE_ERROR_MESSAGE = "Error trying to write csv file"
 
 
 BOB_ROW = ["", "bob", "pass", "Bob", "LEARNER", "", "", "", "", ""]
@@ -265,6 +268,19 @@ class BulkInputErrorsTest(TestCase):
         )
         return job_storage.get_job(job_id)
 
+    def test_deleted_facility_is_reported_in_queued_jobs(self):
+        import_job = self.enqueue_csv_job(importusersfromcsv, HEADER + VALID_ROW)
+        export_job = self.enqueue_csv_job(exportuserstocsv)
+        facility_id = self.facility.id
+        self.facility.delete()
+        for job in (import_job, export_job):
+            with self.subTest(task=job.func):
+                job.execute()
+                result = job_storage.get_job(job.job_id)
+                self.assertEqual(result.state, State.FAILED)
+                self.assertIn(facility_id, result.extra_metadata["overall_error"][0])
+        self.assertFalse(private_storage.exists(import_job.kwargs["filepath"]))
+
     def test_unparseable_header_is_reported_in_queued_import(self):
         job = self.enqueue_csv_job(importusersfromcsv, '"UUID,USERNAME')
         job.execute()
@@ -274,6 +290,24 @@ class BulkInputErrorsTest(TestCase):
         self.assertIn(
             "unexpected end of data", result.extra_metadata["overall_error"][0]
         )
+
+    def test_export_write_error_hides_os_error(self):
+        job = self.enqueue_csv_job(exportuserstocsv)
+        disk_error = OSError("Disk error: /private/path")
+        with patch.object(private_storage, "exists", side_effect=disk_error):
+            with self.assertRaises(CommandError) as error, self.assertLogs(
+                "kolibri.core.auth.utils.bulk_export", "ERROR"
+            ) as logs:
+                call_command(
+                    "bulkexportusers", "--use-django-storage", facility=self.facility.id
+                )
+            job.execute()
+
+        self.assertEqual(str(error.exception), WRITE_ERROR_MESSAGE)
+        self.assertIs(logs.records[0].exc_info[1], disk_error)
+        result = job_storage.get_job(job.job_id)
+        self.assertEqual(result.state, State.FAILED)
+        self.assertEqual(result.extra_metadata["overall_error"], [WRITE_ERROR_MESSAGE])
 
     def test_empty_file_job_translates_message_but_cli_does_not(self):
         job = self.enqueue_csv_job(importusersfromcsv, "\ufeff", locale="fr-fr")
