@@ -3,6 +3,7 @@ import io
 import struct
 import tempfile
 from pathlib import Path
+from uuid import uuid4
 
 from django.core.files.base import ContentFile
 from django.core.management import call_command
@@ -10,7 +11,10 @@ from django.core.management.base import CommandError
 from django.test import TestCase
 
 from kolibri.core.auth.models import Facility
+from kolibri.core.auth.models import FacilityUser
 from kolibri.core.auth.tasks import importusersfromcsv
+from kolibri.core.auth.test.helpers import clear_process_cache
+from kolibri.core.auth.test.helpers import provision_device
 from kolibri.core.auth.utils.bulk_import import fieldnames
 from kolibri.core.storage import private_storage
 from kolibri.core.tasks.job import Job
@@ -20,6 +24,17 @@ from kolibri.core.tasks.main import job_storage
 HEADER = ",".join(fieldnames) + "\n"
 VALID_ROW = ",valid,pass,Valid,LEARNER,,,,,\n"
 EMPTY_MESSAGE = "The selected file is empty. Select a CSV file that contains users."
+
+
+BOB_ROW = ["", "bob", "pass", "Bob", "LEARNER", "", "", "", "", ""]
+
+
+def csv_text(rows):
+    text = io.StringIO()
+    writer = csv.writer(text)
+    writer.writerow(fieldnames)
+    writer.writerows(rows)
+    return text.getvalue()
 
 
 class BulkInputErrorsTest(TestCase):
@@ -83,6 +98,45 @@ class BulkInputErrorsTest(TestCase):
     def test_unparseable_header_reports_error(self):
         with self.assertRaisesRegex(CommandError, "unexpected end of data"):
             self.run_import('"UUID,USERNAME\n')
+
+    def check_facility_error(self, command, facility):
+        provision_device(default_facility=self.facility)
+        self.addCleanup(clear_process_cache)
+        self.path.write_text(csv_text([BOB_ROW]), encoding="utf-8")
+        if command == "bulkimportusers":
+            args = [str(self.path)]
+        else:
+            args = ["--output-file", str(self.path), "--overwrite"]
+        with self.assertRaisesRegex(CommandError, f"Facility with ID '{facility}'"):
+            call_command(command, *args, facility=facility)
+
+    def test_unknown_facility_import_reports_error(self):
+        self.check_facility_error("bulkimportusers", uuid4().hex)
+
+    def test_malformed_facility_import_reports_error(self):
+        self.check_facility_error("bulkimportusers", "notauuid")
+
+    def test_unknown_facility_export_reports_error(self):
+        self.check_facility_error("bulkexportusers", uuid4().hex)
+
+    def test_malformed_facility_export_reports_error(self):
+        self.check_facility_error("bulkexportusers", "notauuid")
+
+    def test_empty_facility_does_not_fall_back_to_default(self):
+        provision_device(default_facility=self.facility)
+        self.addCleanup(clear_process_cache)
+        self.path.write_text(HEADER + VALID_ROW, encoding="utf-8")
+        output = self.path.with_name("export.csv")
+        for command, args in (
+            ("bulkimportusers", [str(self.path)]),
+            ("bulkexportusers", ["--output-file", str(output)]),
+        ):
+            with self.subTest(command=command), self.assertRaisesRegex(
+                CommandError, "Facility with ID ''"
+            ):
+                call_command(command, *args, "--facility", "")
+        self.assertFalse(FacilityUser.objects.filter(username="valid").exists())
+        self.assertFalse(output.exists())
 
     def enqueue_csv_job(self, task, content=None, **kwargs):
         if content is not None:
