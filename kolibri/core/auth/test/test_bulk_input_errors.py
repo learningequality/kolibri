@@ -1,3 +1,4 @@
+import ast
 import csv
 import io
 import struct
@@ -53,24 +54,11 @@ class BulkInputErrorsTest(TestCase):
             "bulkimportusers", str(self.path), facility=self.facility.id, **options
         )
 
-    def write_csv(self, rows, raw=None):
-        with self.path.open("w", newline="", encoding="utf-8") as csvfile:
-            if raw is not None:
-                csvfile.write(raw)
-            else:
-                writer = csv.writer(csvfile)
-                writer.writerow(fieldnames)
-                writer.writerows(rows)
-        return str(self.path)
-
-    def run_import_with_report(self, path):
-        call_command(
-            "bulkimportusers",
-            path,
-            facility=self.facility.id,
-            errorlines=str(self.report),
-        )
-        return self.report.read_text(encoding="utf-8")
+    def report_errors(self):
+        return [
+            ast.literal_eval(line)
+            for line in self.report.read_text(encoding="utf-8").splitlines()
+        ]
 
     def french_catalog(self, messages):
         entries = {"": "Content-Type: text/plain; charset=UTF-8\n", **messages}
@@ -137,6 +125,32 @@ class BulkInputErrorsTest(TestCase):
                 call_command(command, *args, "--facility", "")
         self.assertFalse(FacilityUser.objects.filter(username="valid").exists())
         self.assertFalse(output.exists())
+
+    def test_errorlines_path_from_cli(self):
+        unknown = uuid4().hex
+        self.path.write_text(
+            HEADER + f"{unknown},bob,*,Bob,LEARNER,,,,,\n" + VALID_ROW,
+            encoding="utf-8",
+        )
+        call_command(
+            "bulkimportusers",
+            str(self.path),
+            "--errorlines",
+            str(self.report),
+            facility=self.facility.id,
+        )
+        self.assertEqual(
+            self.report_errors(),
+            [
+                {
+                    "row": 1,
+                    "username": "bob",
+                    "message": f"Cannot update user with ID: '{unknown}' because no user with that database ID exists in this facility",
+                    "field": "UUID",
+                    "value": unknown,
+                },
+            ],
+        )
 
     def enqueue_csv_job(self, task, content=None, **kwargs):
         if content is not None:

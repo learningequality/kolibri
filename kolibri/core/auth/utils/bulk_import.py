@@ -821,30 +821,26 @@ class BulkUserImportManager(JobProgressMixin):
             else:
                 to_remove.delete()
 
-    def output_messages(
-        self, per_line_errors, classes_report, users_report, filepath, errorlines
-    ):
-        # Show output error messages on loggers, job metadata or io errorlines for testing
-        # freeze message translations:
-        for line in per_line_errors:
-            line["message"] = str(line["message"])
+    def write_error_report(self, per_line_errors):
+        if not self.errorlines:
+            return
+        with open(self.errorlines, "w", encoding="utf-8") as report:
+            for line in per_line_errors:
+                report.write(f"{line}\n")
 
+    def output_messages(self, per_line_errors, classes_report, users_report):
         if self.job:
             self.job.extra_metadata["overall_error"] = self.overall_error
             self.job.extra_metadata["per_line_errors"] = per_line_errors
             self.job.extra_metadata["classes"] = classes_report
             self.job.extra_metadata["users"] = users_report
-            self.job.extra_metadata["filename"] = ntpath.basename(filepath)
+            self.job.extra_metadata["filename"] = ntpath.basename(self.filepath)
             self.job.save_meta()
         else:
             logger.info("File errors: %s", self.overall_error)
             logger.info("Data errors: %s", per_line_errors)
             logger.info("Classes report: %s", classes_report)
             logger.info("Users report: %s", users_report)
-            if errorlines:
-                for line in per_line_errors:
-                    errorlines.write(str(line))
-                    errorlines.write("\n")
 
     def run(self):
         # set language for the translation of the messages
@@ -920,6 +916,10 @@ class BulkUserImportManager(JobProgressMixin):
             per_line_errors += self.db_validate_list(db_new_classes)
             per_line_errors += self.db_validate_list(db_update_classes)
 
+            for line in per_line_errors:
+                line["message"] = str(line["message"])
+            self.write_error_report(per_line_errors)
+
             if not self.dryrun:
                 self.delete_users(users_to_delete)
                 # clear users from classes not included in the csv:
@@ -962,6 +962,4 @@ class BulkUserImportManager(JobProgressMixin):
                 per_line_errors,
                 classes_report,
                 users_report,
-                self.filepath,
-                self.errorlines,
             )
