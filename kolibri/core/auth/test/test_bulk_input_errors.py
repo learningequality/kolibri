@@ -11,6 +11,7 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import TestCase
 
+from kolibri.core.auth.models import Classroom
 from kolibri.core.auth.models import Facility
 from kolibri.core.auth.models import FacilityUser
 from kolibri.core.auth.tasks import importusersfromcsv
@@ -126,10 +127,78 @@ class BulkInputErrorsTest(TestCase):
         self.assertFalse(FacilityUser.objects.filter(username="valid").exists())
         self.assertFalse(output.exists())
 
+    def check_short_row(self, rows, columns, message):
+        self.run_import(csv_text(rows), errorlines=str(self.report))
+        self.assertEqual(
+            self.report_errors(),
+            [{"row": 1, "field": columns, "message": message, "value": None}],
+        )
+        self.assertSequenceEqual(
+            self.facility.facilityuser_set.values_list("username", flat=True), ["valid"]
+        )
+
+    def test_row_without_username_cell_reports_row_error(self):
+        columns = (
+            "USERNAME, PASSWORD, FULL_NAME, USER_TYPE, IDENTIFIER, BIRTH_YEAR, GENDER"
+        )
+        self.check_short_row(
+            [["only-uuid-cell"], next(csv.reader([VALID_ROW]))],
+            columns,
+            f"This row is missing cells for these columns: {columns}",
+        )
+
+    def test_row_without_user_type_cell_reports_row_error(self):
+        columns = "USER_TYPE, IDENTIFIER, BIRTH_YEAR, GENDER"
+        self.check_short_row(
+            [["", "bob", "pass", "Bob"], next(csv.reader([VALID_ROW]))],
+            columns,
+            f"This row is missing cells for these columns: {columns}",
+        )
+
+    def test_row_missing_only_gender_reports_row_error(self):
+        columns = [name for name in fieldnames if name != "GENDER"] + ["GENDER"]
+        self.run_import(
+            ",".join(columns) + "\n,short,*,Short,LEARNER,,,,\n" + VALID_ROW,
+            errorlines=str(self.report),
+        )
+        self.assertEqual(
+            self.report_errors(),
+            [
+                {
+                    "row": 1,
+                    "field": "GENDER",
+                    "message": "The column 'GENDER' is required",
+                    "value": None,
+                }
+            ],
+        )
+        self.assertSequenceEqual(
+            self.facility.facilityuser_set.values_list("username", flat=True), ["valid"]
+        )
+
+    def test_missing_optional_trailing_cell_creates_user(self):
+        values = next(csv.reader([VALID_ROW]))
+        for field in ("ENROLLED_IN", "ASSIGNED_TO"):
+            with self.subTest(field=field):
+                columns = [name for name in fieldnames if name != field]
+                row = [values[fieldnames.index(name)] for name in columns]
+                row[columns.index("USERNAME")] = field.lower()
+                self.run_import(
+                    ",".join([*columns, field]) + "\n" + ",".join(row) + "\n",
+                    errorlines=str(self.report),
+                )
+                self.assertEqual(self.report.read_text(encoding="utf-8"), "")
+                self.assertTrue(
+                    FacilityUser.objects.filter(username=field.lower()).exists()
+                )
+
     def test_errorlines_path_from_cli(self):
         unknown = uuid4().hex
         self.path.write_text(
-            HEADER + f"{unknown},bob,*,Bob,LEARNER,,,,,\n" + VALID_ROW,
+            HEADER
+            + f"{unknown},bob,*,Bob,LEARNER,,,,,\n"
+            + VALID_ROW
+            + ",short,*,Short\n",
             encoding="utf-8",
         )
         call_command(
@@ -139,9 +208,16 @@ class BulkInputErrorsTest(TestCase):
             str(self.report),
             facility=self.facility.id,
         )
+        columns = "USER_TYPE, IDENTIFIER, BIRTH_YEAR, GENDER"
         self.assertEqual(
             self.report_errors(),
             [
+                {
+                    "row": 3,
+                    "message": f"This row is missing cells for these columns: {columns}",
+                    "field": columns,
+                    "value": None,
+                },
                 {
                     "row": 1,
                     "username": "bob",
