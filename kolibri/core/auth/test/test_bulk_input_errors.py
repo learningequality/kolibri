@@ -21,6 +21,7 @@ from django.utils.functional import lazy
 from kolibri.core.auth.models import Classroom
 from kolibri.core.auth.models import Facility
 from kolibri.core.auth.models import FacilityUser
+from kolibri.core.auth.tasks import exportuserstocsv
 from kolibri.core.auth.tasks import importusersfromcsv
 from kolibri.core.auth.test.helpers import clear_process_cache
 from kolibri.core.auth.test.helpers import provision_device
@@ -536,6 +537,19 @@ class BulkInputErrorsTest(TestCase):
         )
         return job_storage.get_job(job_id)
 
+    def test_deleted_facility_is_reported_in_queued_jobs(self):
+        import_job = self.enqueue_csv_job(importusersfromcsv, HEADER + VALID_ROW)
+        export_job = self.enqueue_csv_job(exportuserstocsv)
+        facility_id = self.facility.id
+        self.facility.delete()
+        for job in (import_job, export_job):
+            with self.subTest(task=job.func):
+                job.execute()
+                result = job_storage.get_job(job.job_id)
+                self.assertEqual(result.state, State.FAILED)
+                self.assertIn(facility_id, result.extra_metadata["overall_error"][0])
+        self.assertFalse(private_storage.exists(import_job.kwargs["filepath"]))
+
     def test_unparseable_header_is_reported_in_queued_import(self):
         job = self.enqueue_csv_job(importusersfromcsv, '"UUID,USERNAME')
         job.execute()
@@ -545,6 +559,19 @@ class BulkInputErrorsTest(TestCase):
         self.assertIn(
             "unexpected end of data", result.extra_metadata["overall_error"][0]
         )
+
+    def test_export_storage_error_reports_original_failure(self):
+        job = self.enqueue_csv_job(exportuserstocsv)
+        with patch.object(private_storage, "exists", side_effect=OSError("Disk error")):
+            with self.assertRaisesRegex(CommandError, "Disk error"):
+                call_command(
+                    "bulkexportusers", "--use-django-storage", facility=self.facility.id
+                )
+            job.execute()
+
+        result = job_storage.get_job(job.job_id)
+        self.assertEqual(result.state, State.FAILED)
+        self.assertIn("Disk error", result.extra_metadata["overall_error"][0])
 
     def test_empty_file_job_translates_message_but_cli_does_not(self):
         job = self.enqueue_csv_job(importusersfromcsv, "﻿", locale="fr-fr")
