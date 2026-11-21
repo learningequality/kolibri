@@ -203,6 +203,22 @@
           </KButton>
         </div>
 
+        <div
+          v-if="isSuperuser && !isAppContext"
+          class="fieldset"
+        >
+          <h2>
+            {{ portHeading$() }}
+          </h2>
+          <p class="port-description">
+            {{ portDescription$() }}
+          </p>
+          <HttpPortControl
+            requireConfirmation
+            :disabledMessage="hasUnsavedChanges ? saveChangesFirst$() : null"
+          />
+        </div>
+
         <div class="fieldset">
           <h2>
             {{ $tr('autoDownload') }}
@@ -393,6 +409,8 @@
     sortLanguages,
   } from 'kolibri/utils/i18n';
   import BottomAppBar from 'kolibri/components/BottomAppBar';
+  import HttpPortControl from 'kolibri-common/components/HttpPortControl';
+  import { httpPortStrings } from 'kolibri-common/strings/httpPortStrings';
   import useKResponsiveWindow from 'kolibri-design-system/lib/composables/useKResponsiveWindow';
   import useUser from 'kolibri/composables/useUser';
   import useSnackbar from 'kolibri/composables/useSnackbar';
@@ -431,6 +449,7 @@
     components: {
       DeviceAppBarPage,
       BottomAppBar,
+      HttpPortControl,
       PrimaryStorageLocationModal,
       AddStorageLocationModal,
       RemoveStorageLocationModal,
@@ -475,6 +494,9 @@
         isAppContext,
         isLearnerOnlyImport,
         isSuperuser,
+        portHeading$: httpPortStrings.portHeading$,
+        portDescription$: httpPortStrings.portDescription$,
+        saveChangesFirst$: httpPortStrings.saveChangesFirst$,
         canRestart,
         restart,
         restarting,
@@ -519,6 +541,7 @@
         },
         restartPath: {},
         restartSetting: null,
+        savedSettings: null,
         showRestartModal: false,
         writablePaths: 0,
         readOnlyPaths: 0,
@@ -596,6 +619,45 @@
         }
         return this.$tr('alertDisabledOptions');
       },
+      pendingExtraSettings() {
+        return {
+          allow_download_on_metered_connection:
+            this.meteredConnectionDownloadOption ===
+            MeteredConnectionDownloadOptions.DISALLOW_DOWNLOAD_ON_METERED_CONNECTION
+              ? false
+              : true,
+          allow_learner_download_resources:
+            this.enableAutomaticDownload === false ? false : this.allowLearnerDownloadResources,
+          enable_automatic_download: this.enableAutomaticDownload,
+          limit_for_autodownload:
+            this.notEnoughFreeSpace || this.setLimitForAutodownload === false
+              ? 0
+              : parseInt(this.limitForAutodownload),
+          set_limit_for_autodownload:
+            this.enableAutomaticDownload === false || this.notEnoughFreeSpace
+              ? false
+              : this.setLimitForAutodownload,
+        };
+      },
+      pendingSettings() {
+        return {
+          languageId: this.language.value,
+          landingPage: this.landingPage,
+          ...this.getContentSettings(),
+          allowPeerUnlistedChannelImport: this.allowPeerUnlistedChannelImport,
+          allowOtherBrowsersToConnect: this.allowOtherBrowsersToConnect,
+          extraSettings: this.pendingExtraSettings,
+        };
+      },
+      hasUnsavedChanges() {
+        if (this.savedSettings === null) {
+          return false;
+        }
+        return (
+          JSON.stringify(this.pendingSettings) !== this.savedSettings ||
+          (this.dataPlugins !== null && this.checkPluginChanges())
+        );
+      },
       limitForAutodownloadInput: {
         get() {
           return this.toGigabytes(this.limitForAutodownload);
@@ -651,7 +713,10 @@
             this.primaryStorageLocation,
           ]);
         })
-        .then(() => (this.pageLoading = false));
+        .then(() => {
+          this.savedSettings = JSON.stringify(this.pendingSettings);
+          this.pageLoading = false;
+        });
     },
     methods: {
       setSignInPageOption(settings) {
@@ -719,25 +784,7 @@
         }
       },
       getExtraSettings() {
-        const newExtraSettings = {
-          allow_download_on_metered_connection:
-            this.meteredConnectionDownloadOption ===
-            MeteredConnectionDownloadOptions.DISALLOW_DOWNLOAD_ON_METERED_CONNECTION
-              ? false
-              : true,
-          allow_learner_download_resources:
-            this.enableAutomaticDownload === false ? false : this.allowLearnerDownloadResources,
-          enable_automatic_download: this.enableAutomaticDownload,
-          limit_for_autodownload:
-            this.notEnoughFreeSpace || this.setLimitForAutodownload === false
-              ? 0
-              : parseInt(this.limitForAutodownload),
-          set_limit_for_autodownload:
-            this.enableAutomaticDownload === false || this.notEnoughFreeSpace
-              ? false
-              : this.setLimitForAutodownload,
-        };
-        Object.assign(this.extraSettings, newExtraSettings);
+        Object.assign(this.extraSettings, this.pendingExtraSettings);
       },
       setDeviceURLs() {
         return getDeviceURLs().then(({ deviceUrls }) => {
@@ -1164,6 +1211,10 @@
 
   .save-button {
     margin-left: 0;
+  }
+
+  .port-description {
+    color: var(--tokens-annotation);
   }
 
   .description {

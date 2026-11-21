@@ -1,8 +1,15 @@
+/*
+ * @jest-environment-options {"url": "http://kolibri.local:8080/"}
+ */
 import { render, screen, fireEvent } from '@testing-library/vue';
 import '@testing-library/jest-dom';
 import { Store } from 'vuex';
 import { createTranslator } from 'kolibri/utils/i18n';
 import { coreStrings } from 'kolibri/uiText/commonCoreStrings';
+import client from 'kolibri/client';
+import urls from 'kolibri/urls';
+import useUser, { useUserMock } from 'kolibri/composables/useUser'; // eslint-disable-line import-x/named
+import { httpPortStrings } from 'kolibri-common/strings/httpPortStrings';
 import DeviceSettingsPage, { pageTitleStrings } from '../index.vue';
 import usePlugins, {
   // eslint-disable-next-line import-x/named
@@ -25,6 +32,9 @@ const {
 } = createTranslator(DeviceSettingsPage.name, DeviceSettingsPage.$trs);
 
 jest.mock('../../../composables/usePlugins');
+jest.mock('kolibri/client');
+jest.mock('kolibri/urls');
+jest.mock('kolibri/composables/useUser');
 jest.mock('kolibri-plugin-data', () => {
   return {
     __esModule: true,
@@ -120,6 +130,15 @@ describe('DeviceSettingsPage', () => {
     api.getDeviceSettings.mockResolvedValue(DeviceSettingsData);
     getFreeSpaceOnServer.mockResolvedValue({ freeSpace: 0 });
     api.saveDeviceSettings.mockResolvedValue({});
+    usePlugins.mockImplementation(() => usePluginsMock());
+    useUser.mockImplementation(() => useUserMock());
+    urls.__echoUrls();
+    client.mockImplementation(({ url }) =>
+      Promise.resolve({
+        data:
+          url === urls['kolibri:core:httpport_list']() ? { port: 8080, readonly_reason: null } : [],
+      }),
+    );
   });
 
   it('titles the tab with its visible header, the only h1', async () => {
@@ -161,6 +180,53 @@ describe('DeviceSettingsPage', () => {
       allowPeerUnlistedChannelImport: allowPeerUnlistedChannelImport,
     });
   }
+
+  describe('port section', () => {
+    const { portHeading$ } = httpPortStrings;
+
+    it('is shown to a superuser', async () => {
+      useUser.mockImplementation(() => useUserMock({ isAdmin: true, isSuperuser: true }));
+      await makeWrapper();
+      expect(screen.getByRole('heading', { name: portHeading$() })).toBeInTheDocument();
+    });
+
+    it('is not shown to a facility admin who is not a superuser', async () => {
+      useUser.mockImplementation(() => useUserMock({ isAdmin: true, isFacilityAdmin: true }));
+      await makeWrapper();
+      expect(screen.queryByRole('heading', { name: portHeading$() })).not.toBeInTheDocument();
+    });
+
+    it('disables the port field while other settings have unsaved changes', async () => {
+      useUser.mockImplementation(() => useUserMock({ isAdmin: true, isSuperuser: true }));
+      await makeWrapper();
+      const field = await screen.findByRole('spinbutton', { name: httpPortStrings.portLabel$() });
+      expect(field).toBeEnabled();
+
+      await fireEvent.click(getButtons().learnPage);
+      expect(field).toBeDisabled();
+      expect(
+        screen.getByRole('button', { name: httpPortStrings.changePortAction$() }),
+      ).toHaveAccessibleDescription(httpPortStrings.saveChangesFirst$());
+      expect(screen.queryByText(httpPortStrings.saveChangesFirst$())).toBeInTheDocument();
+    });
+
+    it('does not ask to save other changes first when the port cannot be changed', async () => {
+      useUser.mockImplementation(() => useUserMock({ isAdmin: true, isSuperuser: true }));
+      client.mockImplementation(({ url }) =>
+        Promise.resolve({
+          data:
+            url === urls['kolibri:core:httpport_list']()
+              ? { port: 8080, readonly_reason: 'COMMAND_LINE' }
+              : [],
+        }),
+      );
+      await makeWrapper();
+      expect(screen.getByTestId('http-port-readonly')).toBeInTheDocument();
+
+      await fireEvent.click(getButtons().learnPage);
+      expect(screen.queryByText(httpPortStrings.saveChangesFirst$())).not.toBeInTheDocument();
+    });
+  });
 
   describe('landing page section', () => {
     // These should be the inverse of the "submitting settings" tests below
