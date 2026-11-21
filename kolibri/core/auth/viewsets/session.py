@@ -31,6 +31,7 @@ from kolibri.core.utils.token_generator import TokenGenerator
 from ..models import Facility
 from ..models import FacilityUser
 from .auth_views import can_set_unspecified_password
+from .auth_views import get_request_os_user
 
 logger = logging.getLogger(__name__)
 
@@ -150,6 +151,12 @@ class CreateSessionSerializer(serializers.Serializer):
                     ]
                 }
             )
+        request = self.context.get("request")
+        if not username:
+            os_user = get_request_os_user(request)
+            if os_user is not None and not os_user.can_sign_in_as_os_user:
+                username = os_user.username
+                facility = os_user.facility
         # Find the FacilityUser we're looking for
         try:
             unauthenticated_user = FacilityUser.objects.get(
@@ -177,7 +184,7 @@ class CreateSessionSerializer(serializers.Serializer):
             ).first()
 
         if unauthenticated_user is not None and can_set_unspecified_password(
-            self.context.get("request"), unauthenticated_user
+            request, unauthenticated_user
         ):
             # Here - we have a Learner whose password is "NOT_SPECIFIED" because they were created
             # while the "Require learners to log in with password" setting was disabled - but now
@@ -192,6 +199,8 @@ class CreateSessionSerializer(serializers.Serializer):
                             "metadata": {
                                 "field": "password",
                                 "message": "Username is valid, but password needs to be set before login.",
+                                "username": unauthenticated_user.username,
+                                "facility": unauthenticated_user.facility_id,
                             },
                         }
                     ]
@@ -208,6 +217,8 @@ class CreateSessionSerializer(serializers.Serializer):
                             "metadata": {
                                 "field": "password",
                                 "message": "Username is valid, but password is missing.",
+                                "username": username,
+                                "facility": facility.id,
                             },
                         }
                     ]

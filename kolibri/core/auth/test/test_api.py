@@ -2811,6 +2811,57 @@ class OSUserSessionTestCase(APITestCase):
                 superuser.refresh_from_db()
                 self.assertEqual(superuser.password, demographics.NOT_SPECIFIED)
 
+    def _post_without_username(self, os_username, app_key=True):
+        return self._post_from_app(
+            os_username, "kolibri:core:session-list", {}, app_key=app_key
+        )
+
+    def _assert_names_os_user(self, response, user, error_id):
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data[0]["id"], error_id)
+        self.assertEqual(response.data[0]["metadata"]["username"], user.username)
+        self.assertEqual(response.data[0]["metadata"]["facility"], user.facility_id)
+
+    def test_names_privileged_os_user_when_username_is_missing(self):
+        other_facility = FacilityFactory.create()
+        for user in create_privileged_os_users(other_facility):
+            with self.subTest(username=user.username):
+                response = self._post_without_username(user.os_user.os_username)
+                self._assert_names_os_user(
+                    response, user, error_constants.MISSING_PASSWORD
+                )
+
+    def test_names_privileged_os_user_with_unspecified_password(self):
+        superuser = create_privileged_os_users(self.facility)[0]
+        superuser.password = demographics.NOT_SPECIFIED
+        superuser.save()
+        response = self._post_without_username(superuser.os_user.os_username)
+        self._assert_names_os_user(
+            response, superuser, error_constants.PASSWORD_NOT_SPECIFIED
+        )
+
+    def _assert_names_no_os_user(self, os_username, app_key=True):
+        response = self._post_without_username(os_username, app_key=app_key)
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data[0]["id"], error_constants.NOT_FOUND)
+        self.assertNotIn("username", response.data[0]["metadata"])
+
+    def test_names_no_os_user_who_signs_in_without_password(self):
+        learner = create_os_user(self.facility, "os_learner")
+        self._assert_names_no_os_user(learner.os_user.os_username)
+
+    def test_names_no_os_user_on_learner_only_device(self):
+        admin = create_os_user(self.facility, "os_admin")
+        self.facility.add_admin(admin)
+        set_device_settings(subset_of_users_device=True)
+        self.addCleanup(clear_process_cache)
+        self._assert_names_no_os_user(admin.os_user.os_username)
+
+    def test_names_no_os_user_without_app_key(self):
+        admin = create_os_user(self.facility, "os_admin")
+        self.facility.add_admin(admin)
+        self._assert_names_no_os_user(admin.os_user.os_username, app_key=False)
+
     def test_os_learner_signs_in_without_password_on_full_facility_device(self):
         learner = create_os_user(self.facility, "os_learner")
         self._assert_signs_in(learner)

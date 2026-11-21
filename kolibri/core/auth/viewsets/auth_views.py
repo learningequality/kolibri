@@ -148,6 +148,17 @@ def _get_request_os_username(request):
     return os_username
 
 
+def get_request_os_user(request):
+    os_username = _get_request_os_username(request)
+    if not os_username:
+        return None
+    return (
+        FacilityUser.objects.select_related("os_user", "dataset", "devicepermissions")
+        .filter(os_user__os_username=os_username)
+        .first()
+    )
+
+
 def can_set_unspecified_password(request, user):
     if user.password != NOT_SPECIFIED:
         return False
