@@ -30,6 +30,10 @@ const EOCD_PROXIMITY_THRESHOLD = 100;
 // one it replaced.
 const inFlightRanges = new Map();
 
+function httpError(status) {
+  return Object.assign(new Error(`HTTP error: ${status}`), { status });
+}
+
 /**
  * AdaptiveHttpReader extends zip.js's Reader to provide adaptive fast/lazy loading for zip files.
  *
@@ -154,6 +158,11 @@ export default class AdaptiveHttpReader extends Reader {
 
       xhr.addEventListener('readystatechange', () => {
         if (xhr.readyState === XMLHttpRequest.HEADERS_RECEIVED) {
+          if (xhr.status < 200 || xhr.status >= 300) {
+            reject(httpError(xhr.status));
+            xhr.abort();
+            return;
+          }
           const contentLength = parseInt(xhr.getResponseHeader('Content-Length'), 10);
           if (!isNaN(contentLength) && contentLength > this.maxFullLoadSize) {
             this.size = contentLength;
@@ -175,7 +184,7 @@ export default class AdaptiveHttpReader extends Reader {
         if (xhr.status >= 200 && xhr.status < 300) {
           resolve(new Uint8Array(xhr.response));
         } else {
-          reject(new Error(`HTTP error: ${xhr.status}`));
+          reject(httpError(xhr.status));
         }
       });
 
@@ -357,7 +366,7 @@ export default class AdaptiveHttpReader extends Reader {
         if (xhr.status === 206 || xhr.status === 200) {
           resolve(new Uint8Array(xhr.response));
         } else {
-          reject(new Error(`HTTP error: ${xhr.status}`));
+          reject(httpError(xhr.status));
         }
       });
 
