@@ -5,6 +5,7 @@ Tests for `kolibri.utils.server` module.
 import os
 import sys
 import threading
+from subprocess import CalledProcessError
 from unittest import mock
 from unittest import TestCase
 
@@ -31,7 +32,7 @@ class TestServerInstallation:
             install_type = server.installation_type()
             assert install_type == "devserver"
 
-    @mock.patch("sys.argv", ["/usr/bin/kolibri", "start"])
+    @mock.patch("sys.argv", ["/usr/lib/kolibri/kolibri", "start"])
     @mock.patch("os.environ", {"KOLIBRI_INSTALLER_VERSION": "1.0"})
     def test_dpkg(self):
         with mock.patch("kolibri.utils.server.check_output", return_value=""):
@@ -40,7 +41,7 @@ class TestServerInstallation:
                 installation_types.DEB
             ].format("1.0")
 
-    @mock.patch("sys.argv", ["/usr/bin/kolibri", "start"])
+    @mock.patch("sys.argv", ["/usr/lib/kolibri/kolibri", "start"])
     def test_dpkg_version(self):
         DPKG_OUTPUT = """
         Package: kolibri
@@ -59,7 +60,7 @@ class TestServerInstallation:
                 installation_types.DEB
             ].format("0.15.0~beta2-0ubuntu1")
 
-    @mock.patch("sys.argv", ["/usr/bin/kolibri", "start"])
+    @mock.patch("sys.argv", ["/usr/lib/kolibri/kolibri", "start"])
     @mock.patch("os.environ", {"KOLIBRI_INSTALLER_VERSION": "1.0"})
     def test_apt(apt):
         with mock.patch("kolibri.utils.server.check_output", return_value="any repo"):
@@ -67,6 +68,35 @@ class TestServerInstallation:
             assert install_type == installation_types.install_type_map[
                 installation_types.DEB
             ].format("1.0")
+
+    @mock.patch("sys.argv", ["/usr/lib/kolibri/kolibri", "start"])
+    @mock.patch("sys.path", ["/usr/lib/python3/dist-packages"])
+    def test_deb_launcher_without_dpkg_package_is_whl(self):
+        with mock.patch(
+            "kolibri.utils.server.check_output",
+            side_effect=FileNotFoundError,
+        ):
+            install_type = server.installation_type()
+        assert (
+            install_type == installation_types.install_type_map[installation_types.WHL]
+        )
+
+    @mock.patch("sys.argv", ["uwsgi"])
+    @mock.patch("sys.path", ["/usr/lib/python3/dist-packages"])
+    def test_uwsgi_without_dpkg_package_is_whl(self):
+        def dpkg_status(args, **kwargs):
+            if args == ["dpkg", "-s", "kolibri"]:
+                raise CalledProcessError(1, args)
+            return ""
+
+        with mock.patch(
+            "kolibri.utils.server.check_output",
+            side_effect=dpkg_status,
+        ):
+            install_type = server.installation_type()
+        assert (
+            install_type == installation_types.install_type_map[installation_types.WHL]
+        )
 
     @mock.patch("sys.argv", ["/usr/local/bin/kolibri", "start"])
     def test_whl(self):
