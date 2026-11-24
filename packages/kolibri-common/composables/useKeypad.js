@@ -25,6 +25,9 @@ const KEYPAD_KEYS = {
   ArrowDown: 'DOWN',
 };
 
+// MathInput's field is a focusable div, so these scroll the page instead of moving its cursor.
+const PAGE_SCROLL_KEYS = new Set(['End', 'Home', 'PageDown', 'PageUp', ' ']);
+
 const EXPRESSION_KEYS = {
   '(': 'LEFT_PAREN',
   ')': 'RIGHT_PAREN',
@@ -124,6 +127,9 @@ export default function useKeypad() {
       : null;
     if (event.type === 'keydown') {
       keydownWasHandled.set(event.code, isShortcut || Boolean(keyId));
+      if (PAGE_SCROLL_KEYS.has(event.key)) {
+        event.preventDefault();
+      }
       if (keyId && !isShortcut) {
         // Android WebView moves focus out of the field by spatial navigation on arrow keydowns.
         event.preventDefault();

@@ -993,7 +993,7 @@
     position: relative; /* Make it a positioning context */
     display: flex;
     flex-direction: column;
-    height: 100%; /* Take up all available vertical space */
+    min-height: 100%; /* Take up all available vertical space */
 
     // Orderer widget wrapper. Stops it from going off screen right
     /deep/ .orderer {

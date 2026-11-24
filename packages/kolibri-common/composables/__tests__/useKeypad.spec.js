@@ -119,6 +119,22 @@ describe('useKeypad handleKeyboardEvent', () => {
   );
 
   it.each([
+    ['End', {}],
+    ['Home', {}],
+    ['PageDown', {}],
+    ['PageUp', {}],
+    [' ', {}],
+    [' ', { shiftKey: true }],
+    ['End', { ctrlKey: true }],
+  ])('cancels the page scroll of a %p keydown with %o without pressing a key', (key, modifiers) => {
+    const { handleKeyboardEvent, keyHandler } = setUpKeypad('EXPRESSION');
+    const event = keydown(key, modifiers);
+    handleKeyboardEvent(event, 'en');
+    expect(event.defaultPrevented).toBe(true);
+    expect(keyHandler).not.toHaveBeenCalled();
+  });
+
+  it.each([
     ['ArrowRight', { ctrlKey: true }],
     ['Tab', {}],
     ['a', {}],
