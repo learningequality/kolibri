@@ -258,6 +258,24 @@ class BulkInputErrorsTest(TestCase):
             ],
         )
 
+    def test_errorlines_redacts_invalid_password(self):
+        too_long = "x" * 150
+        self.run_import(
+            HEADER + f",bob,{too_long},Bob,LEARNER,,,,,\n",
+            errorlines=str(self.report),
+        )
+        report = self.report.read_text(encoding="utf-8")
+        self.assertNotIn(too_long, report)
+        self.assertEqual(
+            ast.literal_eval(report),
+            {
+                "row": 1,
+                "field": "PASSWORD",
+                "value": None,
+                "message": "Value in column 'PASSWORD' has too many characters",
+            },
+        )
+
     def enqueue_csv_job(self, task, content=None, **kwargs):
         if content is not None:
             filepath = private_storage.save("temp/review.csv", ContentFile(content))

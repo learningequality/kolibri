@@ -338,7 +338,7 @@ class Validator:
                 "row": position,
                 "message": message,
                 "field": header_name,
-                "value": value,
+                "value": None if header_name == "PASSWORD" else value,
             }
 
     def validate(self, data):
