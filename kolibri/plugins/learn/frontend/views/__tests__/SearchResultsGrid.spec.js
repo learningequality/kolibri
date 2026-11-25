@@ -1,12 +1,20 @@
+import userEvent from '@testing-library/user-event';
+import VueRouter from 'vue-router';
 import { ref } from 'vue';
 import { render, screen } from '@testing-library/vue';
 import { coreStrings } from 'kolibri/uiText/commonCoreStrings';
 import { createTranslator } from 'kolibri/utils/i18n';
 import useKResponsiveWindow from 'kolibri-design-system/lib/composables/useKResponsiveWindow';
 import { PageNames } from '../../constants.js';
+/* eslint-disable import-x/named */
+import useContentNodeProgress, {
+  useContentNodeProgressMock,
+} from '../../composables/useContentNodeProgress';
+/* eslint-enable import-x/named */
 import SearchResultsGrid from '../SearchResultsGrid.vue';
 
 jest.mock('kolibri-common/composables/useBaseSearch');
+jest.mock('../../composables/useContentNodeProgress');
 jest.mock('kolibri-design-system/lib/composables/useKResponsiveWindow');
 
 const { viewMoreAction$, uncountedAdditionalResults$ } = coreStrings;
@@ -18,20 +26,29 @@ function renderComponent(props = {}, { windowIsSmall = false } = {}) {
     windowIsLarge: !windowIsSmall,
     windowBreakpoint: ref(windowIsSmall ? 0 : 4),
   }));
-  return render(SearchResultsGrid, {
+  const router = new VueRouter({
+    mode: 'abstract',
+    routes: [
+      { path: '/topics_topic', name: PageNames.TOPICS_TOPIC },
+      { path: '/topics/c/:id', name: PageNames.TOPICS_CONTENT },
+    ],
+  });
+  const rendered = render(SearchResultsGrid, {
     props: {
       results: [{ id: 'r1', title: 'Result 1' }],
       searchLoading: false,
       ...props,
     },
-    routes: [
-      { path: '/topics_topic', name: PageNames.TOPICS_TOPIC },
-      { path: '/topics_content', name: PageNames.TOPICS_CONTENT },
-    ],
+    routes: router,
   });
+  return { ...rendered, router };
 }
 
 describe('SearchResultsGrid', () => {
+  beforeEach(() => {
+    useContentNodeProgress.mockImplementation(() => useContentNodeProgressMock());
+  });
+
   it('renders the results count as title when all results are shown', () => {
     renderComponent();
     expect(screen.getByTestId('search-results-title')).toHaveTextContent(results$({ results: 1 }));
@@ -67,5 +84,24 @@ describe('SearchResultsGrid', () => {
   it('does not render the view more button when there are no more results', () => {
     renderComponent({ more: null });
     expect(screen.queryByText(viewMoreAction$())).not.toBeInTheDocument();
+  });
+
+  it('opens the resource from the noninteractive footer area', async () => {
+    const result = {
+      id: 'resource',
+      title: 'Audio resource',
+      is_leaf: true,
+      learning_activities: [],
+      content_id: 'resource-with-progress',
+    };
+    useContentNodeProgress.mockImplementation(() =>
+      useContentNodeProgressMock({ contentNodeProgressMap: { [result.content_id]: 1 } }),
+    );
+    const { router } = renderComponent({ results: [result] }, { windowIsSmall: true });
+
+    await userEvent.click(screen.getByRole('progressbar'));
+
+    expect(router.currentRoute.name).toBe(PageNames.TOPICS_CONTENT);
+    expect(router.currentRoute.params.id).toBe(result.id);
   });
 });
