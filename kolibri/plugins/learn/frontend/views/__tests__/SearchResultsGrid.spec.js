@@ -1,11 +1,12 @@
 import userEvent from '@testing-library/user-event';
 import VueRouter from 'vue-router';
 import { ref } from 'vue';
-import { render, screen } from '@testing-library/vue';
+import { render, screen, within } from '@testing-library/vue';
 import { coreStrings } from 'kolibri/uiText/commonCoreStrings';
 import { createTranslator } from 'kolibri/utils/i18n';
 import useKResponsiveWindow from 'kolibri-design-system/lib/composables/useKResponsiveWindow';
 import { PageNames } from '../../constants.js';
+import CopiesModal from '../CopiesModal.vue';
 /* eslint-disable import-x/named */
 import useContentNodeProgress, {
   useContentNodeProgressMock,
@@ -84,6 +85,29 @@ describe('SearchResultsGrid', () => {
   it('does not render the view more button when there are no more results', () => {
     renderComponent({ more: null });
     expect(screen.queryByText(viewMoreAction$())).not.toBeInTheDocument();
+  });
+
+  it('opens Locations and stays on results', async () => {
+    const copies = [
+      { id: 'first', title: 'First copy', ancestors: [] },
+      { id: 'second', title: 'Second copy', ancestors: [] },
+    ];
+    const { router } = renderComponent(
+      {
+        results: [{ ...copies[0], copies, is_leaf: true, learning_activities: [] }],
+      },
+      { windowIsSmall: true },
+    );
+    const initialRoute = router.currentRoute;
+    const { copies$ } = createTranslator(CopiesModal.name, CopiesModal.$trs);
+
+    await userEvent.click(await screen.findByTestId('resource-copies'));
+
+    const dialog = screen.getByRole('dialog', { name: copies$() });
+    for (const copy of copies) {
+      expect(within(dialog).getByRole('link', { name: copy.title })).toBeVisible();
+    }
+    expect(router.currentRoute).toBe(initialRoute);
   });
 
   it('opens the resource from the noninteractive footer area', async () => {
