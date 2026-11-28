@@ -212,7 +212,31 @@ class InternalContentNodeMixin(BaseContentNodeMixin):
 
     serializer_class = ContentNodeSerializer
 
+    def _iter_response_node_ids(self, data):
+        if isinstance(data, list):
+            for node in data:
+                yield from self._iter_response_node_ids(node)
+        elif isinstance(data, dict):
+            if "more" in data and "results" in data:
+                yield from self._iter_response_node_ids(data["results"])
+            else:
+                yield data["id"]
+                yield from self._iter_response_node_ids(data.get("children"))
+
     def update_data(self, response_data, baseurl):
+        ids = set(self._iter_response_node_ids(response_data))
+        admin_imported_ids = (
+            set(
+                self.get_queryset()
+                .filter(admin_imported=True, id__in=ids)
+                .values_list("id", flat=True)
+            )
+            if ids
+            else set()
+        )
+        return self._update_data(response_data, baseurl, admin_imported_ids)
+
+    def _update_data(self, response_data, baseurl, admin_imported_ids):
         if type(response_data) is dict:
             if "more" in response_data and "results" in response_data:
                 # This is a paginated object
@@ -221,23 +245,23 @@ class InternalContentNodeMixin(BaseContentNodeMixin):
                         response_data["more"]["params"][REMOTE_URL_PARAM] = baseurl
                     else:
                         response_data["more"][REMOTE_URL_PARAM] = baseurl
-                response_data["results"] = self.update_data(
-                    response_data["results"], baseurl
+                response_data["results"] = self._update_data(
+                    response_data["results"], baseurl, admin_imported_ids
                 )
             else:
                 response_data = self.add_base_url_to_node(response_data, baseurl)
                 response_data["admin_imported"] = (
-                    response_data["id"] in self.locally_admin_imported_ids
+                    response_data["id"] in admin_imported_ids
                 )
                 self._fill_content_previously_omitted_fields(response_data)
                 if "children" in response_data:
-                    response_data["children"] = self.update_data(
-                        response_data["children"], baseurl
+                    response_data["children"] = self._update_data(
+                        response_data["children"], baseurl, admin_imported_ids
                     )
         elif type(response_data) is list:
             data = []
             for node in response_data:
-                data.append(self.update_data(node, baseurl))
+                data.append(self._update_data(node, baseurl, admin_imported_ids))
             response_data = data
         return response_data
 
@@ -303,22 +327,12 @@ class ContentNodeViewset(InternalContentNodeMixin, RemoteMixin, ReadOnlyValuesVi
             raise Http404
 
         if self._should_proxy_request(request):
-            if self.get_queryset().filter(admin_imported=True, pk=pk).exists():
-                # Used in the update method for remote request retrieval
-                self.locally_admin_imported_ids = {pk}
-            else:
-                # Used in the update method for remote request retrieval
-                self.locally_admin_imported_ids = set()
             return self._hande_proxied_request(request)
         return super().retrieve(request, pk=pk)
 
     def list(self, request, *args, **kwargs):
         if self._should_proxy_request(request):
-            queryset, _ = self._get_list_queryset()
-            # Used in the update method for remote request retrieval
-            self.locally_admin_imported_ids = set(
-                queryset.filter(admin_imported=True).values_list("id", flat=True)
-            )
+            self._get_list_queryset()
             return self._hande_proxied_request(request)
         return super().list(request, *args, **kwargs)
 
