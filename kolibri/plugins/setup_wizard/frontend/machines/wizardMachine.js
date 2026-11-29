@@ -113,7 +113,7 @@ export const wizardMachine = createMachine(
             cond: 'isGroupSetup',
             target: 'deviceName',
           },
-          // There is no fallback path here; if neither `cond` above is truthy, this will break
+          { target: 'howAreYouUsingKolibri' },
         ],
       },
 
