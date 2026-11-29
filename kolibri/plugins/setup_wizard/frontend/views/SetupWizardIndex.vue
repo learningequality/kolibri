@@ -36,6 +36,10 @@
   import ErrorPage from './submission-states/ErrorPage';
   import { pageTitleStrings } from './pageTitleStrings';
 
+  function getStateRoute(state) {
+    return Object.values(state?.meta || {})[0]?.route;
+  }
+
   export default {
     name: 'SetupWizardIndex',
     components: {
@@ -86,48 +90,46 @@
       const synchronizeRouteAndMachine = state => {
         if (!state) return;
 
-        const { meta } = state;
-
-        // Dump out of here if there is nothing to resume from
-        if (!Object.keys(meta).length) {
-          this.$router.replace('/');
-          return;
-        }
-
-        const route = meta[Object.keys(meta)[0]].route;
-        if (route) {
-          // Avoid redundant navigation
-          if (this.$route.name !== route.name) {
-            this.$router.replace(route);
-          }
-        } else {
-          this.$router.replace('/');
+        const route = getStateRoute(state);
+        if (route ? this.$route.name !== route.name : this.$route.path !== '/') {
+          this.$router.replace(route || '/');
         }
       };
 
-      // Note the second arg to Lockr.get is a fallback if the first arg is not found
-      const savedState = Lockr.get('savedState', 'initializeContext');
-
-      // Either the string 'initializeContext' or a valid state object returned from Lockr
-
-      if (savedState !== 'initializeContext') {
-        // Update the route if there is a saved state
+      const persistedState = Lockr.get('savedState');
+      const savedState =
+        persistedState &&
+        persistedState !== 'initializeContext' &&
+        wizardMachine.resolveState(persistedState);
+      if (getStateRoute(savedState)) {
         synchronizeRouteAndMachine(savedState);
+        this.service.start(savedState);
       } else {
-        // Or set the app context state on the machine and proceed to the first state
         this.service.send({
           type: 'CONTINUE',
           value: this.isAppContext && pluginData.canGetOSUser,
         });
+        this.service.start();
       }
 
-      this.service.start(savedState);
+      this.removeRouteGuard = this.$router.beforeEach((to, from, next) => {
+        const route = getStateRoute(this.service.getSnapshot());
+        if (route && to.name !== route.name) {
+          next({ ...route, replace: true });
+        } else {
+          next();
+        }
+      });
+
       this.service.onTransition(state => {
         synchronizeRouteAndMachine(state);
         Lockr.set('savedState', this.service._state);
       });
     },
     destroyed() {
+      if (this.removeRouteGuard) {
+        this.removeRouteGuard();
+      }
       Lockr.set('savedState', null);
       this.service.stop();
     },
