@@ -30,6 +30,9 @@ jobs:
       - name: Install Debian build tooling
         working-directory: platforms/debian-server
         run: make install-build-deps
+      - name: Check source package builds
+        working-directory: platforms/debian-server
+        run: make orig && dpkg-source -b .
       - name: Build the .deb
         working-directory: platforms/debian-server
         # uv run: error-pages and the changelog generator use the workspace kolibri.
