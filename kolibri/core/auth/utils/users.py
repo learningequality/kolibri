@@ -8,6 +8,7 @@ from kolibri.core.auth.backends import FACILITY_CREDENTIAL_KEY
 from kolibri.core.auth.constants.demographics import NOT_SPECIFIED
 from kolibri.core.auth.models import AdHocGroup
 from kolibri.core.auth.models import Membership
+from kolibri.core.auth.utils.bulk_create import _prepare_for_bulk_create
 from kolibri.core.discovery.utils.network.client import NetworkClient
 from kolibri.core.discovery.utils.network.errors import NetworkLocationConnectionFailure
 from kolibri.core.discovery.utils.network.errors import NetworkLocationResponseFailure
@@ -16,10 +17,20 @@ from kolibri.core.serializers import sanitize_remote_list
 from kolibri.core.utils.urls import reverse_path
 
 
+def bulk_create_adhoc_group_memberships(adhoc_group, learners):
+    distinct_learners = {learner.id: learner for learner in learners}.values()
+    memberships = [
+        Membership(user=learner, collection=adhoc_group)
+        for learner in distinct_learners
+    ]
+    for membership in memberships:
+        _prepare_for_bulk_create(membership)
+    Membership.objects.bulk_create(memberships)
+
+
 def create_adhoc_group_for_learners(classroom, learners):
     adhoc_group = AdHocGroup.objects.create(name="Ad hoc", parent=classroom)
-    for learner in learners:
-        Membership.objects.create(user=learner, collection=adhoc_group)
+    bulk_create_adhoc_group_memberships(adhoc_group, learners)
     return adhoc_group
 
 

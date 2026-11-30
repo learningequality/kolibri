@@ -501,6 +501,54 @@ class CourseSessionAPITestCase(APITestCase):
         with self.assertRaises(AdHocGroup.DoesNotExist):
             AdHocGroup.objects.get(parent=self.classroom)
 
+    def patch_new_course_session(self, update):
+        course_session_id = self.client.post(
+            reverse("kolibri:core:coursesession-list"),
+            {
+                "active": True,
+                "collection": self.classroom.id,
+                "course": self.course.id,
+            },
+            format="json",
+        ).data["id"]
+        return course_session_id, self.client.patch(
+            reverse(
+                "kolibri:core:coursesession-detail", kwargs={"pk": course_session_id}
+            ),
+            update,
+            format="json",
+        )
+
+    def test_update_naming_other_collection_rejects_learner_outside_own_collection(
+        self,
+    ):
+        other_classroom = Classroom.objects.create(name="Other", parent=self.facility)
+        outside_learner = FacilityUser.objects.create(
+            username="outside", facility=self.facility
+        )
+        other_classroom.add_member(outside_learner)
+        self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
+        _, response = self.patch_new_course_session(
+            {"collection": other_classroom.id, "learner_ids": [outside_learner.id]}
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(AdHocGroup.objects.exists())
+
+    def test_update_naming_other_collection_assigns_learner_in_own_collection(self):
+        other_classroom = Classroom.objects.create(name="Other", parent=self.facility)
+        self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
+        course_session_id, response = self.patch_new_course_session(
+            {
+                "collection": other_classroom.id,
+                "learner_ids": [self.classroom_learner.id],
+            }
+        )
+        self.assertEqual(response.status_code, 200)
+        course_session = models.CourseSession.objects.get(id=course_session_id)
+        self.assertEqual(course_session.collection, self.classroom)
+        adhoc_group = course_session.assignments.get().collection
+        self.assertEqual(list(adhoc_group.get_members()), [self.classroom_learner])
+
     def test_logged_in_user_course_session_no_create(self):
         # user without admin nor coach rights
         user = FacilityUser.objects.create(username="learner", facility=self.facility)

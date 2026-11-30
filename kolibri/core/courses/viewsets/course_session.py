@@ -144,6 +144,12 @@ class CourseSessionSerializer(ModelSerializer):
             "test_learner_progress",
         )
 
+    def get_fields(self):
+        fields = super().get_fields()
+        if self.instance is not None:
+            fields["collection"].read_only = True
+        return fields
+
     def validate(self, attrs):
         # first condition is for creating object, second is for updating
         collection = attrs.get("collection") or self.instance.collection

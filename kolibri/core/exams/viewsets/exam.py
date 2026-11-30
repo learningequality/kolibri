@@ -31,6 +31,7 @@ from kolibri.core.auth.permissions import KolibriAuthPermissions
 from kolibri.core.auth.permissions import KolibriAuthPermissionsFilter
 from kolibri.core.auth.serializers import AssignableCollectionField
 from kolibri.core.auth.serializers import consolidate_assignments
+from kolibri.core.auth.utils.users import bulk_create_adhoc_group_memberships
 from kolibri.core.auth.utils.users import create_adhoc_group_for_learners
 from kolibri.core.content.models import ContentNode
 from kolibri.core.content.utils.annotation import total_file_size
@@ -131,6 +132,12 @@ class ExamSerializer(ModelSerializer):
             "date_archived": {"read_only": True},
             "date_activated": {"read_only": True},
         }
+
+    def get_fields(self):
+        fields = super().get_fields()
+        if self.instance is not None:
+            fields["collection"].read_only = True
+        return fields
 
     def _validate_learner_ids(self, collection):
         if self.initial_data.get("learner_ids"):
@@ -363,7 +370,8 @@ class ExamSerializer(ModelSerializer):
         if "learner_ids" not in validated_data:
             # Silently ignores learners deleted since draft was created
             validated_data["learner_ids"] = FacilityUser.objects.filter(
-                id__in=instance.learner_ids
+                id__in=instance.learner_ids,
+                memberships__collection_id=instance.collection_id,
             )
         new_instance = instance.to_exam()
         new_instance.save()
@@ -404,7 +412,6 @@ class ExamSerializer(ModelSerializer):
                 learner_ids_set = {learner.id for learner in learners}
                 if original_learner_ids_set != learner_ids_set:
                     # Only bother to do anything if these are different
-                    new_learner_ids = learner_ids_set - original_learner_ids_set
                     deleted_learner_ids = original_learner_ids_set - learner_ids_set
 
                     if deleted_learner_ids:
@@ -413,14 +420,13 @@ class ExamSerializer(ModelSerializer):
                             user_id__in=deleted_learner_ids,
                         ).delete()
 
-                    Membership.objects.bulk_create(
+                    bulk_create_adhoc_group_memberships(
+                        adhoc_group_assignment.collection,
                         [
-                            Membership(
-                                user_id=new_learner_id,
-                                collection=adhoc_group_assignment.collection,
-                            )
-                            for new_learner_id in new_learner_ids
-                        ]
+                            learner
+                            for learner in learners
+                            if learner.id not in original_learner_ids_set
+                        ],
                     )
 
 
@@ -487,10 +493,11 @@ class ExamViewset(ValuesViewset):
         all_exam_learners_set = {
             learner_id for obj in objects for learner_id in obj.get("learner_ids", [])
         }
-        non_deleted_learners = set(
-            FacilityUser.objects.filter(id__in=all_exam_learners_set).values_list(
-                "id", flat=True
-            )
+        class_members = set(
+            FacilityUser.objects.filter(
+                id__in=all_exam_learners_set,
+                memberships__collection_id__in={obj["collection"] for obj in objects},
+            ).values_list("id", "memberships__collection_id")
         )
 
         _draft_defaults = {
@@ -506,7 +513,7 @@ class ExamViewset(ValuesViewset):
             item["learner_ids"] = [
                 learner_id
                 for learner_id in item.get("learner_ids", [])
-                if learner_id in non_deleted_learners
+                if (learner_id, item["collection"]) in class_members
             ]
             # Map NULL instant_report_visibility to True (NULL means unrestricted)
             if item.get("instant_report_visibility") is None:
