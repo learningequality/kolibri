@@ -694,7 +694,8 @@
         if (!this.itemRenderer) {
           return {};
         }
-        // Normalize any non-Western numerals so saved state is always ASCII.
+        // Normalize non-Western numerals in typed answers so their saved state is ASCII;
+        // other widgets save unchanged.
         const userInput = readUserInput(
           this.itemRenderer.getUserInput(),
           this.item.question.widgets,
@@ -762,7 +763,8 @@
        */
       checkAnswer() {
         if (this.itemRenderer && !this.loading) {
-          // getAnswerState normalizes non-Western numerals and restores image URLs.
+          // getAnswerState normalizes non-Western numerals in typed answers and
+          // restores image URLs.
           const answerState = this.getAnswerState();
           const userInput = answerState.userInput;
           const widgetIds = this.itemRenderer.getWidgetIds();
