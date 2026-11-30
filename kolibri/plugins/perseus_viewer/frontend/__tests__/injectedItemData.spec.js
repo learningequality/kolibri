@@ -277,6 +277,41 @@ describe('PerseusRendererIndex with fixture items', () => {
     });
   });
 
+  it('opens the definition from the hint word', async () => {
+    const WORD = 'polígono';
+    const DEFINITION = 'Figura con lados rectos.';
+    const RENDERING_ERROR = 'Rendering Error!';
+    const item = perseusItem('/shape.png');
+    item.hints = [
+      {
+        content: 'Un cuadrilátero es un [[☃ definition 1]] con 4 lados.',
+        images: {},
+        widgets: {
+          'definition 1': {
+            type: 'definition',
+            options: { togglePrompt: WORD, definition: DEFINITION },
+          },
+        },
+      },
+    ];
+    const { api } = await mountRenderer({
+      perseusItemString: JSON.stringify(item),
+      packageFiles: {},
+      sourceId: 'definition-hint',
+    });
+
+    api().takeHint();
+    const button = await screen.findByRole('button', { name: WORD });
+    expect(button).toHaveAttribute('aria-label', WORD);
+    expect(button).toHaveTextContent(new RegExp(`^${WORD}$`));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await fireEvent.click(button);
+    expect(await screen.findByRole('dialog')).toHaveTextContent(DEFINITION);
+    expect(
+      screen.queryByRole('img', { name: RENDERING_ERROR, hidden: true }),
+    ).not.toBeInTheDocument();
+  });
+
   it.each(sandboxFixtures)(
     'reveals a hint, solves, and restores an answer in read-only mode for $category',
     async fixture => {
