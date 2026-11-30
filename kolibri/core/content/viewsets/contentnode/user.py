@@ -91,7 +91,14 @@ class UserContentNodeFilter(ContentNodeFilter):
                 validate=False,
             )
             .filter(
-                Q(has_prerequisite__in=completed_content_nodes)
+                # Match prerequisites through a subquery on the through table:
+                # filtering on has_prerequisite joins it, which returns a node
+                # once per prerequisite it has.
+                Q(
+                    pk__in=models.ContentNode.has_prerequisite.through.objects.filter(
+                        to_contentnode__in=completed_content_nodes.values("id")
+                    ).values("from_contentnode_id")
+                )
                 | Q(
                     lft__in=[
                         rght + 1
