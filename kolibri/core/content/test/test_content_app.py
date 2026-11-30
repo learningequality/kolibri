@@ -36,6 +36,7 @@ from kolibri.core.content import models as content
 from kolibri.core.content.test.helpers import CHANNEL_METADATA_FIELDS
 from kolibri.core.content.test.helpers import ChannelBuilder
 from kolibri.core.content.utils.paths import get_v2_channel_lookup_url
+from kolibri.core.content.utils.search import get_available_metadata_labels
 from kolibri.core.content.viewsets.contentnode.tree import NUM_CHILDREN
 from kolibri.core.device.models import ContentCacheKey
 from kolibri.core.device.models import DevicePermissions
@@ -414,6 +415,32 @@ class ContentNodeAPIBase:
         response = self._get(reverse("kolibri:core:contentnode-list"))
         self.assertEqual(len(response.data), expected_output)
         self._assert_nodes(response.data, nodes)
+
+    def _assert_paginated_search_levels(self, get, url):
+        for params in (
+            {"search": "fractions"},
+            {"question": "fractions"},
+            {"keywords": "fractions"},
+        ):
+            with self.subTest(params=params):
+                response = get(url, data={"max_results": 5, **params})
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.data.get("search_level"), "keyword")
+        for params in (
+            {},
+            {"search": ""},
+            {"search": "   "},
+            {"search": "!?,"},
+        ):
+            with self.subTest(params=params):
+                response = get(url, data={"max_results": 5, **params})
+                self.assertEqual(response.status_code, 200)
+                self.assertNotIn("search_level", response.data)
+
+    def test_contentnode_paginated_search_levels(self):
+        self._assert_paginated_search_levels(
+            self._get, reverse("kolibri:core:contentnode-list")
+        )
 
     def test_contentnode_channel_metadata_label_absent_in_internal_api(self):
         response = self._get(
@@ -2106,6 +2133,64 @@ class ContentNodeAPITestCase(ContentNodeAPIBase, APITestCase):
         )
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.data["error"], "Invalid UUID format.")
+
+    def test_publiccontentnode_paginated_search_levels(self):
+        self._assert_paginated_search_levels(
+            self.client.get, reverse("kolibri:core:publiccontentnode-list")
+        )
+
+    def test_paginated_empty_search_ignores_later_search_params(self):
+        for endpoint in ("contentnode-list", "publiccontentnode-list"):
+            with self.subTest(endpoint=endpoint):
+                response = self.client.get(
+                    reverse(f"kolibri:core:{endpoint}"),
+                    data={"max_results": 5, "search": "", "question": "fractions"},
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertNotIn("search_level", response.data)
+
+    def test_paginated_search_preserves_results_and_more(self):
+        language = content.Language.objects.create(
+            id="sw", lang_code="sw", lang_name="Swahili"
+        )
+        language_label = {"id": language.id, "lang_name": language.lang_name}
+        for endpoint in ("contentnode-list", "publiccontentnode-list"):
+            with self.subTest(endpoint=endpoint):
+                url = reverse(f"kolibri:core:{endpoint}")
+                unpaginated = self.client.get(url, data={"search": "c2"})
+                self.assertEqual(unpaginated.status_code, 200)
+                matching_nodes = content.ContentNode.objects.filter(
+                    id__in=[node["id"] for node in unpaginated.data]
+                ).order_by("lft", "id")
+                expected_ids = list(matching_nodes.values_list("id", flat=True))
+                self.assertGreater(len(expected_ids), 2)
+                matching_nodes.filter(id=expected_ids[2]).update(lang=language)
+                expected_labels = get_available_metadata_labels(
+                    matching_nodes, endpoint == "publiccontentnode-list"
+                )
+                params = {"search": "c2", "max_results": 2}
+                for offset in range(0, len(expected_ids), 2):
+                    response = self.client.get(url, data=params)
+                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual(
+                        set(response.data),
+                        {"more", "results", "labels", "search_level"},
+                    )
+                    self.assertEqual(response.data["search_level"], "keyword")
+                    if offset == 0:
+                        self.assertIn(
+                            language_label, response.data["labels"]["languages"]
+                        )
+                    self.assertEqual(response.data["labels"], expected_labels)
+                    self.assertEqual(
+                        [node["id"] for node in response.data["results"]],
+                        expected_ids[offset : offset + 2],
+                    )
+                    params = response.data["more"]
+                    if offset + 2 < len(expected_ids):
+                        self.assertIsNotNone(params)
+                    else:
+                        self.assertIsNone(params)
 
     def test_publiccontentnode_list_search(self):
         # The search filter lives on BaseContentNodeMixin so the public endpoint

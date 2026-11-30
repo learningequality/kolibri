@@ -19,6 +19,7 @@ from rest_framework.response import Response
 from rest_framework.serializers import CharField
 
 from kolibri.core.content import models
+from kolibri.core.content.constants import search_levels
 from kolibri.core.content.models import ContentNode
 from kolibri.core.content.utils.cache import get_course_ids
 from kolibri.core.content.utils.search import get_available_metadata_labels
@@ -241,6 +242,9 @@ class ContentNodeSearchFilter(filters.SearchFilter):
     def get_search_fields(self, view, request):
         return ["title", "description"]
 
+    def is_search(self, request):
+        return bool(self.get_search_terms(request))
+
     def get_cleaned_search_value(self, request):
         value = request.query_params.get(
             self.search_param,
@@ -275,20 +279,21 @@ class OptionalContentNodePagination(OptionalPagination):
     use_deprecated_channels_labels = False
 
     def get_paginated_response(self, data):
-        return Response(
-            OrderedDict(
-                [
-                    ("more", self.get_more()),
-                    ("results", data),
-                    (
-                        "labels",
-                        get_available_metadata_labels(
-                            self.queryset, self.use_deprecated_channels_labels
-                        ),
+        response = OrderedDict(
+            [
+                ("more", self.get_more()),
+                ("results", data),
+                (
+                    "labels",
+                    get_available_metadata_labels(
+                        self.queryset, self.use_deprecated_channels_labels
                     ),
-                ]
-            )
+                ),
+            ]
         )
+        if ContentNodeSearchFilter().is_search(self.request):
+            response["search_level"] = search_levels.KEYWORD
+        return Response(response)
 
     def get_paginated_response_schema(self, schema):
         return {
@@ -305,6 +310,17 @@ class OptionalContentNodePagination(OptionalPagination):
                 "labels": {
                     "type": "object",
                     "example": {"accessibility_labels": ["id1", "id2"]},
+                },
+                "search_level": {
+                    "type": "string",
+                    "enum": [
+                        search_levels.KEYWORD,
+                        search_levels.VECTOR,
+                        search_levels.LM,
+                    ],
+                    "description": (
+                        "Present only when search, question, or keywords filters the results."
+                    ),
                 },
             },
         }
