@@ -372,9 +372,60 @@ describe(`useBaseSearch`, () => {
       expect(get(more)).toEqual(expectedMore);
     });
   });
+  describe('searchLevel', () => {
+    it('gives the level a search response reports', async () => {
+      const { search, searchLevel } = prep({ keywords: 'fractions' });
+      ContentNodeResource.list.mockResolvedValue({ search_level: 'lm' });
+      search();
+      await nextTick();
+      expect(get(searchLevel)).toBe('lm');
+    });
+
+    it('defaults a search response with no level to keyword', async () => {
+      const { search, searchLevel } = prep({ categories: 'test1' });
+      ContentNodeResource.list.mockResolvedValue({});
+      search();
+      await nextTick();
+      expect(get(searchLevel)).toBe('keyword');
+    });
+
+    it('is null while a replacement search loads', async () => {
+      const { search, searchLevel, mockRoute } = prep({ keywords: 'fractions' });
+      ContentNodeResource.list.mockResolvedValue({ search_level: 'lm' });
+      search();
+      await nextTick();
+      expect(get(searchLevel)).toBe('lm');
+      ContentNodeResource.list.mockReturnValue(new Promise(() => {}));
+      mockRoute.query = { keywords: 'decimals' };
+      await nextTick();
+      expect(get(searchLevel)).toBeNull();
+    });
+
+    it.each([null, ref({ tree_id: 1, lft: 1, rght: 4 })])(
+      'is null without a search (%p)',
+      async descendant => {
+        const { search, searchLevel } = prep({}, descendant);
+        ContentNodeResource.list.mockResolvedValue({ search_level: 'keyword' });
+        search();
+        await nextTick();
+        expect(get(searchLevel)).toBeNull();
+      },
+    );
+
+    it('is null once the search is cleared', async () => {
+      const { search, searchLevel, mockRoute } = prep({ keywords: 'fractions' });
+      ContentNodeResource.list.mockResolvedValue({ search_level: 'lm' });
+      search();
+      await nextTick();
+      mockRoute.query = {};
+      await nextTick();
+      expect(get(searchLevel)).toBeNull();
+    });
+  });
+
   describe('responses to a replaced search', () => {
     it('discards an older search response that resolves after a newer search starts', async () => {
-      const { search, results, searchLoading, mockRoute } = prep({
+      const { search, searchLevel, results, searchLoading, mockRoute } = prep({
         keywords: 'fractions',
       });
       const older = pendingResponse();
@@ -384,17 +435,19 @@ describe(`useBaseSearch`, () => {
       ContentNodeResource.list.mockReturnValueOnce(newer.promise);
       mockRoute.query = { keywords: 'decimals' };
       await nextTick();
-      older.resolve({ results: [{ id: 'fractions' }], labels: {} });
+      older.resolve({ results: [{ id: 'fractions' }], search_level: 'lm', labels: {} });
       await nextTick();
+      expect(get(searchLevel)).toBeNull();
       expect(get(results)).toEqual([]);
       expect(get(searchLoading)).toBe(true);
-      newer.resolve({ results: [{ id: 'decimals' }], labels: {} });
+      newer.resolve({ results: [{ id: 'decimals' }], search_level: 'vector', labels: {} });
       await nextTick();
+      expect(get(searchLevel)).toBe('vector');
       expect(get(results)).toEqual([{ id: 'decimals' }]);
     });
 
     it('discards a search response that resolves after the search is cleared', async () => {
-      const { search, results, searchLoading, mockRoute } = prep({
+      const { search, searchLevel, results, searchLoading, mockRoute } = prep({
         keywords: 'fractions',
       });
       const older = pendingResponse();
@@ -402,8 +455,9 @@ describe(`useBaseSearch`, () => {
       search();
       mockRoute.query = {};
       await nextTick();
-      older.resolve({ results: [{ id: 'fractions' }], labels: {} });
+      older.resolve({ results: [{ id: 'fractions' }], search_level: 'lm', labels: {} });
       await nextTick();
+      expect(get(searchLevel)).toBeNull();
       expect(get(results)).toEqual([]);
       expect(get(searchLoading)).toBe(false);
     });
