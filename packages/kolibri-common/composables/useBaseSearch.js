@@ -313,7 +313,12 @@ export default function useBaseSearch({
     return getParams;
   }
 
+  let _searchRequestId = 0;
+
   function search() {
+    const requestId = ++_searchRequestId;
+    set(searchResultsLoading, false);
+    set(moreLoading, false);
     const desc = descendant ? get(descendant) : null;
     set(scopedLabelsLoading, true);
     if (get(displayingSearchResults)) {
@@ -327,6 +332,9 @@ export default function useBaseSearch({
       }
 
       ContentNodeResource.list(getParams).then(data => {
+        if (requestId !== _searchRequestId) {
+          return;
+        }
         set(_results, data.results || []);
         set(more, data.more);
         _setAvailableLabels(data.labels);
@@ -337,6 +345,9 @@ export default function useBaseSearch({
       const getParams = createBaseSearchGetParams();
       getParams.max_results = 1;
       ContentNodeResource.list(getParams).then(data => {
+        if (requestId !== _searchRequestId) {
+          return;
+        }
         _setAvailableLabels(data.labels);
         set(more, null);
         set(scopedLabelsLoading, false);
@@ -357,7 +368,11 @@ export default function useBaseSearch({
       if (get(isUserLoggedIn)) {
         fetchContentNodeProgress?.(get(more));
       }
+      const requestId = _searchRequestId;
       return ContentNodeResource.list(get(more)).then(data => {
+        if (requestId !== _searchRequestId) {
+          return;
+        }
         set(_results, [...get(_results), ...(data.results || [])]);
         set(more, data.more);
         _setAvailableLabels(data.labels);
