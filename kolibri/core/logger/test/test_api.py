@@ -17,7 +17,6 @@ from django.core.management import call_command
 from django.urls import reverse
 from rest_framework.test import APITestCase
 
-from kolibri.core.auth.constants import role_kinds
 from kolibri.core.auth.constants import user_kinds
 from kolibri.core.auth.models import Classroom
 from kolibri.core.auth.test.helpers import provision_device
@@ -426,7 +425,7 @@ class CSVExportUserTypeTestCase(APITestCase):
         cls.expected_user_types = {
             learner.username: user_kinds.labels[user_kinds.LEARNER],
             admin.username: user_kinds.labels[user_kinds.ADMIN],
-            coach.username: user_kinds.labels[role_kinds.ASSIGNABLE_COACH],
+            coach.username: user_kinds.labels[user_kinds.ASSIGNABLE_COACH],
             admin_coach.username: user_kinds.labels[user_kinds.ADMIN],
             superuser.username: user_kinds.labels[user_kinds.SUPERUSER],
         }
