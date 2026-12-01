@@ -4,6 +4,7 @@ import useContentViewer, { useContentViewerMock } from 'kolibri/composables/useC
 import { init } from '@khanacademy/perseus';
 import perseusFixtures from '../../../qti_viewer/frontend/components/__fixtures__/perseus';
 import sandboxFixtures from '../../../../../integration_testing/viewer_sandbox/frontend/__fixtures__/perseus';
+import perseusTranslator from '../translator';
 import PerseusRendererIndex from '../views/PerseusRendererIndex';
 
 jest.mock('kolibri/composables/useContentViewer');
@@ -31,32 +32,14 @@ init();
 const OUTSIDE_BUTTON = 'Outside';
 const LOCALPATH_TOKEN = '${☣ LOCALPATH}';
 
-// A radio widget renders as plain HTML choices; input-number and friends pull in
-// Perseus's keypad/MathInput subtree, which does not mount cleanly under jsdom.
-function perseusItem(imageRef) {
+function widgetItem(widgets, hints = []) {
   return {
     question: {
-      content: `![an image](${imageRef})\n\n[[☃ radio 1]]`,
+      content: Object.keys(widgets)
+        .map(id => `[[☃ ${id}]]`)
+        .join(' '),
       images: {},
-      widgets: {
-        'radio 1': {
-          type: 'radio',
-          graded: true,
-          options: {
-            choices: [
-              { content: 'First choice', correct: true },
-              { content: 'Second choice', correct: false },
-            ],
-            randomize: false,
-            multipleSelect: false,
-            countChoices: false,
-            displayCount: null,
-            hasNoneOfTheAbove: false,
-            deselectEnabled: false,
-          },
-          version: { major: 1, minor: 0 },
-        },
-      },
+      widgets,
     },
     answerArea: {
       calculator: false,
@@ -66,8 +49,34 @@ function perseusItem(imageRef) {
       zTable: false,
     },
     itemDataVersion: { major: 0, minor: 1 },
-    hints: [],
+    hints,
   };
+}
+
+// A radio widget renders as plain HTML choices; input-number and friends pull in
+// Perseus's keypad/MathInput subtree, which does not mount cleanly under jsdom.
+function perseusItem(imageRef) {
+  const item = widgetItem({
+    'radio 1': {
+      type: 'radio',
+      graded: true,
+      options: {
+        choices: [
+          { content: 'First choice', correct: true },
+          { content: 'Second choice', correct: false },
+        ],
+        randomize: false,
+        multipleSelect: false,
+        countChoices: false,
+        displayCount: null,
+        hasNoneOfTheAbove: false,
+        deselectEnabled: false,
+      },
+      version: { major: 1, minor: 0 },
+    },
+  });
+  item.question.content = `![an image](${imageRef})\n\n${item.question.content}`;
+  return item;
 }
 
 function embellishedItemData({
@@ -217,6 +226,79 @@ function embellishedFromFixture(fixture) {
     packageFiles,
     sourceId: `qti-perseus:${fixture.perseusPath}`,
   };
+}
+
+const GRAPH_ID = 'interactive-graph 1';
+const SAVED_COORDS = [
+  [-4, 4.5],
+  [5, 5],
+];
+const OTHER_COORDS = [
+  [1, 1],
+  [2, 3],
+];
+const CORRECT_COORDS = [
+  [0, 0],
+  [3, 5],
+];
+const START_COORDS = [
+  [-5, 5],
+  [5, 5],
+];
+
+function graphWidget(startCoords) {
+  return {
+    type: 'interactive-graph',
+    graded: true,
+    static: false,
+    alignment: 'default',
+    options: {
+      step: [1, 1],
+      backgroundImage: { url: null },
+      markings: 'graph',
+      labels: ['x', 'y'],
+      showProtractor: false,
+      showTooltips: false,
+      range: [
+        [-10, 10],
+        [-10, 10],
+      ],
+      gridStep: [1, 1],
+      snapStep: [0.5, 0.5],
+      graph: { type: 'linear', startCoords },
+      correct: { type: 'linear', coords: CORRECT_COORDS },
+    },
+    version: { major: 0, minor: 0 },
+  };
+}
+
+function graphItem({ startCoords, hints } = {}) {
+  return widgetItem({ [GRAPH_ID]: graphWidget(startCoords) }, hints);
+}
+
+function linearAnswer(coords) {
+  return { userInput: { [GRAPH_ID]: { type: 'linear', coords } }, hintsVisible: 0 };
+}
+
+function pointHandle([x, y], num) {
+  return screen.getByRole('button', {
+    name: perseusTranslator.srPointAtCoordinates$({ num, x: String(x), y: String(y) }),
+    hidden: true,
+  });
+}
+
+function barHeights(container) {
+  return [...container.querySelectorAll('path')]
+    .map(path => path.getAttribute('d'))
+    .filter(d => d.match(/L/g)?.length === 4)
+    .map(d => {
+      const ys = d.match(/[\d.]+,([\d.]+)/g).map(point => Number(point.split(',')[1]));
+      return Math.max(...ys) - Math.min(...ys);
+    });
+}
+
+function expectPointsDrawn(coords) {
+  coords.forEach((point, index) => expect(pointHandle(point, index + 1)).toBeInTheDocument());
 }
 
 describe('PerseusRendererIndex with fixture items', () => {
@@ -640,4 +722,178 @@ describe('PerseusRendererIndex with fixture items', () => {
       { timeout: 5000 },
     );
   }, 15000);
+
+  describe('PerseusRendererIndex drawing applied graph input', () => {
+    function mountGraph(options, item = graphItem()) {
+      return mountRenderer(
+        { perseusItemString: JSON.stringify(item), packageFiles: {}, sourceId: 'graph' },
+        { lang: { id: 'en' }, ...options },
+      );
+    }
+
+    const waitForPoints = coords => waitFor(() => expectPointsDrawn(coords), { timeout: 5000 });
+
+    it('draws the saved answer in a report and returns to it after showing the solution', async () => {
+      const saved = linearAnswer(SAVED_COORDS);
+      const { setAnswerState, setShowAnswer } = await mountGraph({
+        interactive: false,
+        answerState: saved,
+      });
+      await waitForPoints(SAVED_COORDS);
+
+      setAnswerState(null);
+      setShowAnswer(true);
+      await waitForPoints(CORRECT_COORDS);
+
+      setAnswerState(saved);
+      setShowAnswer(false);
+      await waitForPoints(SAVED_COORDS);
+    }, 15000);
+
+    it('draws a later attempt and the starting points once the attempt is cleared', async () => {
+      const { setAnswerState } = await mountGraph({
+        interactive: false,
+        answerState: linearAnswer(SAVED_COORDS),
+      });
+      await waitForPoints(SAVED_COORDS);
+
+      setAnswerState(linearAnswer(OTHER_COORDS));
+      await waitForPoints(OTHER_COORDS);
+
+      setAnswerState(null);
+      await waitForPoints(START_COORDS);
+    }, 15000);
+
+    it('keeps a restored learner answer draggable and scored as saved', async () => {
+      const saved = linearAnswer(SAVED_COORDS);
+      const { api } = await mountGraph({ answerState: saved });
+      await waitForPoints(SAVED_COORDS);
+
+      expect(pointHandle(SAVED_COORDS[0], 1)).toHaveAttribute('aria-disabled', 'false');
+      expect(api().checkAnswer().answerState.userInput).toEqual(saved.userInput);
+    }, 15000);
+
+    it.each([undefined, START_COORDS])(
+      'keeps a keyboard-moved point focused when its answer is fed back (startCoords %j)',
+      async startCoords => {
+        const { api, setAnswerState } = await mountGraph(
+          { answerState: linearAnswer(SAVED_COORDS) },
+          graphItem({ startCoords }),
+        );
+        await waitForPoints(SAVED_COORDS);
+        const handle = pointHandle(SAVED_COORDS[0], 1);
+        handle.focus();
+        await fireEvent.keyDown(handle, { key: 'ArrowRight', code: 'ArrowRight' });
+        const moved = [SAVED_COORDS[0][0] + 0.5, SAVED_COORDS[0][1]];
+        await waitFor(() => expect(pointHandle(moved, 1)).toBe(handle));
+
+        setAnswerState(api().checkAnswer().answerState);
+        await global.flushPromises();
+
+        expect(pointHandle(moved, 1)).toHaveFocus();
+      },
+      15000,
+    );
+
+    it('draws an attempt saved in the serialized-state format', async () => {
+      await mountGraph({
+        interactive: false,
+        answerState: {
+          question: { [GRAPH_ID]: { graph: { type: 'linear', coords: SAVED_COORDS } } },
+        },
+      });
+      await waitForPoints(SAVED_COORDS);
+    }, 15000);
+
+    it('draws a later attempt after revealing its hint', async () => {
+      const { container, setAnswerState } = await mountGraph(
+        { answerState: linearAnswer(SAVED_COORDS) },
+        graphItem({ hints: [{ content: 'Hint one', images: {}, widgets: {} }] }),
+      );
+      await waitForPoints(SAVED_COORDS);
+
+      setAnswerState({ ...linearAnswer(OTHER_COORDS), hintsVisible: 1 });
+      await waitFor(
+        () => {
+          expect(renderedHintBodies(container)).toHaveLength(1);
+          expectPointsDrawn(OTHER_COORDS);
+        },
+        { timeout: 5000 },
+      );
+    }, 15000);
+
+    it('draws the saved answer of a graph inside a group', async () => {
+      await mountGraph(
+        {
+          interactive: false,
+          answerState: {
+            userInput: { 'group 1': linearAnswer(SAVED_COORDS).userInput },
+            hintsVisible: 0,
+          },
+        },
+        widgetItem({
+          'group 1': {
+            type: 'group',
+            graded: true,
+            options: widgetItem({ [GRAPH_ID]: graphWidget() }).question,
+            version: { major: 0, minor: 0 },
+          },
+        }),
+      );
+      await waitForPoints(SAVED_COORDS);
+    }, 15000);
+
+    it('draws each applied plotter answer', async () => {
+      const PLOTTER_ID = 'plotter 1';
+      const plotterAnswer = bars => ({ userInput: { [PLOTTER_ID]: bars }, hintsVisible: 0 });
+      const saved = plotterAnswer([2, 8]);
+      const { container, setAnswerState, setShowAnswer } = await mountGraph(
+        { interactive: false, answerState: saved },
+        widgetItem({
+          [PLOTTER_ID]: {
+            type: 'plotter',
+            graded: true,
+            static: false,
+            alignment: 'default',
+            options: {
+              type: 'bar',
+              labels: ['x', 'y'],
+              categories: ['A', 'B'],
+              scaleY: 1,
+              maxY: 10,
+              snapsPerLine: 1,
+              correct: [3, 7],
+              starting: [1, 1],
+              plotDimensions: [380, 300],
+              labelInterval: 1,
+            },
+            version: { major: 0, minor: 0 },
+          },
+        }),
+      );
+      const waitForBars = assertBars =>
+        waitFor(() => assertBars(barHeights(container)), { timeout: 5000 });
+      const waitForRatio = ratio =>
+        waitForBars(([first, second]) => expect(second / first).toBeCloseTo(ratio));
+
+      await waitForRatio(4);
+
+      setAnswerState(null);
+      setShowAnswer(true);
+      await waitForRatio(7 / 3);
+
+      setAnswerState(saved);
+      setShowAnswer(false);
+      await waitForRatio(4);
+
+      setAnswerState(plotterAnswer([5, 5]));
+      await waitForRatio(1);
+      const fiveHeights = barHeights(container);
+
+      setAnswerState(null);
+      await waitForBars(heights =>
+        heights.forEach((height, i) => expect(height).toBeCloseTo(fiveHeights[i] / 5)),
+      );
+    }, 15000);
+  });
 });

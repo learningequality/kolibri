@@ -48,6 +48,8 @@
 
   import invert from 'lodash/invert';
   import get from 'lodash/get';
+  import isEqual from 'lodash/isEqual';
+  import mapValues from 'lodash/mapValues';
   import ZipFile from 'kolibri-zip';
   import logger from 'kolibri-logging';
   import { Mapper, defaultFilePathMappers } from 'kolibri-zip/src/fileUtils';
@@ -85,6 +87,32 @@
   const mathInputStrings = wrapMathInputMessages(translator);
 
   const logging = logger.getLogger(__filename);
+
+  // Perseus 78.2.0's interactive graph and plotter draw userInput only when they mount. Perseus
+  // mounts a static widget with options.correct.
+  const MOUNT_INPUT_TYPES = ['interactive-graph', 'plotter'];
+
+  function withWidgetMountInput(widget, input) {
+    if (widget.type === 'group') {
+      const widgets = withMountInput(widget.options.widgets, input || {});
+      return widgets === widget.options.widgets
+        ? widget
+        : { ...widget, options: { ...widget.options, widgets } };
+    }
+    if (!MOUNT_INPUT_TYPES.includes(widget.type) || input == null) {
+      return widget;
+    }
+    return { ...widget, static: true, options: { ...widget.options, correct: input } };
+  }
+
+  function withMountInput(widgets, userInput) {
+    const mapped = mapValues(widgets, (widget, id) => withWidgetMountInput(widget, userInput[id]));
+    return Object.keys(widgets).some(id => mapped[id] !== widgets[id]) ? mapped : widgets;
+  }
+
+  function withQuestionWidgets(item, widgets) {
+    return { ...item, question: { ...item.question, widgets } };
+  }
 
   // No-op stubs for Perseus dependency injection. Perseus requires these
   // but Kolibri doesn't use KA's analytics, video, or URL generation.
@@ -402,7 +430,7 @@
       // Store a copy of the blank state of a question to clear set answers later
       blankState: null,
       hintsVisible: 0,
-      hintRestoreRevision: 0,
+      remountRevision: 0,
     }),
     computed: {
       answerPresentation() {
@@ -550,8 +578,8 @@
         );
         /* eslint-enable no-mixed-operators */
       },
-      renderItem() {
-        const renderKey = `${this.itemRenderKey}:${this.showCorrectAnswer}:${this.hintRestoreRevision}`;
+      renderItem(item = this.item) {
+        const renderKey = `${this.itemRenderKey}:${this.showCorrectAnswer}:${this.remountRevision}`;
         if (this._renderKey !== renderKey) {
           this.keypadAPI.dismiss();
           this.keypadAPI.setKeyHandler(null);
@@ -561,7 +589,7 @@
         // Data formatted in the form expected by the Server Item Renderer
         const itemRenderData = {
           hintsVisible: this.hintsVisible,
-          item: this.item,
+          item,
           problemNum: this.problemNum,
           reviewMode: this.showCorrectAnswer,
           showSolutions: this.showCorrectAnswer ? 'all' : 'none',
@@ -654,7 +682,7 @@
         if (count > this.hintsVisible) {
           const previous = this.getAnswerState();
           this.hintsVisible = count;
-          this.hintRestoreRevision += 1;
+          this.remountRevision += 1;
           this.$once('itemRendererUpdated', () => {
             const renderer = this.itemRenderer;
             this.$nextTick(() => {
@@ -954,6 +982,16 @@
         this.applyUserInput(userInput);
       },
       applyUserInput(userInput) {
+        const { widgets } = this.item.question;
+        const mountWidgets = withMountInput(widgets, userInput);
+        if (
+          mountWidgets !== widgets &&
+          !isEqual(mountWidgets, withMountInput(widgets, this.itemRenderer.getUserInput()))
+        ) {
+          this.remountRevision += 1;
+          flushSync(() => this.renderItem(withQuestionWidgets(this.item, mountWidgets)));
+          flushSync(() => this.renderItem());
+        }
         const { questionRenderer } = this.itemRenderer;
         for (const id of this.itemRenderer.getWidgetIds()) {
           if (userInput[id] !== undefined) {
