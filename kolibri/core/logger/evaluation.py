@@ -6,6 +6,8 @@ from django.db.models.expressions import Subquery
 
 LOG_ORDER_BY = F("end_timestamp").desc(nulls_last=True)
 
+LATEST_ATTEMPT_ORDER_BY = ("-end_timestamp", "-correct", "-id")
+
 
 def attempts_diff(target_try_attempts, previous_try_attempts):
     """
