@@ -18,7 +18,7 @@
     "kolibri-zip": "workspace:*",
     "lodash": "catalog:",
     "toposort-class": "^1.0.1",
-    "uuid": "^14.0.2",
+    "uuid": "^14.0.3",
     "web-streams-polyfill": "catalog:"
   },
   "devDependencies": {
