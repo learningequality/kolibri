@@ -1,5 +1,7 @@
 import uuid
 
+from django.db import IntegrityError
+from django.db.models.signals import pre_save
 from django.urls import reverse
 from rest_framework import status
 
@@ -19,6 +21,10 @@ from kolibri.core.content.models import LocalFile
 from .. import models
 
 DUMMY_PASSWORD = "password"
+
+
+def raise_integrity_error(sender, **kwargs):
+    raise IntegrityError
 
 
 class LessonAPITestCase(APITestCase):
@@ -359,6 +365,115 @@ class LessonAPITestCase(APITestCase):
         self.assertEqual(response.status_code, 400)
         with self.assertRaises(AdHocGroup.DoesNotExist):
             AdHocGroup.objects.get(parent=self.classroom)
+
+    def patch_lesson(self, update):
+        return self.client.patch(
+            reverse("kolibri:core:lesson-detail", kwargs={"pk": self.lesson.id}),
+            update,
+            format="json",
+        )
+
+    def test_update_naming_other_collection_rejects_learner_outside_own_collection(
+        self,
+    ):
+        other_classroom = Classroom.objects.create(name="Other", parent=self.facility)
+        outside_learner = FacilityUser.objects.create(
+            username="outside", facility=self.facility
+        )
+        other_classroom.add_member(outside_learner)
+        self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
+        response = self.patch_lesson(
+            {"collection": other_classroom.id, "learner_ids": [outside_learner.id]}
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(AdHocGroup.objects.exists())
+
+    def test_update_naming_other_collection_assigns_learner_in_own_collection(self):
+        other_classroom = Classroom.objects.create(name="Other", parent=self.facility)
+        (learner,) = self.create_classroom_learners("u")
+        self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
+        response = self.patch_lesson(
+            {"collection": other_classroom.id, "learner_ids": [learner.id]}
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertLessonAdHocMembers(learner)
+        self.lesson.refresh_from_db()
+        self.assertEqual(self.lesson.collection, self.classroom)
+
+    def test_update_naming_other_collection_rejects_title_taken_in_own_collection(
+        self,
+    ):
+        other_classroom = Classroom.objects.create(name="Other", parent=self.facility)
+        self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
+        response = self.patch_lesson(
+            {"collection": other_classroom.id, "title": self.lesson2.title}
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(response.data[0]["id"], error_constants.UNIQUE)
+        self.lesson.refresh_from_db()
+        self.assertEqual(self.lesson.title, "title")
+
+    def create_classroom_learners(self, *usernames):
+        learners = [
+            FacilityUser.objects.create(username=username, facility=self.facility)
+            for username in usernames
+        ]
+        for learner in learners:
+            self.classroom.add_member(learner)
+        return learners
+
+    def assertLessonAdHocMembers(self, *learners):
+        adhoc_group = AdHocGroup.objects.get(parent=self.classroom)
+        self.assertEqual(
+            sorted(member.id for member in adhoc_group.get_members()),
+            sorted(learner.id for learner in learners),
+        )
+        self.assertTrue(
+            models.LessonAssignment.objects.filter(
+                lesson=self.lesson, collection=adhoc_group
+            ).exists()
+        )
+
+    def test_update_adds_learner_to_existing_adhoc_group(self):
+        learner_a, learner_b = self.create_classroom_learners("a", "b")
+        self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
+        response = self.patch_lesson({"learner_ids": [learner_a.id]})
+        self.assertEqual(response.status_code, 200)
+        response = self.patch_lesson({"learner_ids": [learner_a.id, learner_b.id]})
+        self.assertEqual(response.status_code, 200)
+        self.assertLessonAdHocMembers(learner_a, learner_b)
+
+    def test_update_swaps_learner_in_existing_adhoc_group(self):
+        learner_a, learner_b, learner_c = self.create_classroom_learners("a", "b", "c")
+        self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
+        response = self.patch_lesson({"learner_ids": [learner_a.id, learner_b.id]})
+        self.assertEqual(response.status_code, 200)
+        response = self.patch_lesson({"learner_ids": [learner_a.id, learner_c.id]})
+        self.assertEqual(response.status_code, 200)
+        self.assertLessonAdHocMembers(learner_a, learner_c)
+
+    def test_failed_update_leaves_assignments_unchanged(self):
+        learner_a, learner_b = self.create_classroom_learners("a", "b")
+        group = LearnerGroup.objects.create(name="group", parent=self.classroom)
+        self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
+        response = self.patch_lesson(
+            {"learner_ids": [learner_a.id, learner_b.id], "assignments": [group.id]}
+        )
+        self.assertEqual(response.status_code, 200)
+
+        pre_save.connect(raise_integrity_error, sender=models.Lesson)
+        self.addCleanup(
+            pre_save.disconnect, raise_integrity_error, sender=models.Lesson
+        )
+        with self.assertRaises(IntegrityError):
+            self.patch_lesson({"learner_ids": [learner_a.id], "assignments": []})
+
+        self.assertLessonAdHocMembers(learner_a, learner_b)
+        self.assertTrue(
+            models.LessonAssignment.objects.filter(
+                lesson=self.lesson, collection=group
+            ).exists()
+        )
 
     def test_logged_in_user_lesson_no_create(self):
         user = FacilityUser.objects.create(username="learner", facility=self.facility)

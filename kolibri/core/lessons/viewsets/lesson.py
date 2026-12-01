@@ -1,3 +1,4 @@
+from django.db import transaction
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -22,6 +23,7 @@ from kolibri.core.auth.permissions import KolibriAuthPermissions
 from kolibri.core.auth.permissions import KolibriAuthPermissionsFilter
 from kolibri.core.auth.serializers import AssignableCollectionField
 from kolibri.core.auth.serializers import consolidate_assignments
+from kolibri.core.auth.utils.users import bulk_create_adhoc_group_memberships
 from kolibri.core.auth.utils.users import create_adhoc_group_for_learners
 from kolibri.core.content.models import ContentNode
 from kolibri.core.content.utils.annotation import total_file_size
@@ -90,6 +92,12 @@ class LessonSerializer(ModelSerializer):
             "date_created",
         )
 
+    def get_fields(self):
+        fields = super().get_fields()
+        if self.instance is not None:
+            fields["collection"].read_only = True
+        return fields
+
     def validate(self, attrs):
         title = attrs.get("title")
         # first condition is for creating object, second is for updating
@@ -152,35 +160,38 @@ class LessonSerializer(ModelSerializer):
         return new_lesson
 
     def update(self, instance, validated_data):
-        instance.title = validated_data.get("title", instance.title)
-        instance.description = validated_data.get("description", instance.description)
-        instance.is_active = validated_data.get("is_active", instance.is_active)
-        instance.resources = validated_data.get("resources", instance.resources)
-
-        if "assignments" in validated_data:
-            collections = validated_data.pop("assignments")
-            current_group_ids = set(
-                instance.lesson_assignments.exclude(
-                    collection__kind=ADHOCLEARNERSGROUP
-                ).values_list("collection__id", flat=True)
+        with transaction.atomic():
+            instance.title = validated_data.get("title", instance.title)
+            instance.description = validated_data.get(
+                "description", instance.description
             )
-            new_group_ids = {c.id for c in collections}
+            instance.is_active = validated_data.get("is_active", instance.is_active)
+            instance.resources = validated_data.get("resources", instance.resources)
 
-            for collection in collections:
-                if collection.id not in current_group_ids:
-                    self._create_lesson_assignment(
-                        lesson=instance, collection=collection
-                    )
+            if "assignments" in validated_data:
+                collections = validated_data.pop("assignments")
+                current_group_ids = set(
+                    instance.lesson_assignments.exclude(
+                        collection__kind=ADHOCLEARNERSGROUP
+                    ).values_list("collection__id", flat=True)
+                )
+                new_group_ids = {c.id for c in collections}
 
-            LessonAssignment.objects.filter(
-                lesson=instance,
-                collection_id__in=(current_group_ids - new_group_ids),
-            ).exclude(collection__kind=ADHOCLEARNERSGROUP).delete()
+                for collection in collections:
+                    if collection.id not in current_group_ids:
+                        self._create_lesson_assignment(
+                            lesson=instance, collection=collection
+                        )
 
-        if "learner_ids" in validated_data:
-            self._update_learner_ids(instance, validated_data["learner_ids"])
+                LessonAssignment.objects.filter(
+                    lesson=instance,
+                    collection_id__in=(current_group_ids - new_group_ids),
+                ).exclude(collection__kind=ADHOCLEARNERSGROUP).delete()
 
-        instance.save()
+            if "learner_ids" in validated_data:
+                self._update_learner_ids(instance, validated_data["learner_ids"])
+
+            instance.save()
         return instance
 
     def _update_learner_ids(self, instance, learners):
@@ -207,7 +218,6 @@ class LessonSerializer(ModelSerializer):
                 )
                 learner_ids_set = {learner.id for learner in learners}
                 if original_learner_ids_set != learner_ids_set:
-                    new_learner_ids = learner_ids_set - original_learner_ids_set
                     deleted_learner_ids = original_learner_ids_set - learner_ids_set
 
                     Membership.objects.filter(
@@ -215,14 +225,13 @@ class LessonSerializer(ModelSerializer):
                         user_id__in=deleted_learner_ids,
                     ).delete()
 
-                    Membership.objects.bulk_create(
+                    bulk_create_adhoc_group_memberships(
+                        adhoc_group_assignment.collection,
                         [
-                            Membership(
-                                user_id=new_learner_id,
-                                collection=adhoc_group_assignment.collection,
-                            )
-                            for new_learner_id in new_learner_ids
-                        ]
+                            learner
+                            for learner in learners
+                            if learner.id not in original_learner_ids_set
+                        ],
                     )
 
     def _create_lesson_assignment(self, **params):
