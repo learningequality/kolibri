@@ -112,6 +112,17 @@ check_kolibri_cli() {
   echo "PASS: kolibri CLI works"
 }
 
+check_package_metadata() {
+  cli_version=$(kolibri --version | sed 's/.*version //')
+  pkg_info=$(dpkg -L kolibri | grep 'egg-info/PKG-INFO$')
+  metadata_version=$(sed -n 's/^Version: //p' "$pkg_info")
+  if [ "$metadata_version" != "$cli_version" ]; then
+    echo "FAIL: $pkg_info has version '$metadata_version', kolibri --version reports '$cli_version'"
+    exit 1
+  fi
+  echo "PASS: package metadata version is $metadata_version"
+}
+
 wait_for_kolibri() {
   local port=${1:-8080}
   echo "Waiting for Kolibri to start on port $port..."
@@ -148,6 +159,7 @@ KOLIBRI_USER=$(cat /etc/kolibri/username 2>/dev/null || echo "kolibri")
 
 check_interpreter
 check_kolibri_cli
+check_package_metadata
 su -s /bin/sh "$KOLIBRI_USER" -c "kolibri stop" 2>/dev/null || true
 if [ -n "$SYSTEM_PSYCOPG2" ]; then
   su -s /bin/sh "$KOLIBRI_USER" -c "PYTHONPATH=/usr/lib/python3/dist-packages kolibri configure setup"
