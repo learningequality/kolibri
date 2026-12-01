@@ -1,7 +1,4 @@
 from django.db.models import Count
-from django.db.models import F
-from django.db.models import OuterRef
-from django.db.models import Subquery
 from django.db.models import Sum
 from django.http import Http404
 from rest_framework import permissions
@@ -15,7 +12,9 @@ from kolibri.core.decorators import query_params_required
 from kolibri.core.exams.models import Exam
 from kolibri.core.lessons.models import Lesson
 from kolibri.core.logger.models import AttemptLog
-from kolibri.core.logger.models import MasteryLog
+from kolibri.core.logger.utils.quiz import counted_quiz_tries
+from kolibri.core.logger.utils.quiz import latest_item_attempts
+from kolibri.core.logger.utils.quiz import latest_practice_quiz_tries
 
 _ALLOWED_ROLES = [role_kinds.ADMIN, role_kinds.COACH]
 
@@ -140,17 +139,19 @@ class QuizDifficultQuestionsViewset(viewsets.ViewSet):
             collection_id = group_id
         else:
             collection_id = quiz["collection_id"]
-        data = queryset.values("item").annotate(correct=Sum("correct"))
+        data = (
+            latest_item_attempts(queryset)
+            .values("item")
+            .annotate(correct=Sum("correct"))
+        )
 
         # Instead of inferring the totals from the number of logs, use the total
         # number of people who submitted (if quiz is active) or started the exam
         # (if quiz is inactive) as our guide, as people who started the exam
         # but did not attempt the question are still important.
-        total_queryset = MasteryLog.objects.filter(summarylog__content_id=pk)
-        if quiz_active:
-            total_queryset = total_queryset.filter(complete=True)
         total = (
-            total_queryset.filter(user__memberships__collection_id=collection_id)
+            counted_quiz_tries(pk, quiz_active)
+            .filter(user__memberships__collection_id=collection_id)
             .distinct()
             .count()
         )
@@ -172,9 +173,7 @@ class PracticeQuizDifficultQuestionsViewset(BaseExerciseDifficultQuestionsViewse
         lesson_id = request.GET.get("lesson_id", None)
         # For practice quizzes we only look at complete MasteryLogs because there practice quiz
         # itself can never be made inactive, unlike for a coach assigned quiz (see above)
-        masterylog_queryset = MasteryLog.objects.filter(
-            summarylog__content_id=pk, complete=True, mastery_level__lt=0
-        )
+        masterylog_queryset = latest_practice_quiz_tries(pk)
         attemptlog_queryset = AttemptLog.objects.all()
         if lesson_id is not None:
             collection_ids = Lesson.objects.get(
@@ -203,27 +202,17 @@ class PracticeQuizDifficultQuestionsViewset(BaseExerciseDifficultQuestionsViewse
                 user__memberships__collection_id=classroom_id
             )
 
-        masterylog_queryset = masterylog_queryset.filter(
-            id__in=Subquery(
-                MasteryLog.objects.all()
-                .order_by(F("completion_timestamp").desc(nulls_last=True))
-                .filter(
-                    user_id=OuterRef("user_id"),
-                    summarylog__content_id=pk,
-                    mastery_level__lt=0,
-                    complete=True,
-                )
-                .values_list("id")[:1]
-            )
-        )
-
         masterylog_queryset = masterylog_queryset.values_list("id", flat=True)
 
         attemptlog_queryset = attemptlog_queryset.filter(
             masterylog_id__in=masterylog_queryset
         )
 
-        data = attemptlog_queryset.values("item").annotate(correct=Sum("correct"))
+        data = (
+            latest_item_attempts(attemptlog_queryset)
+            .values("item")
+            .annotate(correct=Sum("correct"))
+        )
 
         # Instead of inferring the totals from the number of attempt logs, use the total
         # number of people who have a completed try on the practice quiz

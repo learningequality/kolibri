@@ -1,6 +1,7 @@
 from django.db import connection
 from django.db.models import Count
 from django.db.models import Exists
+from django.db.models import F
 from django.db.models import OuterRef
 from django.db.models import Q
 from django.db.models import Subquery
@@ -8,6 +9,7 @@ from django.db.models import Sum
 
 from kolibri.core.logger.evaluation import LATEST_ATTEMPT_ORDER_BY
 from kolibri.core.logger.models import AttemptLog
+from kolibri.core.logger.models import MasteryLog
 
 
 def _item_attempts():
@@ -57,6 +59,30 @@ def _count_answered_items(try_attempts):
     if _is_postgres():
         return latest_item_attempts(try_attempts).annotate(total_answered=Count("id"))
     return try_attempts.annotate(total_answered=Count("item", distinct=True))
+
+
+def submitted_quiz_tries(tries):
+    return tries.filter(complete=True)
+
+
+def counted_quiz_tries(quiz_id, quiz_active):
+    tries = MasteryLog.objects.filter(summarylog__content_id=quiz_id)
+    if quiz_active:
+        return submitted_quiz_tries(tries)
+    return tries
+
+
+def latest_practice_quiz_tries(content_id):
+    completed_tries = MasteryLog.objects.filter(
+        summarylog__content_id=content_id, complete=True, mastery_level__lt=0
+    )
+    return completed_tries.filter(
+        id__in=Subquery(
+            completed_tries.filter(user_id=OuterRef("user_id"))
+            .order_by(F("completion_timestamp").desc(nulls_last=True))
+            .values_list("id")[:1]
+        )
+    )
 
 
 def annotate_response_summary(queryset):

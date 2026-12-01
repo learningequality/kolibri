@@ -29,6 +29,7 @@ export const RouteSegments = {
   RESOURCE: '/resources/:resourceId',
   ALL_LEARNERS: '/learners',
   LEARNER: `/learners/:learnerId(${COMPACT_UUID_PATTERN})`,
+  OPTIONAL_LEARNER: `/learners/:learnerId(${COMPACT_UUID_PATTERN})?`,
   EXERCISE: '/exercises/:exerciseId',
   QUESTIONS: '/questions',
   QUESTION: '/questions/:questionId',

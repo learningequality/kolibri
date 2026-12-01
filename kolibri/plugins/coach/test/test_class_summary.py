@@ -240,8 +240,7 @@ class ClassSummaryTestCase(EvaluationMixin, APITestCase):
             (3, 2), (status["num_correct"], status["previous_num_correct"])
         )
 
-    def test_coach_quiz_summary_and_learner_report_agree_on_merged_try(self):
-        user = self.users[0]
+    def _create_coach_quiz(self):
         exam = Exam.objects.create(
             title="quiz",
             creator=self.facility_admin,
@@ -252,33 +251,45 @@ class ClassSummaryTestCase(EvaluationMixin, APITestCase):
         ExamAssignment.objects.create(
             exam=exam, assigned_by=self.facility_admin, collection=self.classroom
         )
-        timestamp = local_now()
-        summarylog = ContentSummaryLog.objects.create(
+        return exam
+
+    def _create_coach_quiz_try(self, exam, user, complete, timestamp):
+        summarylog, _ = ContentSummaryLog.objects.get_or_create(
             user=user,
-            start_timestamp=timestamp,
-            end_timestamp=timestamp,
             content_id=exam.id,
-            channel_id=None,
-            kind=content_kinds.QUIZ,
+            defaults={
+                "start_timestamp": timestamp,
+                "end_timestamp": timestamp,
+                "channel_id": None,
+                "kind": content_kinds.QUIZ,
+            },
         )
-        try_log = MasteryLog.objects.create(
+        return MasteryLog.objects.create(
             mastery_criterion={"type": "quiz", "coach_assigned": True},
             summarylog=summarylog,
             start_timestamp=timestamp,
             end_timestamp=timestamp,
             user=user,
-            mastery_level=-1,
-            complete=True,
+            mastery_level=-1 - MasteryLog.objects.filter(summarylog=summarylog).count(),
+            complete=complete,
         )
-        for item, correct in (("a", 1), ("a", 1), ("b", 1), ("c", 0)):
-            self._create_attempt(try_log, item, correct, local_now())
 
+    def _exam_status(self, exam, user):
         summary = self._get_detail_response()
-        exam_status = next(
+        return next(
             s
             for s in summary.data["exam_learner_status"]
             if s["exam_id"] == exam.id and s["learner_id"] == user.id
         )
+
+    def test_coach_quiz_summary_and_learner_report_agree_on_merged_try(self):
+        user = self.users[0]
+        exam = self._create_coach_quiz()
+        try_log = self._create_coach_quiz_try(exam, user, True, local_now())
+        for item, correct in (("a", 1), ("a", 1), ("b", 1), ("c", 0)):
+            self._create_attempt(try_log, item, correct, local_now())
+
+        exam_status = self._exam_status(exam, user)
         report = self.client.get(
             reverse("kolibri:core:masterylog-list"),
             data={"content": exam.id, "user": user.id, "quiz": True},
@@ -287,6 +298,33 @@ class ClassSummaryTestCase(EvaluationMixin, APITestCase):
         self.assertEqual(
             (2, 2), (exam_status["num_correct"], report.data[0]["correct"])
         )
+
+    def test_coach_quiz_status_marks_every_learner_with_a_submitted_try(self):
+        retaking, submitted = self.users[0], self.users[1]
+        exam = self._create_coach_quiz()
+        timestamp = local_now()
+        self._create_coach_quiz_try(exam, retaking, True, timestamp)
+        self._create_coach_quiz_try(
+            exam, retaking, False, timestamp + datetime.timedelta(minutes=5)
+        )
+        self._create_coach_quiz_try(exam, submitted, True, timestamp)
+
+        statuses = [
+            (status["status"], status["submitted"])
+            for status in (
+                self._exam_status(exam, retaking),
+                self._exam_status(exam, submitted),
+            )
+        ]
+
+        self.assertEqual([(STARTED, True), (COMPLETED, True)], statuses)
+
+    def test_coach_quiz_status_does_not_mark_learner_with_only_unsubmitted_try(self):
+        user = self.users[0]
+        exam = self._create_coach_quiz()
+        self._create_coach_quiz_try(exam, user, False, local_now())
+
+        self.assertFalse(self._exam_status(exam, user)["submitted"])
 
     def _get_detail_response(self):
         self.client.login(
