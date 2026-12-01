@@ -27,7 +27,7 @@
     "mathjax-full": "catalog:",
     "qrcode": "^1.5.4",
     "sortablejs": "1.15.7",
-    "uuid": "^14.0.2",
+    "uuid": "^14.0.3",
     "vue-router": "catalog:",
     "vuex": "catalog:",
     "xstate": "catalog:"

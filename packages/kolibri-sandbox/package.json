@@ -39,7 +39,7 @@
   },
   "dependencies": {
     "core-js": "catalog:",
-    "uuid": "^14.0.2"
+    "uuid": "^14.0.3"
   },
   "browserslist": [
     "extends browserslist-config-kolibri"
