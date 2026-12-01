@@ -1226,16 +1226,14 @@ def installation_type(cmd_line=None):  # noqa:C901
 
     def is_debian_package():
         # find out if this is from the debian package
-        install_type = installation_types.DEB
         try:
             check_output(["dpkg", "-s", "kolibri"])
         except (
             CalledProcessError,
             FileNotFoundError,
         ):  # kolibri package not installed!
-            if sys.path[-1] != "/usr/lib/python3/dist-packages":
-                install_type = installation_types.WHL
-        return install_type
+            return installation_types.WHL
+        return installation_types.DEB
 
     def is_kolibri_server():
         # running under uwsgi, finding out if we are using kolibri-server
@@ -1257,11 +1255,11 @@ def installation_type(cmd_line=None):  # noqa:C901
             launcher = cmd_line[0]
             if launcher.endswith(".pex"):
                 install_type = installation_types.PEX
-            elif launcher == "/usr/bin/kolibri":
+            elif launcher == "/usr/lib/kolibri/kolibri":
                 install_type = is_debian_package()
             elif launcher == "uwsgi":
-                package = is_debian_package()
-                if package != "whl":
+                install_type = is_debian_package()
+                if install_type == installation_types.DEB:
                     install_type = is_kolibri_server()
             elif "start" in cmd_line:
                 install_type = installation_types.WHL
