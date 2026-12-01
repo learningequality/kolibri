@@ -15,8 +15,8 @@
         "web-streams-polyfill": "catalog:"
     },
     "devDependencies": {
-        "@babel/core": "^8.0.6",
-        "@babel/preset-env": "^8.0.6",
+        "@babel/core": "^8.1.3",
+        "@babel/preset-env": "^8.0.7",
         "babel-loader": "^10.1.1",
         "babel-plugin-polyfill-corejs3": "^1.0.0",
         "browserslist-config-kolibri": "workspace:*",
