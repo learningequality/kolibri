@@ -47,6 +47,7 @@ SECURITY_IDENTIFICATION = 0x00010000
 
 MAX_PIPE_RETRIES = 5
 PIPE_RETRY_DELAY = 2
+SERVICE_START_GRACE_SECONDS = 120
 
 
 def is_service_running(service_name):
@@ -105,6 +106,7 @@ class WindowsServerManager:
         self._pipe_retry_count = 0
         self._quiet_retries = False
         self._handing_over_to_service = False
+        self._service_started_at = None
 
     @property
     def uses_service(self):
@@ -115,6 +117,7 @@ class WindowsServerManager:
         self._pipe_retry_count = 0
         self._quiet_retries = False
         self._handing_over_to_service = True
+        self._service_started_at = time.monotonic()
 
     def finish_service_handover(self):
         self._handing_over_to_service = False
@@ -496,12 +499,12 @@ class WindowsServerManager:
                 return False
             # A local server on the service's data dir would be a second writer
             if is_service_running(SERVICE_NAME):
-                if not self._quiet_retries:
+                if not self._quiet_retries and not self._service_may_be_starting():
                     logging.warning(
                         "The service is still running or starting. Will keep retrying."
                     )
                     wx.CallAfter(self.app.notify_server_failed)
-                self._quiet_retries = True
+                    self._quiet_retries = True
                 self._pipe_retry_count = 0
                 return False
             self._quiet_retries = False
@@ -512,6 +515,13 @@ class WindowsServerManager:
             # Exit thread, a new server process will be started.
             return False
         return False
+
+    def _service_may_be_starting(self):
+        return (
+            self._service_started_at is not None
+            and time.monotonic() - self._service_started_at
+            < SERVICE_START_GRACE_SECONDS
+        )
 
     def _handle_local_pipe_error(self):
         """Handle pipe error in local mode with process restart logic."""
@@ -552,6 +562,7 @@ class WindowsServerManager:
         """
         msg_type = message.get("type")
         if msg_type == "server_ready":
+            self._service_started_at = None
             port = message["port"]
             root_url = message["root_url"]
             logging.info(f"Server is ready on port {port}. Loading URL.")

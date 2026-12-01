@@ -224,6 +224,49 @@ class TestServiceFallback(unittest.TestCase):
         self.assertTrue(_falls_back_to_a_local_server(manager))
 
 
+def _reports_a_failure_while_the_service_runs(manager):
+    """Fail every pipe connection attempt while the service is running."""
+    with (
+        patch.object(server_manager_windows, "is_service_running", return_value=True),
+        patch.object(wx, "CallAfter", lambda f, *args: f(*args)),
+    ):
+        for _ in range(server_manager_windows.MAX_PIPE_RETRIES):
+            manager._handle_service_pipe_error()
+    return manager.app.notify_server_failed.called
+
+
+class TestServiceNotAnswering(unittest.TestCase):
+    def test_reports_a_running_service_that_does_not_answer(self):
+        self.assertTrue(_reports_a_failure_while_the_service_runs(_service_manager()))
+
+    def test_waits_quietly_for_a_service_the_tray_just_started(self):
+        manager = _local_server_manager()
+        manager.use_service()
+        manager.finish_service_handover()
+        self.assertFalse(_reports_a_failure_while_the_service_runs(manager))
+
+    def test_reports_a_started_service_that_never_answers(self):
+        manager = _local_server_manager()
+        clock = server_manager_windows.time
+        with patch.object(clock, "monotonic", return_value=0):
+            manager.use_service()
+        manager.finish_service_handover()
+        with patch.object(clock, "monotonic", return_value=1):
+            self.assertFalse(_reports_a_failure_while_the_service_runs(manager))
+        grace_over = server_manager_windows.SERVICE_START_GRACE_SECONDS
+        with patch.object(clock, "monotonic", return_value=grace_over):
+            self.assertTrue(_reports_a_failure_while_the_service_runs(manager))
+
+    def test_reports_a_started_service_that_answered_once_and_then_stopped(self):
+        manager = _local_server_manager()
+        manager.use_service()
+        manager.finish_service_handover()
+        manager._handle_pipe_message(
+            {"type": "server_ready", "port": 8080, "root_url": "http://localhost"}
+        )
+        self.assertTrue(_reports_a_failure_while_the_service_runs(manager))
+
+
 class TestLocalServerRestart(unittest.TestCase):
     def test_restarting_the_local_server_stops_it(self):
         _, env = server_command.server_command_and_environment()
