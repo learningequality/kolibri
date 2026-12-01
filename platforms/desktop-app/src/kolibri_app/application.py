@@ -39,23 +39,55 @@ URL = "URL"
 
 # Custom Windows message for showing UI
 WM_SHOW_KOLIBRI_UI = win32con.WM_USER + 1 if WINDOWS else None
+RELAUNCH_REFUSED = 1
 
-INSTANCE_WINDOW_RETRIES = 20
-INSTANCE_WINDOW_RETRY_SECONDS = 0.5
+INSTANCE_RETRY_SECONDS = 0.5
+INSTANCE_REPLY_TIMEOUT_MS = 1000
+INSTANCE_EXIT_TIMEOUT = 60
 
 
-def _find_instance_window():
-    for _ in range(INSTANCE_WINDOW_RETRIES):
-        hwnd = win32gui.FindWindow(None, f"{APP_NAME}_IPC_Window")
-        if hwnd:
-            return hwnd
-        time.sleep(INSTANCE_WINDOW_RETRY_SECONDS)
-    return None
+def _show_running_instance_ui():
+    hwnd = win32gui.FindWindow(None, f"{APP_NAME}_IPC_Window")
+    if not hwnd:
+        return False
+    reply = ctypes.c_size_t()
+    sent = ctypes.windll.user32.SendMessageTimeoutW(
+        hwnd,
+        WM_SHOW_KOLIBRI_UI,
+        0,
+        0,
+        win32con.SMTO_ABORTIFHUNG,
+        INSTANCE_REPLY_TIMEOUT_MS,
+        ctypes.byref(reply),
+    )
+    return bool(sent) and reply.value != RELAUNCH_REFUSED
+
+
+def _claim_single_instance(instance_name):
+    """Return this instance's checker, or None if another instance is still running."""
+    deadline = time.monotonic() + INSTANCE_EXIT_TIMEOUT
+    while True:
+        checker = wx.SingleInstanceChecker(instance_name)
+        if not checker.IsAnotherRunning():
+            return checker
+        # IsAnotherRunning is fixed when the mutex is opened, and an open handle
+        # keeps the mutex alive after the other instance exits.
+        del checker
+        if not WINDOWS:
+            return None
+        if _show_running_instance_ui():
+            logging.info("Sent show UI message to existing instance")
+            return None
+        if time.monotonic() > deadline:
+            logging.error("The running instance neither showed its UI nor exited")
+            return None
+        time.sleep(INSTANCE_RETRY_SECONDS)
 
 
 class KolibriApp(wx.App):
     def __init__(self, tray_only=False):
         self.tray_only = tray_only
+        self.closing = False
         self.hidden_window = None  # IPC window for single-instance messaging
         self.server_start_timer = None  # Timer to show "server starting" notifications
         super(KolibriApp, self).__init__()
@@ -67,20 +99,9 @@ class KolibriApp(wx.App):
 
         self.SetAppName(APP_NAME)
 
-        instance_name = f"{APP_NAME}_{wx.GetUserId()}"
-        self._checker = wx.SingleInstanceChecker(instance_name)
-
-        if self._checker.IsAnotherRunning():
-            # Another instance is running
-            if WINDOWS:
-                # Find and send message to existing instance
-                hwnd = _find_instance_window()
-                if hwnd:
-                    win32gui.PostMessage(hwnd, WM_SHOW_KOLIBRI_UI, 0, 0)
-                    logging.info("Sent show UI message to existing instance")
-                else:
-                    logging.error("Could not find existing instance window")
-            return False  # Exit this instance
+        self._checker = _claim_single_instance(f"{APP_NAME}_{wx.GetUserId()}")
+        if self._checker is None:
+            return False
 
         # We are the first/only instance
         if WINDOWS:
@@ -121,18 +142,19 @@ class KolibriApp(wx.App):
             self.hidden_window.GetHandle(), WM_SHOW_KOLIBRI_UI, 1, None
         )
 
-        # Set up Windows message handling for inter-process communication
-        # This allows new instances to signal the existing instance to show UI
-        def wndproc(hwnd, msg, wparam, lparam):
-            if msg == WM_SHOW_KOLIBRI_UI:
-                wx.CallAfter(self.on_relaunch)
-                return 0
-            return win32gui.DefWindowProc(hwnd, msg, wparam, lparam)
-
         # Replace the window's default message handler with our custom one
         win32gui.SetWindowLong(
-            self.hidden_window.GetHandle(), win32con.GWL_WNDPROC, wndproc
+            self.hidden_window.GetHandle(), win32con.GWL_WNDPROC, self._ipc_wndproc
         )
+
+    def _ipc_wndproc(self, hwnd, msg, wparam, lparam):
+        """Let new instances ask this one to show its UI."""
+        if msg == WM_SHOW_KOLIBRI_UI:
+            if self.closing:
+                return RELAUNCH_REFUSED
+            wx.CallAfter(self.on_relaunch)
+            return 0
+        return win32gui.DefWindowProc(hwnd, msg, wparam, lparam)
 
     def on_relaunch(self):
         """Handle the user launching the app again while it is running."""

@@ -607,6 +607,7 @@ class KolibriTaskBarIcon:
         - When running with background service: Does not stop the service
         - When running local server: Stops the local server
         """
+        self.app.closing = True
         if self.app.view:
             self.app.save_state(self.app.view)
         for window in self.app.windows:
