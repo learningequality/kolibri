@@ -17,6 +17,7 @@ from kolibri.core.courses.models import TestType
 from kolibri.core.logger.models import AttemptLog
 from kolibri.core.logger.models import MasteryLog
 from kolibri.core.logger.utils.pre_post_test import get_synthetic_content_id
+from kolibri.core.logger.utils.quiz import latest_item_attempts
 
 _TEST_TYPES = (TestType.Pre, TestType.Post)
 
@@ -124,24 +125,18 @@ def _fetch_mastery_logs(learner_ids, content_id_map):
     return mastery_log_to_meta, logged - seen
 
 
-def _fetch_deduplicated_attempts(mastery_log_ids):
+def _fetch_latest_attempt_per_item(mastery_log_ids):
     """
-    Fetch AttemptLogs for the given mastery log ids and deduplicate per
-    (masterylog_id, item) by keeping the attempt with the latest end_timestamp.
-    Done in Python rather than via ORDER BY to avoid sensitivity to DB ordering
-    behaviour (ties/NULLs).  Chunked to stay within SQLite's variable limit.
+    Chunked to stay within SQLite's variable limit.
 
     Returns {(masterylog_id, item): log_dict}.
     """
     item_latest = {}
     for chunk in _chunked(mastery_log_ids, _IN_CHUNK_SIZE):
-        for log in AttemptLog.objects.filter(masterylog_id__in=chunk).values(
-            "masterylog_id", "item", "correct", "end_timestamp"
-        ):
-            key = (log["masterylog_id"], log["item"])
-            existing = item_latest.get(key)
-            if existing is None or log["end_timestamp"] > existing["end_timestamp"]:
-                item_latest[key] = log
+        for log in latest_item_attempts(
+            AttemptLog.objects.filter(masterylog_id__in=chunk)
+        ).values("masterylog_id", "item", "correct"):
+            item_latest[(log["masterylog_id"], log["item"])] = log
     return item_latest
 
 
@@ -234,7 +229,7 @@ def compute_all_test_scores(
             str(meta["learner_id"]), {}
         )
 
-    item_latest = _fetch_deduplicated_attempts(list(mastery_log_to_meta))
+    item_latest = _fetch_latest_attempt_per_item(list(mastery_log_to_meta))
     _accumulate_scores(
         results, item_latest, mastery_log_to_meta, assessment_objectives_by_unit
     )
