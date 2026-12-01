@@ -1,5 +1,5 @@
-import { nextTick, ref } from 'vue';
-import { render, screen } from '@testing-library/vue';
+import { computed, nextTick, ref } from 'vue';
+import { render, screen, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { Categories, LearningActivities } from 'kolibri/constants';
 import { coreString, coreStrings } from 'kolibri/uiText/commonCoreStrings';
@@ -28,8 +28,8 @@ const defaultSearchTerms = {
   keywords: '',
 };
 
-function renderComponent(props = {}, injected = {}) {
-  return render(SearchFiltersPanel, {
+function renderComponent(props = {}, injected = {}, component = SearchFiltersPanel) {
+  return render(component, {
     props: {
       ...props,
     },
@@ -202,7 +202,7 @@ describe('SearchFiltersPanel', () => {
   });
 
   describe('category buttons', () => {
-    async function renderWithCategories(injected = {}) {
+    async function renderWithCategories(injected = {}, component) {
       const activeSearchTerms = ref({ ...defaultSearchTerms });
       const searchLoading = ref(false);
       renderComponent(
@@ -221,6 +221,7 @@ describe('SearchFiltersPanel', () => {
           searchLoading,
           ...injected,
         },
+        component,
       );
       await nextTick();
       return { activeSearchTerms, searchLoading };
@@ -274,6 +275,87 @@ describe('SearchFiltersPanel', () => {
       expect(categoryButton(Categories.DAILY_LIFE)).toHaveAttribute('aria-disabled', 'true');
       await userEvent.click(categoryButton(Categories.DAILY_LIFE));
       expect(activeSearchTerms.value.categories).toEqual({});
+    });
+
+    it('focuses the subcategory list heading, and applies nothing, when Enter opens it', async () => {
+      const { activeSearchTerms } = await renderWithCategories();
+      categoryButton(Categories.SCHOOL).focus();
+      await userEvent.keyboard('{Enter>}');
+      await nextTick();
+      await userEvent.keyboard('{/Enter}');
+      expect(screen.getByRole('heading', { level: 2, name: coreString('school') })).toHaveFocus();
+      expect(activeSearchTerms.value.categories).toEqual({});
+    });
+
+    it('focuses the top-level category after a subcategory is picked', async () => {
+      const { activeSearchTerms, searchLoading } = await renderWithCategories();
+      await userEvent.click(categoryButton(Categories.SCHOOL));
+      const mathematics = coreString('mathematics');
+      await userEvent.click(
+        within(screen.getByRole('heading', { name: mathematics })).getByText(mathematics),
+      );
+      expect(activeSearchTerms.value.categories).toEqual({ [Categories.MATHEMATICS]: true });
+      searchLoading.value = true;
+      await nextTick();
+      searchLoading.value = false;
+      await nextTick();
+      expect(categoryButton(Categories.SCHOOL)).toHaveFocus();
+    });
+
+    it('focuses the top-level category when Back closes the subcategory list', async () => {
+      const open = ref(false);
+      await renderWithCategories(
+        {},
+        {
+          name: 'BackHost',
+          render(h) {
+            return h('div', [
+              open.value &&
+                h(
+                  'button',
+                  { on: { click: () => this.$refs.panel.closeCategorySearch() } },
+                  coreString('goBackAction'),
+                ),
+              h(SearchFiltersPanel, {
+                ref: 'panel',
+                on: { categorySearchOpen: isOpen => (open.value = isOpen) },
+              }),
+            ]);
+          },
+        },
+      );
+      categoryButton(Categories.SCHOOL).focus();
+      await userEvent.keyboard('{Enter}');
+      screen.getByRole('button', { name: coreString('goBackAction') }).focus();
+      await userEvent.keyboard('{Enter}');
+      await nextTick();
+      expect(categoryButton(Categories.SCHOOL)).toHaveFocus();
+    });
+
+    it('applies a subcategory whose pick unmounts the panel', async () => {
+      const shown = ref(true);
+      const terms = ref({ ...defaultSearchTerms });
+      const activeSearchTerms = computed({
+        get: () => terms.value,
+        set: value => {
+          terms.value = value;
+          shown.value = false;
+        },
+      });
+      await renderWithCategories(
+        { activeSearchTerms },
+        { name: 'ResultsHost', render: h => (shown.value ? h(SearchFiltersPanel) : h('div')) },
+      );
+      await userEvent.click(categoryButton(Categories.SCHOOL));
+      const mathematics = coreString('mathematics');
+      await userEvent.click(
+        within(screen.getByRole('heading', { name: mathematics })).getByText(mathematics),
+      );
+      await nextTick();
+      expect(terms.value.categories).toEqual({ [Categories.MATHEMATICS]: true });
+      expect(
+        screen.queryByRole('button', { name: coreString(Categories.SCHOOL) }),
+      ).not.toBeInTheDocument();
     });
   });
 });
