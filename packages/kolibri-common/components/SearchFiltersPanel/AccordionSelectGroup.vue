@@ -15,32 +15,22 @@
         "
         :style="accordionItemStyles"
       >
-        <template
-          v-if="searchLoading"
-          #content
-        >
-          <KCircularLoader />
-        </template>
-        <template
-          v-else
-          #content
-        >
+        <template #content>
           <KButton
             v-for="(category, key) in availableLibraryCategories"
             :key="'cat-' + key"
             appearance="flat-button"
             class="category-button"
-            :class="$computedClass({ ':hover': { background: selectedHighlightColor } })"
+            :class="[
+              $computedClass({ ':hover': { background: selectedHighlightColor } }),
+              { unavailable: isCategoryUnavailable(category.value) },
+            ]"
             :style="{
               background: isCategoryActive(category.value) ? selectedHighlightColor : '',
             }"
             :text="coreString(category.value)"
-            :disabled="
-              availableRootCategories &&
-                !availableRootCategories[category.value] &&
-                !isCategoryActive(category.value)
-            "
-            @click="handleCategory(key)"
+            :aria-disabled="isCategoryUnavailable(category.value)"
+            @click="!isCategoryUnavailable(category.value) && handleCategory(key)"
           >
             <template #icon>
               <KIcon
@@ -302,6 +292,14 @@
         // Takes the dot separated category value and checks if it is active
         return this.activeCategories.some(k => k.includes(categoryValue));
       },
+      isCategoryUnavailable(categoryValue) {
+        return (
+          this.searchLoading ||
+          (this.availableRootCategories &&
+            !this.availableRootCategories[categoryValue] &&
+            !this.isCategoryActive(categoryValue))
+        );
+      },
       categoryIcon: getCategoryIcon,
     },
     $trs: {
@@ -394,6 +392,11 @@
 
   .category-button:not(:last-child) {
     margin-bottom: 0.5em;
+  }
+
+  .category-button.unavailable {
+    pointer-events: none;
+    opacity: 0.5;
   }
 
 </style>
