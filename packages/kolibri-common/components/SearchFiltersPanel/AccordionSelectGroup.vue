@@ -19,6 +19,7 @@
           <KButton
             v-for="(category, key) in availableLibraryCategories"
             :key="'cat-' + key"
+            :ref="'cat-' + key"
             appearance="flat-button"
             class="category-button"
             :class="[
@@ -301,6 +302,14 @@
         );
       },
       categoryIcon: getCategoryIcon,
+      /**
+       * Focuses a top-level category's button.
+       * @param {string} key - A key of `availableLibraryCategories`.
+       * @public
+       */
+      focusCategory(key) {
+        this.$refs['cat-' + key][0].$el.focus();
+      },
     },
     $trs: {
       categoryLabel: {
