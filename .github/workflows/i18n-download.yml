@@ -31,7 +31,7 @@ jobs:
           node-version-file: 'package.json'
           cache: 'pnpm'
       - name: Setup Java for crowdin-cli
-        uses: actions/setup-java@v6.1.0
+        uses: actions/setup-java@v6.3.0
         with:
           distribution: 'temurin'
           java-version: '17'
