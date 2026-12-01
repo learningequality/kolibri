@@ -3477,7 +3477,7 @@ base = [
     { name = "importlib-resources", specifier = "==5.4.0" },
     { name = "json-schema-validator", specifier = "==2.4.1" },
     { name = "jsonfield", specifier = "==3.1.0" },
-    { name = "le-utils", specifier = "==0.2.18" },
+    { name = "le-utils", specifier = "==0.2.20" },
     { name = "magicbus", specifier = "==4.1.2" },
     { name = "morango", specifier = "==0.8.15" },
     { name = "python-dateutil", specifier = "==2.9.0.post0" },
@@ -3517,7 +3517,7 @@ dev = [
     { name = "ipdb", marker = "python_full_version >= '3.8'" },
     { name = "json-schema-validator", specifier = "==2.4.1" },
     { name = "jsonfield", specifier = "==3.1.0" },
-    { name = "le-utils", specifier = "==0.2.18" },
+    { name = "le-utils", specifier = "==0.2.20" },
     { name = "magicbus", specifier = "==4.1.2" },
     { name = "mixer", specifier = "==6.0.1" },
     { name = "morango", specifier = "==0.8.15" },
@@ -3562,7 +3562,7 @@ docs = [
     { name = "importlib-resources", specifier = "==5.4.0" },
     { name = "json-schema-validator", specifier = "==2.4.1" },
     { name = "jsonfield", specifier = "==3.1.0" },
-    { name = "le-utils", specifier = "==0.2.18" },
+    { name = "le-utils", specifier = "==0.2.20" },
     { name = "magicbus", specifier = "==4.1.2" },
     { name = "morango", specifier = "==0.8.15" },
     { name = "myst-parser", marker = "python_full_version >= '3.9'" },
@@ -3603,7 +3603,7 @@ load-test = [
     { name = "importlib-resources", specifier = "==5.4.0" },
     { name = "json-schema-validator", specifier = "==2.4.1" },
     { name = "jsonfield", specifier = "==3.1.0" },
-    { name = "le-utils", specifier = "==0.2.18" },
+    { name = "le-utils", specifier = "==0.2.20" },
     { name = "locust", marker = "python_full_version >= '3.8'", specifier = ">=2.20" },
     { name = "magicbus", specifier = "==4.1.2" },
     { name = "morango", specifier = "==0.8.15" },
@@ -3641,7 +3641,7 @@ test = [
     { name = "importlib-resources", specifier = "==5.4.0" },
     { name = "json-schema-validator", specifier = "==2.4.1" },
     { name = "jsonfield", specifier = "==3.1.0" },
-    { name = "le-utils", specifier = "==0.2.18" },
+    { name = "le-utils", specifier = "==0.2.20" },
     { name = "magicbus", specifier = "==4.1.2" },
     { name = "mixer", specifier = "==6.0.1" },
     { name = "morango", specifier = "==0.8.15" },
@@ -4023,11 +4023,11 @@ test = [
 
 [[package]]
 name = "le-utils"
-version = "0.2.18"
+version = "0.2.20"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/9a/64/bf764159a3ac1424edebc299e95d61b99bb9970afd6654e99de625498c66/le_utils-0.2.18.tar.gz", hash = "sha256:e864a491413369d1770246332c9854ee97ef930814757423995434b53f76672c", size = 146985, upload-time = "2026-07-03T03:41:16.592Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/4f/d0/a384dc4bd64ef88d864f31c61eb881faea0db037d75d6db30aa5aeacc0aa/le_utils-0.2.20.tar.gz", hash = "sha256:8dcd641eb61de88cf5081514e32ab6093e82c651ee2a5cc3aec605be4fd7db7c", size = 148937, upload-time = "2026-09-25T16:29:21.16Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/b9/9d/dc3ce84fd072f5411335c4c5221ddb23341837d1ab61197a16a1d4313890/le_utils-0.2.18-py3-none-any.whl", hash = "sha256:7275a8c8fd9ba9cb9deb100befd8799159075725e1f3c5b6ee01b2f1e170b2dc", size = 42336, upload-time = "2026-07-03T03:41:15.04Z" },
+    { url = "https://files.pythonhosted.org/packages/13/d7/4864821db1620b9172290b403d5e08d7ae5a17109dd80875ed2c74ec82e7/le_utils-0.2.20-py3-none-any.whl", hash = "sha256:5bb52dac7162e681da59a833709822e367902fd3257b6ba775f508c497f63bfe", size = 42027, upload-time = "2026-09-25T16:29:19.744Z" },
 ]
 
 [[package]]
