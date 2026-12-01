@@ -30,7 +30,7 @@ classifiers = [
 ]
 dependencies = [
     "kolibri>=0.20",
-    "sentry-sdk==2.66.1",
+    "sentry-sdk==3.0.0",
 ]
 
 [project.urls]
