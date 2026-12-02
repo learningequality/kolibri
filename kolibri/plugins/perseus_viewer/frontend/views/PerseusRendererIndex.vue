@@ -78,6 +78,7 @@
   import { wrapMathInputMessages, wrapPerseusMessages } from '../translationUtils';
   import { localizeNumericResponses, readUserInput } from '../numericResponses';
   import { scoreItem } from '../scoring';
+  import markLeftToRightRuns from '../leftToRightRuns';
   import perseusTranslator from '../translator';
   import imageMissing from './image_missing.svg';
   import TeX from './Tex';
@@ -360,6 +361,7 @@
       const {
         defaultFile,
         contentDirection,
+        contentIsRtl,
         itemData,
         itemId,
         answerState,
@@ -407,6 +409,7 @@
         windowBreakpoint,
         defaultFile,
         contentDirection,
+        contentIsRtl,
         keypadAPI,
         keypadContextValue,
         keypadKeyLabels,
@@ -929,7 +932,7 @@
           itemData = result.value;
         }
         if (this.validateItemData(itemData)) {
-          this.item = itemData;
+          this.item = this.contentIsRtl ? markLeftToRightRuns(itemData) : itemData;
           this.problemNum = Math.floor(Math.random() * 1000);
           // Don't store blank state for another item.
           this.blankState = null;

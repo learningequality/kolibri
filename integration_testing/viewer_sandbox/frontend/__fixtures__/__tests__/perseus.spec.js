@@ -2,8 +2,8 @@ import perseus from '../../viewers/perseus';
 import fixtures from '../perseus';
 
 describe('Perseus sandbox fixtures', () => {
-  it('provides all five items', () => {
-    expect(fixtures).toHaveLength(5);
+  it('provides all six items', () => {
+    expect(fixtures).toHaveLength(6);
   });
 
   it.each(['data:image/png;base64,a', 'data:image/png;base64,AA==,extra'])(

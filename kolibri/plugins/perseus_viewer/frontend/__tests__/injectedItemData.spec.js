@@ -32,6 +32,7 @@ init();
 
 const OUTSIDE_BUTTON = 'Outside';
 const LOCALPATH_TOKEN = '${☣ LOCALPATH}';
+const LEFT_TO_RIGHT_MARK = '\u200E';
 
 function widgetItem(widgets, hints = []) {
   return {
@@ -405,7 +406,7 @@ describe('PerseusRendererIndex with fixture items', () => {
     async fixture => {
       const { api, instance, container, setShowAnswer, setAnswerState } = await mountRenderer(
         { perseusItemString: fixture.item, packageFiles: fixture.files, sourceId: fixture.id },
-        { interactive: false },
+        { interactive: false, lang: fixture.lang },
       );
       await waitFor(() => expect(api().checkAnswer()).not.toBeNull(), { timeout: 5000 });
       const blank = api().checkAnswer().answerState.userInput;
@@ -507,6 +508,27 @@ describe('PerseusRendererIndex with fixture items', () => {
       { contentDirection: direction },
     );
     expect(container.querySelector('.perseus-root')).toHaveAttribute('dir', direction);
+  });
+
+  it.each([
+    [
+      'brackets the equation of rtl content in left-to-right marks',
+      'rtl',
+      ['أكمل المعادلة: ', expect.stringMatching(/^7\+.*=10/), ''],
+    ],
+    [
+      'renders ltr content with no left-to-right mark',
+      'ltr',
+      [expect.stringMatching(/^أكمل المعادلة: 7\+.*=10/)],
+    ],
+  ])('%s', async (_, direction, segments) => {
+    const fixture = sandboxFixtures.find(item => item.category === 'Right-to-left');
+    const { container } = await mountRenderer(
+      { perseusItemString: fixture.item, packageFiles: fixture.files, sourceId: fixture.id },
+      { contentDirection: direction },
+    );
+    const question = container.querySelector('.perseus-renderer > .paragraph');
+    expect(question.textContent.split(LEFT_TO_RIGHT_MARK)).toEqual(segments);
   });
 
   it('blocks physical keys in a read-only math field', async () => {
