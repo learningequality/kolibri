@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/vue
 // eslint-disable-next-line import-x/named
 import useContentViewer, { useContentViewerMock } from 'kolibri/composables/useContentViewer';
 import { init } from '@khanacademy/perseus';
+import { getContentLangDir } from 'kolibri/utils/i18n';
 import perseusFixtures from '../../../qti_viewer/frontend/components/__fixtures__/perseus';
 import sandboxFixtures from '../../../../../integration_testing/viewer_sandbox/frontend/__fixtures__/perseus';
 import perseusTranslator from '../translator';
@@ -31,6 +32,7 @@ init();
 
 const OUTSIDE_BUTTON = 'Outside';
 const LOCALPATH_TOKEN = '${☣ LOCALPATH}';
+const LEFT_TO_RIGHT_MARK = '\u200E';
 
 function widgetItem(widgets, hints = []) {
   return {
@@ -96,6 +98,7 @@ async function mountRenderer(
     onInteraction,
     showAnswerOnStart = false,
     lang = null,
+    contentDirection = getContentLangDir(lang),
   } = {},
 ) {
   let instance = null;
@@ -106,6 +109,8 @@ async function mountRenderer(
     showCorrectAnswer,
     answerState,
     lang,
+    contentDirection,
+    contentIsRtl: contentDirection === 'rtl',
   });
   useContentViewer.mockImplementation(() => ({
     ...viewerProps,
@@ -401,7 +406,7 @@ describe('PerseusRendererIndex with fixture items', () => {
     async fixture => {
       const { api, instance, container, setShowAnswer, setAnswerState } = await mountRenderer(
         { perseusItemString: fixture.item, packageFiles: fixture.files, sourceId: fixture.id },
-        { interactive: false },
+        { interactive: false, lang: fixture.lang },
       );
       await waitFor(() => expect(api().checkAnswer()).not.toBeNull(), { timeout: 5000 });
       const blank = api().checkAnswer().answerState.userInput;
@@ -494,6 +499,36 @@ describe('PerseusRendererIndex with fixture items', () => {
     await global.flushPromises();
     expect(api().availableHints.value).toBe(totalHints);
     expect(renderedHintBodies(container)).toHaveLength(0);
+  });
+
+  it.each(['ltr', 'rtl'])('lays the item out in the %s content direction', async direction => {
+    const fixture = sandboxFixtures.find(item => item.category === 'Input number');
+    const { container } = await mountRenderer(
+      { perseusItemString: fixture.item, packageFiles: fixture.files, sourceId: fixture.id },
+      { contentDirection: direction },
+    );
+    expect(container.querySelector('.perseus-root')).toHaveAttribute('dir', direction);
+  });
+
+  it.each([
+    [
+      'brackets the equation of rtl content in left-to-right marks',
+      'rtl',
+      ['أكمل المعادلة: ', expect.stringMatching(/^7\+.*=10/), ''],
+    ],
+    [
+      'renders ltr content with no left-to-right mark',
+      'ltr',
+      [expect.stringMatching(/^أكمل المعادلة: 7\+.*=10/)],
+    ],
+  ])('%s', async (_, direction, segments) => {
+    const fixture = sandboxFixtures.find(item => item.category === 'Right-to-left');
+    const { container } = await mountRenderer(
+      { perseusItemString: fixture.item, packageFiles: fixture.files, sourceId: fixture.id },
+      { contentDirection: direction },
+    );
+    const question = container.querySelector('.perseus-renderer > .paragraph');
+    expect(question.textContent.split(LEFT_TO_RIGHT_MARK)).toEqual(segments);
   });
 
   it('blocks physical keys in a read-only math field', async () => {

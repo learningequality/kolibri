@@ -4,6 +4,7 @@
     v-if="itemId || itemData"
     class="bibliotron-exercise perseus-root"
     :class="{ 'perseus-mobile': isMobile }"
+    :dir="contentDirection"
     role="presentation"
     @keydown.enter.prevent="answerGiven"
     @keydown.capture="handleMathFieldKey"
@@ -77,6 +78,7 @@
   import { wrapMathInputMessages, wrapPerseusMessages } from '../translationUtils';
   import { localizeNumericResponses, readUserInput } from '../numericResponses';
   import { scoreItem } from '../scoring';
+  import markLeftToRightRuns from '../leftToRightRuns';
   import perseusTranslator from '../translator';
   import imageMissing from './image_missing.svg';
   import TeX from './Tex';
@@ -359,6 +361,7 @@
       const {
         defaultFile,
         contentDirection,
+        contentIsRtl,
         itemData,
         itemId,
         answerState,
@@ -406,6 +409,7 @@
         windowBreakpoint,
         defaultFile,
         contentDirection,
+        contentIsRtl,
         keypadAPI,
         keypadContextValue,
         keypadKeyLabels,
@@ -928,7 +932,7 @@
           itemData = result.value;
         }
         if (this.validateItemData(itemData)) {
-          this.item = itemData;
+          this.item = this.contentIsRtl ? markLeftToRightRuns(itemData) : itemData;
           this.problemNum = Math.floor(Math.random() * 1000);
           // Don't store blank state for another item.
           this.blankState = null;
@@ -1073,6 +1077,7 @@
   .perseus-root {
     position: relative;
     height: 100%;
+    text-align: start;
 
     // Perseus v75 uses Aphrodite (CSS-in-JS) for its own styling, but
     // still expects certain browser defaults to be neutralized.
@@ -1128,6 +1133,31 @@
     // it just isn't clickable to zoom.
     .svg-image > button {
       display: none;
+    }
+
+    // math-input's KeypadInput field; its MathQuill styles set no `direction`.
+    // Perseus 78.2.0 styles hint answer fields (`.perseus-math-input`) as
+    // `direction: ltr`, but our RTL build flips that to `rtl` and makes
+    // Perseus' rule more specific than this one, so this needs `!important`.
+    .keypad-input,
+    .perseus-math-input {
+      /*! rtl:ignore */
+      direction: ltr !important;
+    }
+
+    // Perseus 78.2.0 centres each label-image marker on its point by shifting it
+    // 12px left of a zero-width button. In RTL the marker starts from the
+    // button's right edge instead, so it lands off its point. The marker's
+    // answer label is drawn inside the same button (react-popper 2.3.0 does not
+    // move it elsewhere in the page), so it is set back to RTL.
+    &[dir='rtl'] .perseus-label-image-widget-instructions + div [aria-expanded] {
+      /*! rtl:ignore */
+      direction: ltr;
+
+      > [aria-label] ~ * {
+        /*! rtl:ignore */
+        direction: rtl;
+      }
     }
   }
 

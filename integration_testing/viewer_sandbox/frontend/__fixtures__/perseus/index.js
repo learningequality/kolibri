@@ -121,4 +121,16 @@ export default [
     item: '{"answerArea":{"calculator":false,"chi2Table":false,"periodicTable":false,"tTable":false,"zTable":false},"hints":[{"content":"Try to think about $h$ as a transformation of the parent function $y=|x|$.","images":{},"replace":false,"widgets":{}},{"content":"These are the transformations performed on $y=|x|$ to get $h(x)=\\\\purpleD{8}|x-\\\\greenD{(-1)}|+\\\\blueD{(-1)}$:\\n\\n1. Shift $\\\\greenD{-1}$ unit horizontally (i.e. $1$ unit to the left).\\n2. Stretch by a factor of $\\\\purpleD{8}$.\\n3. Shift $\\\\blueD{-1}$ unit vertically (i.e. $1$ unit down).\\n\\nThis tells us that the vertex of the graph is at $(\\\\greenD{-1},\\\\blueD{-1})$.\\n\\nIt also tells us that if we move $1$ unit to the right from the vertex, we should go $\\\\purpleD{8}$ units up.","images":{},"replace":false,"widgets":{}},{"content":"In conclusion, this is the graph of $h$:\\n\\n[[☃ grapher 6]]","images":{},"replace":false,"widgets":{"grapher 6":{"alignment":"default","graded":true,"options":{"availableTypes":["absolute_value"],"correct":{"coords":[[-1,-1],[0,7]],"type":"absolute_value"},"graph":{"backgroundImage":{"url":null},"editableSettings":["graph","snap","image"],"gridStep":[1,1],"labels":["x","y"],"markings":"graph","range":[[-8,8],[-8,8]],"rulerLabel":"","rulerTicks":10,"showProtractor":false,"showRuler":false,"showTooltips":false,"snapStep":[1,1],"step":[1,1],"valid":true}},"static":true,"type":"grapher","version":{"major":0,"minor":0}}}}],"itemDataVersion":{"major":0,"minor":1},"question":{"content":"**Graph $h(x)=8|x +1|-1$.**\\n\\n[[☃ grapher 1]]","images":{},"widgets":{"grapher 1":{"alignment":"default","graded":true,"options":{"availableTypes":["absolute_value"],"correct":{"coords":[[-1,-1],[0,7]],"type":"absolute_value"},"graph":{"backgroundImage":{"url":null},"editableSettings":["graph","snap","image"],"gridStep":[1,1],"labels":["x","y"],"markings":"graph","range":[[-8,8],[-8,8]],"rulerLabel":"","rulerTicks":10,"showProtractor":false,"showRuler":false,"showTooltips":false,"snapStep":[1,1],"step":[1,1],"valid":true}},"static":false,"type":"grapher","version":{"major":0,"minor":0}}}}}\n',
     files: {},
   },
+  {
+    id: 'synthetic-arabic-make-10',
+    title: 'Synthetic > Arabic Make 10',
+    category: 'Right-to-left',
+    lang: {
+      id: 'ar',
+      lang_name: 'العربية',
+      lang_direction: 'rtl',
+    },
+    item: '{"answerArea":{"calculator":false,"chi2Table":false,"periodicTable":false,"tTable":false,"zTable":false},"hints":[{"content":"نضيف $3$ إلى $7$ لنحصل على $10$.","images":{},"widgets":{}}],"itemDataVersion":{"major":0,"minor":1},"question":{"content":"أكمل المعادلة: $7 + $ [[☃ input-number 1]] $= 10$","images":{},"widgets":{"input-number 1":{"alignment":"default","graded":true,"options":{"answerType":"number","inexact":false,"maxError":0.1,"simplify":"required","size":"small","value":3},"static":false,"type":"input-number","version":{"major":0,"minor":0}}}}}',
+    files: {},
+  },
 ];
