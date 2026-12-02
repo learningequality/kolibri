@@ -514,10 +514,10 @@ After making changes to the code and committing them locally, push your working 
 
   git push origin my-awesome-changes
 
-Go to Kolibri's `GitHub page <https://github.com/learningequality/kolibri>`__, and create a the new pull request.
+Go to Kolibri's `GitHub page <https://github.com/learningequality/kolibri>`__, and create a new pull request.
 
 .. note::
-  Please fill in all the applicable sections in the PR template and DELETE unecessary headings
+  Please fill in all the applicable sections in the PR template and DELETE unnecessary headings
 
 Another member of the team will review your code, and either ask for updates on your part or merge your PR to Kolibri codebase. Until the PR is merged you can push new commits to your branch and add updates to it.
 
