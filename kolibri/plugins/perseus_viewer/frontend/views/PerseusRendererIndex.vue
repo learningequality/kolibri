@@ -1144,6 +1144,21 @@
       /*! rtl:ignore */
       direction: ltr !important;
     }
+
+    // Perseus 78.2.0 centres each label-image marker on its point by shifting it
+    // 12px left of a zero-width button. In RTL the marker starts from the
+    // button's right edge instead, so it lands off its point. The marker's
+    // answer label is drawn inside the same button (react-popper 2.3.0 does not
+    // move it elsewhere in the page), so it is set back to RTL.
+    &[dir='rtl'] .perseus-label-image-widget-instructions + div [aria-expanded] {
+      /*! rtl:ignore */
+      direction: ltr;
+
+      > [aria-label] ~ * {
+        /*! rtl:ignore */
+        direction: rtl;
+      }
+    }
   }
 
 </style>
