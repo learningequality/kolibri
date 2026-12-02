@@ -1,6 +1,6 @@
 <script>
 
-  import { computed, h, inject, onUnmounted } from 'vue';
+  import { computed, h, inject, onUnmounted, ref } from 'vue';
   import { StringProp, QTIIdentifierProp } from '../../utils/props';
 
   export default {
@@ -12,6 +12,8 @@
       const responses = inject('responses');
       const interactive = inject('interactive');
       const handlers = inject('handlers');
+      const lang = inject('lang', ref(null));
+      const contentNode = computed(() => ({ files: [], lang: lang.value }));
 
       const itemData = computed(() => perseusItems.value[props.dataPerseusPath] || null);
 
@@ -76,6 +78,7 @@
             itemData: itemData.value,
             interactive: interactive.value,
             answerState: seedAnswerState.value,
+            contentNode: contentNode.value,
           },
           on: {
             interaction: onInteraction,

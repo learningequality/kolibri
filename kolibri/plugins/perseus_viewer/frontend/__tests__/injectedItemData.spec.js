@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/vue
 // eslint-disable-next-line import-x/named
 import useContentViewer, { useContentViewerMock } from 'kolibri/composables/useContentViewer';
 import { init } from '@khanacademy/perseus';
+import { getContentLangDir } from 'kolibri/utils/i18n';
 import perseusFixtures from '../../../qti_viewer/frontend/components/__fixtures__/perseus';
 import sandboxFixtures from '../../../../../integration_testing/viewer_sandbox/frontend/__fixtures__/perseus';
 import perseusTranslator from '../translator';
@@ -96,6 +97,7 @@ async function mountRenderer(
     onInteraction,
     showAnswerOnStart = false,
     lang = null,
+    contentDirection = getContentLangDir(lang),
   } = {},
 ) {
   let instance = null;
@@ -106,6 +108,8 @@ async function mountRenderer(
     showCorrectAnswer,
     answerState,
     lang,
+    contentDirection,
+    contentIsRtl: contentDirection === 'rtl',
   });
   useContentViewer.mockImplementation(() => ({
     ...viewerProps,
@@ -494,6 +498,15 @@ describe('PerseusRendererIndex with fixture items', () => {
     await global.flushPromises();
     expect(api().availableHints.value).toBe(totalHints);
     expect(renderedHintBodies(container)).toHaveLength(0);
+  });
+
+  it.each(['ltr', 'rtl'])('lays the item out in the %s content direction', async direction => {
+    const fixture = sandboxFixtures.find(item => item.category === 'Input number');
+    const { container } = await mountRenderer(
+      { perseusItemString: fixture.item, packageFiles: fixture.files, sourceId: fixture.id },
+      { contentDirection: direction },
+    );
+    expect(container.querySelector('.perseus-root')).toHaveAttribute('dir', direction);
   });
 
   it('blocks physical keys in a read-only math field', async () => {

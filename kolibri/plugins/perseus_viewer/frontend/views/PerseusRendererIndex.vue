@@ -4,6 +4,7 @@
     v-if="itemId || itemData"
     class="bibliotron-exercise perseus-root"
     :class="{ 'perseus-mobile': isMobile }"
+    :dir="contentDirection"
     role="presentation"
     @keydown.enter.prevent="answerGiven"
     @keydown.capture="handleMathFieldKey"
@@ -1073,6 +1074,7 @@
   .perseus-root {
     position: relative;
     height: 100%;
+    text-align: start;
 
     // Perseus v75 uses Aphrodite (CSS-in-JS) for its own styling, but
     // still expects certain browser defaults to be neutralized.
