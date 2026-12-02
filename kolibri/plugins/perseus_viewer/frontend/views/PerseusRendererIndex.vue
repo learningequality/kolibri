@@ -1134,6 +1134,16 @@
     .svg-image > button {
       display: none;
     }
+
+    // math-input's KeypadInput field; its MathQuill styles set no `direction`.
+    // Perseus 78.2.0 styles hint answer fields (`.perseus-math-input`) as
+    // `direction: ltr`, but our RTL build flips that to `rtl` and makes
+    // Perseus' rule more specific than this one, so this needs `!important`.
+    .keypad-input,
+    .perseus-math-input {
+      /*! rtl:ignore */
+      direction: ltr !important;
+    }
   }
 
 </style>

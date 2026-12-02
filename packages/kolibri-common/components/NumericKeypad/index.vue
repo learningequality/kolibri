@@ -75,7 +75,7 @@
                 @mousedown.native.prevent
               />
               <KIconButton
-                icon="chevronLeft"
+                :icon="isRtl ? 'chevronRight' : 'chevronLeft'"
                 :ariaLabel="leftArrow$()"
                 appearance="raised-button"
                 size="small"
@@ -88,7 +88,7 @@
                 class="nav-spacer"
               ></div>
               <KIconButton
-                icon="chevronRight"
+                :icon="isRtl ? 'chevronLeft' : 'chevronRight'"
                 :ariaLabel="rightArrow$()"
                 appearance="raised-button"
                 size="small"
@@ -347,6 +347,8 @@
 
   @import '~kolibri-design-system/lib/styles/definitions';
 
+  /*! rtl:begin:ignore */
+
   // Pinned to the scroll container's visible bottom via inline left/width/bottom
   // (see anchorStyle). Fixed positioning keeps it locked to that viewport region
   // independent of how the content scrolls or grows.
@@ -458,5 +460,7 @@
   .keypad-slide-leave-to {
     transform: translate3d(0, 100%, 0);
   }
+
+  /*! rtl:end:ignore */
 
 </style>
