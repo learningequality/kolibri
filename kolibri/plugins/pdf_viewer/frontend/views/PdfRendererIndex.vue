@@ -123,7 +123,6 @@
 <script>
 
   import * as PDFJSLib from 'pdfjs-dist/legacy/build/pdf';
-  import Hammer from 'hammerjs';
   import throttle from 'lodash/throttle';
   import debounce from 'lodash/debounce';
   import logger from 'kolibri-logging';
@@ -225,19 +224,6 @@
         }
         return style;
       },
-      // Returns whether or not the current device is iOS.
-      // Probably not perfect, but worked in testing.
-      iOS() {
-        const iDevices = [
-          'iPad Simulator',
-          'iPhone Simulator',
-          'iPod Simulator',
-          'iPad',
-          'iPhone',
-          'iPod',
-        ];
-        return iDevices.includes(navigator.platform);
-      },
       documentLoading() {
         return this.loadingProgress < 1;
       },
@@ -296,17 +282,6 @@
           this.$nextTick(() => {
             this.scale = this.viewerWidth() / (this.firstPageWidth * this.screenSizeMultiplier);
           });
-        }
-        // On iOS pinch zooming always targets the document no matter what.
-        // meta viewport attrs for `user-scalable` are ignored in iOS because
-        // Apple considered it an a11y issue not to. So pinch-zooming on iOS
-        // does not work well because - even if you zoom in on the PDF, the whole
-        // screen zooms too which is jarring.
-        if (newVal === true && !this.iOS) {
-          const hammer = Hammer(this.$refs.recycleList.$el);
-          hammer.get('pinch').set({ enable: true });
-          hammer.on('pinchin', throttle(this.zoomOut, 1000));
-          hammer.on('pinchout', throttle(this.zoomIn, 1000));
         }
       },
       scale(newScale, oldScale) {

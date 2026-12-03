@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/vue';
+import { render, screen, fireEvent, createEvent } from '@testing-library/vue';
 import { coreStrings } from 'kolibri/uiText/commonCoreStrings';
 // eslint-disable-next-line import-x/named
 import useContentViewer, { useContentViewerMock } from 'kolibri/composables/useContentViewer';
@@ -260,6 +260,61 @@ describe('PdfRendererIndex', () => {
 
       // Verifies behavioral effect: the click actually decreased the scale value!
       expect(vm.scale).toBeLessThan(zoomedScale);
+    });
+  });
+
+  describe('Touch gestures', () => {
+    function touchAt(target, identifier, x, y) {
+      return { identifier, target, clientX: x, clientY: y, pageX: x, pageY: y };
+    }
+
+    function dispatchTouch(makeEvent, target, touches, changedTouches = touches) {
+      const event = makeEvent(target, { touches, targetTouches: touches, changedTouches });
+      target.dispatchEvent(event);
+      return event;
+    }
+
+    beforeEach(() => {
+      localStorage.removeItem('pdf_scale');
+    });
+
+    it.each([
+      ['vertical', [200, 400], [200, 100]],
+      ['horizontal', [300, 300], [80, 300]],
+    ])('leaves a one-finger %s drag to the browser', async (_, [x0, y0], [x1, y1]) => {
+      const wrapper = await loadPdfContainer();
+      const pages = wrapper.container.querySelector('.vue-recycle-scroller-item-wrapper');
+      const finger = (x, y) => [touchAt(pages, 0, x, y)];
+
+      dispatchTouch(createEvent.touchStart, pages, finger(x0, y0));
+      const moves = [1, 2, 3, 4, 5, 6].map(step =>
+        dispatchTouch(
+          createEvent.touchMove,
+          pages,
+          finger(x0 + ((x1 - x0) * step) / 6, y0 + ((y1 - y0) * step) / 6),
+        ),
+      );
+      dispatchTouch(createEvent.touchEnd, pages, [], finger(x1, y1));
+
+      expect(moves.map(move => move.defaultPrevented)).not.toContain(true);
+    });
+
+    it('does not zoom the PDF on a two-finger spread', async () => {
+      const wrapper = await loadPdfContainer();
+      const scroller = wrapper.container.querySelector('.pdf-container');
+      const fingers = gap => [
+        touchAt(scroller, 0, 200 - gap, 300),
+        touchAt(scroller, 1, 200 + gap, 300),
+      ];
+
+      dispatchTouch(createEvent.touchStart, scroller, fingers(20));
+      for (let gap = 30; gap <= 120; gap += 15) {
+        dispatchTouch(createEvent.touchMove, scroller, fingers(gap));
+      }
+      dispatchTouch(createEvent.touchEnd, scroller, [], fingers(120));
+      await global.flushPromises();
+
+      expect(localStorage.getItem('pdf_scale')).toBeNull();
     });
   });
 });
