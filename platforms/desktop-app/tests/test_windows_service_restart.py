@@ -224,6 +224,49 @@ class TestServiceFallback(unittest.TestCase):
         self.assertTrue(_falls_back_to_a_local_server(manager))
 
 
+def _reports_a_failure_while_the_service_runs(manager):
+    """Fail every pipe connection attempt while the service is running."""
+    with (
+        patch.object(server_manager_windows, "is_service_running", return_value=True),
+        patch.object(wx, "CallAfter", lambda f, *args: f(*args)),
+    ):
+        for _ in range(server_manager_windows.MAX_PIPE_RETRIES):
+            manager._handle_service_pipe_error()
+    return manager.app.notify_server_failed.called
+
+
+class TestServiceNotAnswering(unittest.TestCase):
+    def test_reports_a_running_service_that_does_not_answer(self):
+        self.assertTrue(_reports_a_failure_while_the_service_runs(_service_manager()))
+
+    def test_waits_quietly_for_a_service_the_tray_just_started(self):
+        manager = _local_server_manager()
+        manager.use_service()
+        manager.finish_service_handover()
+        self.assertFalse(_reports_a_failure_while_the_service_runs(manager))
+
+    def test_reports_a_started_service_that_never_answers(self):
+        manager = _local_server_manager()
+        clock = server_manager_windows.time
+        with patch.object(clock, "monotonic", return_value=0):
+            manager.use_service()
+        manager.finish_service_handover()
+        with patch.object(clock, "monotonic", return_value=1):
+            self.assertFalse(_reports_a_failure_while_the_service_runs(manager))
+        grace_over = server_manager_windows.SERVICE_START_GRACE_SECONDS
+        with patch.object(clock, "monotonic", return_value=grace_over):
+            self.assertTrue(_reports_a_failure_while_the_service_runs(manager))
+
+    def test_reports_a_started_service_that_answered_once_and_then_stopped(self):
+        manager = _local_server_manager()
+        manager.use_service()
+        manager.finish_service_handover()
+        manager._handle_pipe_message(
+            {"type": "server_ready", "port": 8080, "root_url": "http://localhost"}
+        )
+        self.assertTrue(_reports_a_failure_while_the_service_runs(manager))
+
+
 class TestLocalServerRestart(unittest.TestCase):
     def test_restarting_the_local_server_stops_it(self):
         _, env = server_command.server_command_and_environment()
@@ -275,6 +318,7 @@ def _tray(uses_service):
     tray.app = MagicMock()
     tray.app.server_manager.uses_service = uses_service
     tray.frame = MagicMock()
+    tray._service_change_running = False
     return tray
 
 
@@ -427,3 +471,53 @@ class TestTrayServiceStartup(unittest.TestCase):
         manager = _local_server_manager()
         self._toggle(_FakeWindows(elevates=False), manager)
         self.assertFalse(manager.uses_service)
+
+
+class TestTrayServiceStartupInFlight(unittest.TestCase):
+    def setUp(self):
+        self.tray = _tray(uses_service=True)
+        self.tray.run_on_start_item = MagicMock()
+        self.tray.show_notification = MagicMock()
+        self.windows = _FakeWindows()
+        self.running_changes = []
+        running_changes = self.running_changes
+
+        class _HeldThread:
+            def __init__(self, target, args=(), daemon=None):
+                running_changes.append(lambda: target(*args))
+
+            def start(self):
+                pass
+
+        for patcher in (
+            patch.object(ctypes, "windll", self.windows.windll, create=True),
+            patch.object(taskbar_icon, "Thread", _HeldThread),
+            patch.object(wx, "CallAfter", lambda f, *args: f(*args)),
+            patch.object(wx, "MessageBox"),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def _toggle(self):
+        event = MagicMock()
+        event.IsChecked.return_value = True
+        self.tray.on_toggle_service_startup(event)
+
+    def _service_menu_item(self):
+        menu = MagicMock()
+        menu.AppendCheckItem.side_effect = lambda *args: MagicMock()
+        with (
+            patch.object(wx, "Menu", return_value=menu),
+            patch.object(taskbar_icon, "get_service_start_type", return_value="auto"),
+        ):
+            self.tray.CreatePopupMenu()
+        return self.tray.run_on_start_item
+
+    def test_menu_disables_the_toggle_while_a_change_is_running(self):
+        self._toggle()
+        self._service_menu_item().Enable.assert_called_with(False)
+
+    def test_menu_enables_the_toggle_once_the_change_finishes(self):
+        self._toggle()
+        self.running_changes.pop()()
+        self._service_menu_item().Enable.assert_not_called()
