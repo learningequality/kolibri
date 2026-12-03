@@ -128,35 +128,26 @@ def _fetch_mastery_logs(learner_ids, content_id_map):
 def _fetch_latest_attempt_per_item(mastery_log_ids):
     """
     Chunked to stay within SQLite's variable limit.
-
-    Returns {(masterylog_id, item): log_dict}.
     """
-    item_latest = {}
-    for chunk in _chunked(mastery_log_ids, _IN_CHUNK_SIZE):
+    return [
+        log
+        for chunk in _chunked(mastery_log_ids, _IN_CHUNK_SIZE)
         for log in latest_item_attempts(
             AttemptLog.objects.filter(masterylog_id__in=chunk)
-        ).values("masterylog_id", "item", "correct"):
-            item_latest[(log["masterylog_id"], log["item"])] = log
-    return item_latest
+        ).values("masterylog_id", "item", "correct")
+    ]
 
 
 def _accumulate_scores(
-    results, item_latest, mastery_log_to_meta, assessment_objectives_by_unit
+    results, latest_attempts, mastery_log_to_meta, assessment_objectives_by_unit
 ):
-    """
-    Accumulate correct counts per unit per learner per LO per test type into
-    *results*.
-
-    Only fully-correct attempts (correct == 1.0) contribute; partial credit
-    (0 < correct < 1) is intentionally excluded.
-    """
-    for (ml_id, item), log in item_latest.items():
-        if log["correct"] != 1.0:  # only fully-correct; partial credit excluded
+    for log in latest_attempts:
+        if not log["correct"]:
             continue
-        meta = mastery_log_to_meta.get(ml_id)
+        meta = mastery_log_to_meta.get(log["masterylog_id"])
         if meta is None:
             continue
-        lo_ids = assessment_objectives_by_unit.get(meta["unit_id"], {}).get(item)
+        lo_ids = assessment_objectives_by_unit.get(meta["unit_id"], {}).get(log["item"])
         if not lo_ids:
             continue
         lo_scores = results[meta["unit_id"]][meta["test_type"]].setdefault(
@@ -164,14 +155,14 @@ def _accumulate_scores(
         )
         for lo_id in lo_ids:
             lo_id_str = str(lo_id)
-            lo_scores[lo_id_str] = lo_scores.get(lo_id_str, 0) + 1
+            lo_scores[lo_id_str] = lo_scores.get(lo_id_str, 0) + log["correct"]
 
 
 def compute_all_test_scores(
     learner_ids, course_session_id, assessment_objectives_by_unit
 ):
     """
-    Compute per-learner, per-LO correct counts for both tests of every unit.
+    Compute per-learner, per-LO summed credit for both tests of every unit.
 
     For each learner x unit x test_type, generates a synthetic content_id and
     looks up the most recent complete MasteryLog with that content_id.
@@ -182,8 +173,8 @@ def compute_all_test_scores(
     Returns (scores, started):
         scores = {
             unit_id_str: {
-                "pre":  { learner_id_str: { lo_id_str: correct_count }, ... },
-                "post": { learner_id_str: { lo_id_str: correct_count }, ... },
+                "pre":  { learner_id_str: { lo_id_str: summed_credit }, ... },
+                "post": { learner_id_str: { lo_id_str: summed_credit }, ... },
             },
             ...
         }
@@ -229,9 +220,9 @@ def compute_all_test_scores(
             str(meta["learner_id"]), {}
         )
 
-    item_latest = _fetch_latest_attempt_per_item(list(mastery_log_to_meta))
+    latest_attempts = _fetch_latest_attempt_per_item(list(mastery_log_to_meta))
     _accumulate_scores(
-        results, item_latest, mastery_log_to_meta, assessment_objectives_by_unit
+        results, latest_attempts, mastery_log_to_meta, assessment_objectives_by_unit
     )
 
     return results, started
