@@ -21,8 +21,12 @@
       ref="canvas"
       class="canvas"
       dir="ltr"
-      :height="scaledHeight"
-      :width="scaledWidth"
+      :height="canvasHeight"
+      :width="canvasWidth"
+      :style="{
+        height: `${canvasHeight / outputScale}px`,
+        width: `${canvasWidth / outputScale}px`,
+      }"
     >
     </canvas>
     <div
@@ -45,6 +49,14 @@
   import StrucTreeLayerBuilder from '../utils/struct_tree_layer_builder';
   import { AnnotationLayerBuilder } from '../utils/annotation_layer_builder';
   import { SimpleLinkService } from '../utils/pdf_link_service';
+
+  // Copied from pdf.js 2.16 web/app_options.js maxCanvasPixels and its iOS/Android override
+  const { maxTouchPoints, platform, userAgent } = navigator;
+  const isAndroid = /Android/.test(userAgent);
+  const isIOS =
+    /\b(?:iPad|iPhone|iPod)(?=;)/.test(userAgent) ||
+    (platform === 'MacIntel' && maxTouchPoints > 1);
+  const MAX_CANVAS_PIXELS = isIOS || isAndroid ? 5242880 : 16777216;
 
   export default {
     name: 'PdfPage',
@@ -87,6 +99,7 @@
         // TODO figure out if this is needed
         // canvas: null,
         rendered: false,
+        devicePixelRatio: window.devicePixelRatio || 1,
       };
     },
     computed: {
@@ -104,6 +117,16 @@
         const viewport = this.getViewport();
         return viewport.width;
       },
+      outputScale() {
+        const maxScale = Math.sqrt(MAX_CANVAS_PIXELS / (this.scaledWidth * this.scaledHeight));
+        return Math.min(this.devicePixelRatio, maxScale);
+      },
+      canvasWidth() {
+        return Math.floor(this.scaledWidth * this.outputScale);
+      },
+      canvasHeight() {
+        return Math.floor(this.scaledHeight * this.outputScale);
+      },
     },
     watch: {
       scale(newVal, oldVal) {
@@ -115,11 +138,29 @@
       pageReady(newVal, oldVal) {
         this.renderPage(newVal, oldVal);
       },
+      devicePixelRatio() {
+        this.cancelRender();
+        this.renderPage();
+      },
     },
     mounted() {
+      this.watchResolution();
       this.renderPage();
     },
+    beforeDestroy() {
+      this.resolutionQuery.removeListener(this.onResolutionChange);
+    },
     methods: {
+      // MediaQueryList has no addEventListener before Safari 14 and Firefox 55
+      watchResolution() {
+        this.resolutionQuery = window.matchMedia(`(resolution: ${this.devicePixelRatio}dppx)`);
+        this.resolutionQuery.addListener(this.onResolutionChange);
+      },
+      onResolutionChange() {
+        this.resolutionQuery.removeListener(this.onResolutionChange);
+        this.devicePixelRatio = window.devicePixelRatio || 1;
+        this.watchResolution();
+      },
       getViewport() {
         // Get viewport, which contains directions to be passed into render function
         return this.pdfPage.getViewport({ scale: this.scale || 1 });
@@ -139,6 +180,8 @@
           this.renderTask = this.pdfPage.render({
             canvasContext,
             viewport,
+            transform:
+              this.outputScale === 1 ? null : [this.outputScale, 0, 0, this.outputScale, 0, 0],
             annotationMode: AnnotationMode.ENABLE_FORMS,
             annotationCanvasMap: this.annotationCanvasMap,
           });
@@ -188,7 +231,7 @@
       clearPage() {
         const canvasContext = this.$refs.canvas.getContext('2d');
         // Clear canvas
-        canvasContext.clearRect(0, 0, this.scaledHeight, this.scaledWidth);
+        canvasContext.clearRect(0, 0, this.canvasWidth, this.canvasHeight);
         this.rendered = false;
       },
       createTextLayerBuilder() {
