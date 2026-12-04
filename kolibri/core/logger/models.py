@@ -341,6 +341,14 @@ class AttemptLog(BaseAttemptLog):
     def infer_dataset(self, *args, **kwargs):
         return self.cached_related_dataset_lookup("sessionlog")
 
+    class Meta:
+        indexes: ClassVar[list] = [
+            # Migration 0014 creates this index on SQLite only.
+            models.Index(
+                fields=["masterylog", "item", "end_timestamp", "correct", "id"]
+            ),
+        ]
+
 
 class ExamLog(BaseLogModel):
     """

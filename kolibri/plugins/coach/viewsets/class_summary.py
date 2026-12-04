@@ -1,9 +1,11 @@
 from django.db.models import Exists
 from django.db.models import F
-from django.db.models import Max
+from django.db.models import FloatField
 from django.db.models import OuterRef
 from django.db.models import Q
 from django.db.models import Subquery
+from django.db.models import Value
+from django.db.models.functions import Coalesce
 from django.db.utils import OperationalError
 from django.shortcuts import get_object_or_404
 from le_utils.constants import content_kinds
@@ -20,6 +22,7 @@ from kolibri.core.exams.viewsets.exam import ExamViewset
 from kolibri.core.lessons.viewsets.lesson import LessonViewset
 from kolibri.core.logger import models as logger_models
 from kolibri.core.logger.utils.quiz import annotate_response_summary
+from kolibri.core.logger.utils.quiz import submitted_quiz_tries
 from kolibri.core.notifications.models import LearnerProgressNotification
 from kolibri.core.notifications.models import NotificationEventType
 from kolibri.core.query import annotate_array_aggregate
@@ -47,15 +50,21 @@ def _get_quiz_status(queryset):
     queryset = annotate_response_summary(queryset)
     items = []
     statuses = queryset.annotate(
-        last_activity=Max("attemptlogs__end_timestamp"),
-        previous_num_correct=SQCount(
-            logger_models.AttemptLog.objects.filter(
-                masterylog=OuterRef("previous_masterylog"), correct=1
-            )
-            .order_by()
-            .values_list("item")
-            .distinct(),
-            field="item",
+        last_activity=Subquery(
+            logger_models.AttemptLog.objects.filter(masterylog=OuterRef("id"))
+            .order_by("-end_timestamp")
+            .values("end_timestamp")[:1]
+        ),
+        previous_num_correct=Coalesce(
+            Subquery(
+                annotate_response_summary(
+                    logger_models.MasteryLog.objects.filter(
+                        id=OuterRef("previous_masterylog")
+                    )
+                ).values("num_correct")
+            ),
+            Value(0),
+            output_field=FloatField(),
         ),
     ).values(
         "summarylog__content_id",
@@ -214,13 +223,6 @@ def content_status_serializer(lesson_data, learners_data, classroom):
     return list(map(map_content_logs, content_log_values))
 
 
-def _map_exam_status(item):
-    complete = item.pop("complete")
-    item["status"] = COMPLETED if complete else STARTED
-    item["exam_id"] = item.pop("summarylog__content_id")
-    return item
-
-
 def serialize_coach_assigned_quiz_status(exam_data):
     queryset = logger_models.MasteryLog.objects.filter(
         # DraftExam models have an integer pk, but also won't have any MasteryLogs associated with them,
@@ -229,7 +231,20 @@ def serialize_coach_assigned_quiz_status(exam_data):
             exam["id"] for exam in exam_data if not isinstance(exam["id"], int)
         ],
     ).order_by()
-    return list(map(_map_exam_status, _get_quiz_status(queryset)))
+    submitted = set(
+        submitted_quiz_tries(queryset)
+        .values_list("user_id", "summarylog__content_id")
+        .distinct()
+    )
+
+    def map_exam_status(item):
+        complete = item.pop("complete")
+        item["status"] = COMPLETED if complete else STARTED
+        item["exam_id"] = item.pop("summarylog__content_id")
+        item["submitted"] = (item["learner_id"], item["exam_id"]) in submitted
+        return item
+
+    return list(map(map_exam_status, _get_quiz_status(queryset)))
 
 
 def serialize_groups(queryset):

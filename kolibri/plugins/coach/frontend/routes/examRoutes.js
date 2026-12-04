@@ -33,6 +33,7 @@ const {
   ALL_QUIZZES,
   OPTIONAL_GROUP,
   LEARNER,
+  OPTIONAL_LEARNER,
   QUESTION,
   TRY,
   INTERACTION,
@@ -199,7 +200,7 @@ export default [
   },
   {
     name: PageNames.QUIZ_QUESTION_REPORT,
-    path: CLASS + OPTIONAL_GROUP + QUIZ + QUESTION + LEARNER + INTERACTION,
+    path: CLASS + OPTIONAL_GROUP + QUIZ + QUESTION + OPTIONAL_LEARNER + INTERACTION,
     component: QuestionLearnersPage,
     handler: generateQuestionDetailHandler(['groupId', 'lessonId', 'exerciseId', 'questionId']),
   },
