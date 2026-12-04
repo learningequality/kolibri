@@ -450,16 +450,14 @@
 
           // determine how many pages user has viewed/visited
           const currentPage = parseInt(this.currentLocation * this.totalPages) + 1;
-          // If the user has already scrolled all the way to the end and is still not scrolled
-          // to the final page, set the final page as viewed as well.
-          if (currentPage === this.totalPages - 1 && this.scrolledToEnd()) {
-            this.storeVisitedPage(currentPage + 1);
-          }
+          const lastVisiblePage = this.scrolledToEnd() ? this.totalPages : currentPage;
           // If users has already zoomed then set the scale to that particular zoom scale.
           if (localStorage.getItem('pdf_scale') != null) {
             this.setScale(parseFloat(localStorage.getItem('pdf_scale')));
           }
-          this.storeVisitedPage(currentPage);
+          for (let page = currentPage; page <= lastVisiblePage; page++) {
+            this.storeVisitedPage(page);
+          }
           this.updateProgress();
           this.updateContentState();
           if (this.scrolledToEnd()) {
@@ -500,10 +498,8 @@
         return this.$refs.recycleList.$el.scrollTop / this.$refs.recycleList.$el.scrollHeight;
       },
       scrolledToEnd() {
-        return (
-          this.$refs.recycleList.$el.scrollTop + this.$refs.recycleList.$el.clientHeight ===
-          this.$refs.recycleList.$el.scrollHeight
-        );
+        const { scrollTop, clientHeight, scrollHeight } = this.$refs.recycleList.$el;
+        return Math.ceil(scrollTop + clientHeight) >= scrollHeight;
       },
       savePosition(val) {
         this.currentLocation = val;

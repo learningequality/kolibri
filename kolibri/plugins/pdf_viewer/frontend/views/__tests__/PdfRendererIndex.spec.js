@@ -217,6 +217,71 @@ describe('PdfRendererIndex', () => {
 
       expect(vm.savedVisitedPages[2]).toBe(true);
     });
+
+    it('sets the last page visited when a fractional scroll reaches the end', async () => {
+      mockPDFJS.PdfDocument.numPages = 10;
+      await loadPdfContainer();
+      const scroller = vm.$refs.recycleList.$el;
+      Object.defineProperty(scroller, 'scrollHeight', { value: 5000 });
+      Object.defineProperty(scroller, 'clientHeight', { value: 800 });
+      Object.defineProperty(scroller, 'scrollTop', { get: () => 4199.5, set: () => {} });
+
+      vm.$refs.recycleList.$emit('update', 8, 9);
+      vm.$refs.recycleList.$emit('update', 8, 9);
+      await global.flushPromises();
+
+      expect(vm.savedVisitedPages[10]).toBe(true);
+    });
+
+    describe('with several pages on screen at the end', () => {
+      async function scrollThrough(numPages, { scrollHeight, clientHeight, tops }) {
+        mockPDFJS.PdfDocument.numPages = numPages;
+        await loadPdfContainer();
+        const scroller = vm.$refs.recycleList.$el;
+        let top = 0;
+        Object.defineProperty(scroller, 'scrollHeight', { value: scrollHeight });
+        Object.defineProperty(scroller, 'clientHeight', { value: clientHeight });
+        Object.defineProperty(scroller, 'scrollTop', { get: () => top, set: () => {} });
+        vm.$refs.recycleList.$emit('update', 0, 0);
+        for (const t of tops) {
+          top = t;
+          vm.$refs.recycleList.$emit('update', 0, 0);
+        }
+        await global.flushPromises();
+        return Object.keys(vm.savedVisitedPages).map(Number);
+      }
+
+      beforeEach(() => {
+        localStorage.removeItem('pdf_scale');
+      });
+
+      it('visits every page when scrolled step by step to the end', async () => {
+        const tops = [0, 200, 400, 600, 800, 1000, 1200, 1288];
+        const visited = await scrollThrough(9, { scrollHeight: 2088, clientHeight: 800, tops });
+
+        expect(visited.sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+      });
+
+      it('visits every page when all pages fit on screen', async () => {
+        const visited = await scrollThrough(3, {
+          scrollHeight: 800,
+          clientHeight: 800,
+          tops: [0],
+        });
+
+        expect(visited.sort((a, b) => a - b)).toEqual([1, 2, 3]);
+      });
+
+      it('does not visit the pages skipped by a jump to the end', async () => {
+        const visited = await scrollThrough(9, {
+          scrollHeight: 2088,
+          clientHeight: 800,
+          tops: [1288],
+        });
+
+        expect(visited.sort((a, b) => a - b)).toEqual([1, 6, 7, 8, 9]);
+      });
+    });
   });
 
   describe('Pdf controls (Zoom Behavior)', () => {
