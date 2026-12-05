@@ -12,8 +12,11 @@ import importlib.util
 import os
 import threading
 import time
+from types import SimpleNamespace
 
 import pytest
+
+from kolibri.utils import env
 
 _MODULE_PATH = os.path.join(
     os.path.dirname(os.path.dirname(os.path.realpath(__file__))),
@@ -127,8 +130,8 @@ SAMPLE_INDEX_PAGE = """
 <!DOCTYPE html>
 <html>
   <body>
-    <a href="https://files.pythonhosted.org/packages/ab/cd/cffi-1.17.1-cp36-cp36m-manylinux1_x86_64.whl#sha256=0123456789abcdef">cffi-1.17.1-cp36-cp36m-manylinux1_x86_64.whl</a>
-    <a href="cffi-1.17.1-cp36-cp36m-win32.whl">cffi-1.17.1-cp36-cp36m-win32.whl</a>
+    <a href="https://files.pythonhosted.org/packages/ab/cd/cffi-1.17.1-cp38-cp38-manylinux_2_17_x86_64.manylinux2014_x86_64.whl#sha256=0123456789abcdef">cffi-1.17.1-cp38-cp38-manylinux_2_17_x86_64.manylinux2014_x86_64.whl</a>
+    <a href="cffi-1.17.1-cp38-cp38-win_amd64.whl">cffi-1.17.1-cp38-cp38-win_amd64.whl</a>
     <a href="cffi-1.17.1.tar.gz">cffi-1.17.1.tar.gz</a>
   </body>
 </html>
@@ -151,20 +154,92 @@ def test_parse_package_page_extracts_wheel_links_from_index_page():
             "package_name": "cffi",
             "package_version": "1.17.1",
             "index_url": install_cexts.PYPI_DOWNLOAD,
-            "platform": "manylinux1_x86_64",
+            "platform": "manylinux_2_17_x86_64",
             "implementation": "cp",
-            "python_version": "36",
-            "abi": "cp36m",
+            "python_version": "38",
+            "abi": "cp38",
             "cache_path": "/tmp/cext_cache",
         },
         {
             "package_name": "cffi",
             "package_version": "1.17.1",
             "index_url": install_cexts.PYPI_DOWNLOAD,
-            "platform": "win32",
+            "platform": "win_amd64",
             "implementation": "cp",
-            "python_version": "36",
-            "abi": "cp36m",
+            "python_version": "38",
+            "abi": "cp38",
             "cache_path": "/tmp/cext_cache",
         },
     ]
+
+
+def _parse(filenames, version):
+    tasks = install_cexts.parse_package_page(
+        filenames, version, install_cexts.PYPI_DOWNLOAD, "/tmp/cext_cache"
+    )
+    return sorted((t["python_version"], t["abi"], t["platform"]) for t in tasks)
+
+
+def test_parse_package_page_keeps_one_lowest_glibc_wheel_per_arch():
+    assert _parse(
+        [
+            "cryptography-40.0.2-cp36-abi3-manylinux_2_28_x86_64.whl",
+            "cryptography-40.0.2-cp36-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+            "cryptography-40.0.2-cp36-abi3-manylinux_2_17_aarch64.manylinux2014_aarch64.whl",
+            "cryptography-40.0.2-cp36-abi3-manylinux_2_28_aarch64.whl",
+            "cryptography-40.0.2-cp36-abi3-win_amd64.whl",
+        ],
+        "40.0.2",
+    ) == [
+        ("36", "abi3", "manylinux_2_17_aarch64"),
+        ("36", "abi3", "manylinux_2_17_x86_64"),
+        ("36", "abi3", "win_amd64"),
+    ]
+
+
+def test_parse_package_page_skips_wheels_kolibri_does_not_bundle():
+    assert _parse(
+        [
+            "cffi-1.15.1-cp38-cp38-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+            "cffi-1.15.1-cp37-cp37m-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+            "cffi-1.15.1-cp36-cp36m-manylinux_2_5_x86_64.manylinux1_x86_64.whl",
+            "cffi-1.15.1-cp38-cp38-musllinux_1_1_x86_64.whl",
+            "cffi-1.15.1-cp38-cp38-manylinux_2_17_ppc64le.manylinux2014_ppc64le.whl",
+            "cffi-1.15.1-cp38-cp38-manylinux_2_17_s390x.manylinux2014_s390x.whl",
+            "cffi-1.15.1-cp38-cp38-win32.whl",
+            "cffi-1.15.1-pp39-pypy39_pp73-manylinux_2_28_x86_64.whl",
+        ],
+        "1.15.1",
+    ) == [("38", "cp38", "manylinux_2_17_x86_64")]
+
+
+@pytest.mark.parametrize(
+    "wheel_platform,abi,python_version,machine",
+    [
+        ("manylinux_2_17_x86_64", "abi3", "36", "x86_64"),
+        ("manylinux_2_17_aarch64", "abi3", "36", "aarch64"),
+        ("manylinux_2_12_i686", "cp38", "38", "i686"),
+        ("manylinux2014_x86_64", "cp310", "310", "x86_64"),
+        ("linux_armv7l", "cp39", "39", "armv7l"),
+    ],
+)
+def test_installed_linux_cext_is_found_by_kolibri(
+    tmp_path, monkeypatch, wheel_platform, abi, python_version, machine
+):
+    dist_path = str(tmp_path)
+    install_path = install_cexts.cext_dir(
+        os.path.join(dist_path, "cext"), wheel_platform, abi, "cp", python_version
+    )
+    os.makedirs(install_path)
+    monkeypatch.setattr(env.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(env.platform, "machine", lambda: machine)
+    monkeypatch.setattr(
+        env.sys,
+        "version_info",
+        SimpleNamespace(major=3, minor=int(python_version[1:])),
+    )
+    monkeypatch.setattr(env.sys, "path", [])
+
+    env.prepend_cext_path(dist_path)
+
+    assert install_path in env.sys.path
