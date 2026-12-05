@@ -103,8 +103,8 @@ def prepend_cext_path(dist_path):
 
     arch_dirname = os.path.join(dirname, machine_name)
     noarch_dir = os.path.join(dist_path, "cext")
-    abi3_dir_exists = os.path.exists(abi3_dirname)
     arch_dir_exists = os.path.exists(arch_dirname)
+    abi3_dir_exists = arch_dir_exists and os.path.exists(abi3_dirname)
     # If either the abi3 or arch directory exists, add the noarch directory to sys.path
     if abi3_dir_exists or arch_dir_exists:
         # Add the noarch (OpenSSL) modules to sys.path

@@ -30,6 +30,7 @@ import argparse
 import concurrent.futures
 import logging
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -51,30 +52,55 @@ PIWHEEL_DOWNLOAD = "https://www.piwheels.org/simple/"
 logger = logging.getLogger(__name__)
 
 
-def get_path_with_arch(platform, path, abi, implementation, python_version):
+LINUX_PLATFORM = re.compile(
+    r"^(?:manylinux_(?P<major>\d+)_(?P<minor>\d+)|(?P<legacy>manylinux1|manylinux2010|manylinux2014)|linux)_(?P<arch>.+)$"
+)
+# PEP 600 aliases
+LEGACY_MANYLINUX_GLIBC = {
+    "manylinux1": (2, 5),
+    "manylinux2010": (2, 12),
+    "manylinux2014": (2, 17),
+}
+BUNDLED_LINUX_ARCHES = {"x86_64", "aarch64", "i686", "armv6l", "armv7l"}
+
+
+def glibc_version(platform):
+    match = LINUX_PLATFORM.match(platform)
+    if match and match.group("legacy"):
+        return LEGACY_MANYLINUX_GLIBC[match.group("legacy")]
+    if match and match.group("major"):
+        return (int(match.group("major")), int(match.group("minor")))
+    return (0, 0)
+
+
+def is_bundled(platform, implementation, abi, python_version):
     """
-    Calculate package path according to the platform.
+    Bundle only wheels that kolibri.utils.env.prepend_cext_path can load.
     """
+    if implementation != "cp":
+        return False
+    if abi != "abi3" and python_version not in supported_python3_versions:
+        return False
+    if platform == "win_amd64":
+        return True
+    match = LINUX_PLATFORM.match(platform)
+    return bool(match) and match.group("arch") in BUNDLED_LINUX_ARCHES
 
-    # Split the platform into two parts.
-    # For example: manylinux1_x86_64 to Linux, x86_64
-    platform_split = (
-        platform.replace("manylinux1", "Linux").replace("linux", "Linux").split("_", 1)
-    )
 
-    # Windows 32-bit's machine name is x86.
-    if platform_split[0] == "win32":
-        return os.path.join(path, "Windows", "x86")
-    # Windows 64-bit
-    if platform_split[0] == "win":
-        return os.path.join(path, "Windows", "AMD64")
-
-    # Prior to CPython 3.3, there were two ABI-incompatible ways of building CPython
-    # There could be abi tag 'm' for narrow-unicode and abi tag 'mu' for wide-unicode
-    if implementation == "cp" and int(python_version) < 33:
-        return os.path.join(path, platform_split[0], abi, platform_split[1])
-
-    return os.path.join(path, platform_split[0], platform_split[1])
+def cext_dir(dist_cext, platform, abi, implementation, python_version):
+    """
+    Mirror the path kolibri.utils.env.prepend_cext_path looks in:
+    <abi3|cpXY>/<platform.system()>/<platform.machine()>
+    """
+    # Cryptography builds for Linux target Python 3.6+ but the only existing
+    # build is labeled 3.6 (the lowest version supported).
+    # So install abi3 packages into a separate folder to be used across all Python 3 versions.
+    # https://cryptography.io/en/latest/faq/#why-are-there-no-wheels-for-my-python3-x-version
+    version_dir = abi if abi == "abi3" else implementation + python_version
+    if platform == "win_amd64":
+        return os.path.join(dist_cext, version_dir, "Windows", "AMD64")
+    arch = LINUX_PLATFORM.match(platform).group("arch")
+    return os.path.join(dist_cext, version_dir, "Linux", arch)
 
 
 def run_pip_install(
@@ -165,18 +191,7 @@ def install_one(task):
     cache_path = task["cache_path"]
 
     filename = f"{package_name}-{package_version}-{abi}-{platform}"
-
-    # Calculate the path that the package will be installed into
-    # Cryptography builds for Linux target Python 3.6+ but the only existing
-    # build is labeled 3.6 (the lowest version supported).
-    # So install abi3 packages into a separate folder to be used across all Python 3 versions.
-    # https://cryptography.io/en/latest/faq/#why-are-there-no-wheels-for-my-python3-x-version
-    version_path = os.path.join(
-        DIST_CEXT, abi if abi == "abi3" else implementation + python_version
-    )
-    package_path = get_path_with_arch(
-        platform, version_path, abi, implementation, python_version
-    )
+    package_path = cext_dir(DIST_CEXT, platform, abi, implementation, python_version)
 
     logger.info("Installing package %s...", filename)
     # Install the package using pip with cache_path as the cache directory
@@ -237,7 +252,7 @@ def run_installs(tasks, max_workers=DEFAULT_MAX_WORKERS):
         sys.exit("\n" + "\n".join(errors) + "\n")
 
 
-supported_python3_versions = ["36", "37", "38", "39", "310", "311"]
+supported_python3_versions = ["38", "39", "310", "311"]
 
 
 class PackagePageParser(HTMLParser):
@@ -261,11 +276,11 @@ def parse_package_page(files, pk_version, index_url, cache_path):
     We are not going to install the packages if they are:
         * not a whl file
         * not the version specified in requirements.txt
-        * not python versions that kolibri does not support
-        * not macosx
+        * not a platform that kolibri bundles (see is_bundled)
+    Where several glibc builds share an install directory, the lowest wins.
     """
 
-    result = []
+    result = {}
     package_name = None
     for file in files:
         # Skip if not a whl file
@@ -284,23 +299,26 @@ def parse_package_page(files, pk_version, index_url, cache_path):
 
         if package_version != pk_version:
             continue
-        if python_version not in supported_python3_versions:
-            continue
-        if "macosx" in platform:
+        if not is_bundled(platform, implementation, abi, python_version):
             continue
 
-        info = {
+        target = cext_dir("", platform, abi, implementation, python_version)
+        existing = result.get(target)
+        if existing and glibc_version(existing["platform"]) <= glibc_version(platform):
+            continue
+        result[target] = {
             "platform": platform,
             "implementation": implementation,
             "version": python_version,
             "abi": abi,
         }
-        result.append(info)
 
     if package_name is None:
         return []
 
-    return build_install_tasks(package_name, pk_version, index_url, result, cache_path)
+    return build_install_tasks(
+        package_name, pk_version, index_url, list(result.values()), cache_path
+    )
 
 
 def parse_pypi_and_piwheels(name, pk_version, cache_path, session):
