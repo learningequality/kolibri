@@ -16,13 +16,15 @@ const BOOK_PATH = '/content/storage/abc.bloompub';
 
 const HTM_NAME = 'book.htm';
 
-function serveBook(files) {
+function serveBook(files, storageUrl = BOOK_PATH) {
   const zipContents = {};
   for (const [name, content] of Object.entries(files)) {
     zipContents[name] = strToU8(content);
   }
   const zipData = zipSync(zipContents);
-  xhrMock.get(BOOK_PATH, (req, res) =>
+  const url = new URL(storageUrl, window.location);
+  url.search = url.searchParams.toString();
+  xhrMock.get(url.pathname + url.search, (req, res) =>
     res
       .status(200)
       .header('Content-Type', 'application/zip')
@@ -35,10 +37,10 @@ function bookHtm(body) {
   return `<!DOCTYPE html><html><head></head><body>${body}</body></html>`;
 }
 
-async function loadBook(body, audioFiles) {
-  serveBook({ [HTM_NAME]: bookHtm(body), 'meta.json': '{}', ...audioFiles });
+async function loadBook(body, audioFiles, storageUrl = BOOK_PATH) {
+  serveBook({ [HTM_NAME]: bookHtm(body), 'meta.json': '{}', ...audioFiles }, storageUrl);
   const runner = new BloomRunner();
-  await runner.init(document.createElement('iframe'), BOOK_PATH);
+  await runner.init(document.createElement('iframe'), storageUrl);
   const htm = await runner.zip.file(HTM_NAME);
   document.body.innerHTML = new DOMParser().parseFromString(
     htm.toString(),
@@ -64,6 +66,55 @@ describe('BloomRunner', () => {
     document.head.innerHTML = '';
     document.body.innerHTML = '';
     xhrMock.teardown();
+  });
+
+  describe('large media', () => {
+    const previousUrl = window.location.href;
+
+    afterEach(() => {
+      window.history.replaceState({}, '', previousUrl);
+    });
+
+    it.each([
+      [
+        BOOK_PATH,
+        '/content/static/sandbox/sandbox.html',
+        'http://kolibri.time/content/zipcontent/abc.bloompub',
+      ],
+      [
+        `/school${BOOK_PATH}?baseurl=&baseurl=http://192.168.1.2:8080/`,
+        '/school/content/static/sandbox/sandbox.html',
+        'http://kolibri.time/school/content/zipcontent/http%3A%2F%2F192.168.1.2%3A8080%2F/abc.bloompub',
+      ],
+    ])(
+      'points video, narration and background audio for %s at zipcontent',
+      async (storageUrl, sandboxPath, zipcontentUrl) => {
+        window.history.pushState({}, '', sandboxPath);
+        const dom = await loadBook(
+          '<div class="bloom-page" data-backgroundaudio="tune.mp3">' +
+            '<span id="s1" class="audio-sentence">Hi</span>' +
+            '<video src="video/my%20clip.mp4"></video>' +
+            '<video><source src="video/my%20clip.mp4"></video></div>',
+          {
+            'video/my clip.mp4': fileOfSize(600 * 1024),
+            'audio/s1.mp3': fileOfSize(600 * 1024),
+            'audio/tune.mp3': fileOfSize(600 * 1024),
+          },
+          storageUrl,
+        );
+
+        const videoUrl = `${zipcontentUrl}/video/my%20clip.mp4`;
+        const sentence = dom.querySelector('.audio-sentence');
+        expect(dom.querySelector('video[src]')).toHaveAttribute('src', videoUrl);
+        expect(dom.querySelector('source')).toHaveAttribute('src', videoUrl);
+        expect(sentence).toHaveAttribute('id', 's1');
+        expect(sentence).toHaveAttribute('data-audio-src', `${zipcontentUrl}/audio/s1.mp3`);
+        expect(dom.querySelector('.bloom-page')).toHaveAttribute(
+          'data-backgroundaudio',
+          `${zipcontentUrl}/audio/tune.mp3`,
+        );
+      },
+    );
   });
 
   describe('init', () => {
@@ -160,24 +211,6 @@ describe('BloomRunner', () => {
         expect(dom.querySelector('.bloom-page')).toHaveAttribute(attribute, blobUrlOfSize(11));
       },
     );
-
-    it('points audio over the large media threshold at its zipcontent URL', async () => {
-      const dom = await loadBook(
-        '<div class="bloom-page" data-backgroundaudio="tune.mp3">' +
-          '<span id="s1" class="audio-sentence">Hi</span></div>',
-        { 'audio/s1.mp3': fileOfSize(600 * 1024), 'audio/tune.mp3': fileOfSize(600 * 1024) },
-      );
-
-      const zipcontentUrl = new URL('../../zipcontent/abc.bloompub', window.location).href;
-      expect(dom.querySelector('.audio-sentence')).toHaveAttribute(
-        'data-audio-src',
-        `${zipcontentUrl}/audio/s1.mp3`,
-      );
-      expect(dom.querySelector('.bloom-page')).toHaveAttribute(
-        'data-backgroundaudio',
-        `${zipcontentUrl}/audio/tune.mp3`,
-      );
-    });
 
     it('leaves the attributes alone when the audio file is missing', async () => {
       const dom = await loadBook(

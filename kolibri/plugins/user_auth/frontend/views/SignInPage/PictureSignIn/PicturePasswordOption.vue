@@ -272,9 +272,12 @@
   }
 
   .icon-label {
+    margin: 0 -8px;
     font-size: 14px;
+    font-weight: normal;
     text-align: center;
-    word-break: break-all;
+    word-break: break-word;
+    overflow-wrap: break-word;
   }
 
 </style>

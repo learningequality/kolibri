@@ -19,8 +19,8 @@ from ..models import FacilityUser
 from ..models import Role
 from ..permissions import KolibriAuthPermissions
 from ..permissions import KolibriAuthPermissionsFilter
+from ..utils.bulk_create import _prepare_for_bulk_create
 from .membership import _get_batch_size
-from .membership import _prepare_for_bulk_create
 
 logger = logging.getLogger(__name__)
 
