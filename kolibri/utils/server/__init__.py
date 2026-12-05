@@ -29,6 +29,8 @@ import zeroconf
 from cheroot.wsgi import Server as BaseServer
 from django.conf import settings
 from django.core.management import call_command
+from django.db import connections
+from django.db import router
 from magicbus import ProcessBus
 from magicbus.plugins import SimplePlugin
 from magicbus.plugins.servers import ServerPlugin as BaseServerPlugin
@@ -345,6 +347,9 @@ def get_local_hostnames():
     # The CLI imports this module before Django setup.
     from kolibri.core.discovery.models import LocalHostname  # noqa: PLC0415
 
+    connection = connections[router.db_for_read(LocalHostname)]
+    if LocalHostname._meta.db_table not in connection.introspection.table_names():
+        return []
     return list(LocalHostname.objects.values_list("hostname", flat=True))
 
 
@@ -933,13 +938,21 @@ def start(port=0, zip_port=0, serve_http=True, background=False):
     bus.run()
 
 
-def signal_restart():
+def _signal_process(command):
     try:
         with open(PROCESS_CONTROL_FLAG, "w") as f:
-            f.write(RESTART)
+            f.write(command)
     except OSError:
         return False
     return True
+
+
+def signal_restart():
+    return _signal_process(RESTART)
+
+
+def signal_stop():
+    return _signal_process(STOP)
 
 
 def restart():
@@ -1330,16 +1343,14 @@ def installation_type(cmd_line=None):  # noqa:C901
 
     def is_debian_package():
         # find out if this is from the debian package
-        install_type = installation_types.DEB
         try:
             check_output(["dpkg", "-s", "kolibri"])
         except (
             CalledProcessError,
             FileNotFoundError,
         ):  # kolibri package not installed!
-            if sys.path[-1] != "/usr/lib/python3/dist-packages":
-                install_type = installation_types.WHL
-        return install_type
+            return installation_types.WHL
+        return installation_types.DEB
 
     def is_kolibri_server():
         # running under uwsgi, finding out if we are using kolibri-server
@@ -1361,11 +1372,11 @@ def installation_type(cmd_line=None):  # noqa:C901
             launcher = cmd_line[0]
             if launcher.endswith(".pex"):
                 install_type = installation_types.PEX
-            elif launcher == "/usr/bin/kolibri":
+            elif launcher == "/usr/lib/kolibri/kolibri":
                 install_type = is_debian_package()
             elif launcher == "uwsgi":
-                package = is_debian_package()
-                if package != "whl":
+                install_type = is_debian_package()
+                if install_type == installation_types.DEB:
                     install_type = is_kolibri_server()
             elif "start" in cmd_line:
                 install_type = installation_types.WHL
