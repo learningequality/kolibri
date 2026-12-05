@@ -1,8 +1,16 @@
+# setuptools-scm adds every git-tracked file; start from nothing
+prune *
+exclude *
+graft kolibri.egg-info
 include AUTHORS.md
 include CONTRIBUTING.md
 include CHANGELOG.md
 include LICENSE
+include MANIFEST.in
 include README.md
+include pyproject.toml
+include setup.py
+recursive-include kolibri *.py
 recursive-include kolibri/locale *.mo
 recursive-include kolibri/locale *.json
 recursive-include kolibri/locale *.po

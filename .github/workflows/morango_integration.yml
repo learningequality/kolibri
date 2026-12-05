@@ -16,9 +16,6 @@ concurrency:
   cancel-in-progress: true
 permissions:
   contents: read
-env:
-  # Skips setuptools_scm's `git archive` file listing; see Makefile.
-  SETUPTOOLS_SCM_IGNORE_VCS_ROOTS: ${{ github.workspace }}
 jobs:
   morango_integration_tests_sqlite:
     name: Morango Integration Tests for uv-supported Python versions
