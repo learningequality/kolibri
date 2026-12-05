@@ -25,9 +25,6 @@ concurrency:
   cancel-in-progress: true
 permissions:
   contents: read
-env:
-  # Skips setuptools_scm's `git archive` file listing; see Makefile.
-  SETUPTOOLS_SCM_IGNORE_VCS_ROOTS: ${{ github.workspace }}
 jobs:
   docs:
     name: Checking docs build
