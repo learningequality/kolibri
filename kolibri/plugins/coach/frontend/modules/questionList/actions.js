@@ -71,7 +71,7 @@ export function setItemStats(store, { classId, exerciseId, quizId, lessonId, gro
           };
           const title = coachStrings.$tr('nthExerciseName', {
             name: item.title,
-            number: questionNumber,
+            number: questionNumber + 1,
           });
           return {
             ...stat,
@@ -82,10 +82,7 @@ export function setItemStats(store, { classId, exerciseId, quizId, lessonId, gro
         });
       } else {
         stats = stats.map(stat => {
-          const questionNumber = Math.max(
-            1,
-            item.assessmentmetadata.assessment_item_ids.indexOf(stat.item),
-          );
+          const questionNumber = item.assessmentmetadata.assessment_item_ids.indexOf(stat.item) + 1;
           const title = coachStrings.$tr('nthExerciseName', {
             name: item.title,
             number: questionNumber,

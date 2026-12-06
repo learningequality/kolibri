@@ -6,7 +6,12 @@ import { questionRootRedirectHandler } from '../handlers';
 jest.mock('kolibri-common/apiResources/ContentNodeResource');
 jest.mock('kolibri-common/quizzes/utils');
 jest.mock('../../../store', () => ({
-  state: { classSummary: { examMap: { quiz: { id: 'quiz' } } } },
+  state: {
+    classSummary: {
+      examMap: { quiz: { id: 'quiz' } },
+      contentMap: { exercise: { node_id: 'node' } },
+    },
+  },
   commit: jest.fn(),
   dispatch: jest.fn(),
 }));
@@ -40,5 +45,31 @@ describe('questionDetail/handlers for a quiz', () => {
       title: '',
     });
     expect(title).toBe('Adding fractions (5)');
+  });
+});
+
+describe('questionDetail/handlers for an exercise', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    ContentNodeResource.retrieve.mockResolvedValue({
+      id: 'node',
+      title: 'Skeletal Structure',
+      assessmentmetadata: { assessment_item_ids: ['a', 'b', 'c'] },
+    });
+    store.dispatch.mockResolvedValue([{ id: 'learner' }]);
+  });
+
+  it.each([
+    ['a', 'Skeletal Structure (1)'],
+    ['b', 'Skeletal Structure (2)'],
+    ['c', 'Skeletal Structure (3)'],
+  ])('titles question %s by its position in the exercise', async (questionId, expected) => {
+    await questionRootRedirectHandler(
+      { exerciseId: 'exercise', questionId },
+      'QUESTION',
+      jest.fn(),
+    );
+    const [, state] = store.commit.mock.calls.find(([type]) => type === 'questionDetail/SET_STATE');
+    expect(state.title).toBe(expected);
   });
 });
