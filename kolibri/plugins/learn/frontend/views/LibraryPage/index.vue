@@ -338,25 +338,31 @@
       }
 
       function _showLibrary(baseurl) {
-        return fetchChannels({ baseurl }).then(channels => {
-          if (!channels.length && baseurl) {
-            router.replace({ name: PageNames.LIBRARY });
-            return;
-          }
+        return fetchChannels({ baseurl })
+          .then(channels => {
+            if (!channels.length && baseurl) {
+              router.replace({ name: PageNames.LIBRARY });
+              return;
+            }
 
-          const query = currentRoute().query;
+            const query = currentRoute().query;
 
-          if (searchKeys.some(key => query[key])) {
-            // If currently on a route with search terms
-            // just finish early and let the component handle loading
+            if (searchKeys.some(key => query[key])) {
+              // If currently on a route with search terms
+              // just finish early and let the component handle loading
+              pageLoading.value = false;
+              clearError();
+              store.commit('SET_PAGE_NAME', PageNames.LIBRARY);
+              set(rootNodesLoading, false);
+              return Promise.resolve();
+            }
+            return _showChannels(channels, baseurl);
+          })
+          .catch(error => {
             pageLoading.value = false;
-            clearError();
-            store.commit('SET_PAGE_NAME', PageNames.LIBRARY);
+            handleApiError({ error, reloadOnReconnect: true });
             set(rootNodesLoading, false);
-            return Promise.resolve();
-          }
-          return _showChannels(channels, baseurl);
-        });
+          });
       }
 
       function showLibrary() {

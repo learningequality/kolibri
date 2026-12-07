@@ -14,6 +14,7 @@ import useTotalProgress, { useTotalProgressMock } from 'kolibri/composables/useT
 import { ref } from 'vue';
 // eslint-disable-next-line import-x/named
 import useChannels, { useChannelsMock } from 'kolibri-common/composables/useChannels';
+import { handleApiError } from 'kolibri/utils/appError';
 import { inClasses } from '../../../composables/useCoreLearn';
 import { ClassesPageNames, PageNames } from '../../../constants';
 import HomePage from '../index';
@@ -503,6 +504,23 @@ describe(`HomePage`, () => {
       const wrapper = makeWrapper();
       await flushPromises();
       expect(wrapper.vm.$router.replace).toHaveBeenCalledWith({ name: PageNames.LIBRARY });
+    });
+  });
+
+  describe(`when fetching channels fails`, () => {
+    it(`clears the loader and reports the error`, async () => {
+      const error = new Error('Channel list failed');
+      useUser.mockImplementation(() => useUserMock({ isUserLoggedIn: true }));
+      useChannels.mockImplementation(() =>
+        useChannelsMock({ fetchChannels: jest.fn(() => Promise.reject(error)) }),
+      );
+      const wrapper = makeWrapper();
+      await flushPromises();
+      expect(wrapper.vm.pageLoading).toBe(false);
+      expect(handleApiError).toHaveBeenCalledWith({
+        error,
+        reloadOnReconnect: true,
+      });
     });
   });
 });
