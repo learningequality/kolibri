@@ -12,8 +12,10 @@ from uuid import uuid4
 
 import pytest
 from django.contrib.auth import authenticate
+from django.contrib.auth.hashers import get_hasher
 from django.contrib.auth.hashers import make_password
 from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.db import connection
 from django.db import DatabaseError
 from django.test import override_settings
@@ -286,6 +288,46 @@ class ImportTestCase(TestCase):
                 error["message"],
                 "The password field is required. To leave the password unchanged in existing users, insert an asterisk (*)",
             )
+
+    def test_dryrun_with_password_does_not_hash_or_save_it(self):
+        user = self._create_bob()
+        stored_password = user.password
+        row = self._learner_row(user.id, user.username, user.full_name)
+        row[2] = "new-password"
+
+        hasher = get_hasher()
+        with patch.object(hasher, "encode", wraps=hasher.encode) as encode:
+            with self.assertLogs(b.logger) as logs:
+                errors = self._import_rows([row], "--dryrun")
+
+        self.assertEqual(errors, [])
+        self.assertIn(
+            "Users report: {'created': 0, 'updated': 1, 'deleted': 0}",
+            [record.getMessage() for record in logs.records],
+        )
+        encode.assert_not_called()
+        user.refresh_from_db()
+        self.assertEqual(user.password, stored_password)
+
+    def test_malformed_csv_does_not_hash_passwords(self):
+        csv_filename = self.csv_path("users.csv")
+        rows = [
+            self._learner_row("", f"new_user{index}", "New User")
+            for index in range(b.LOOKUP_BATCH_SIZE)
+        ]
+        for row in rows:
+            row[2] = "password"
+        self.create_csv(csv_filename, rows)
+        with open(csv_filename, "a", encoding="utf-8") as csv_file:
+            csv_file.write('"unterminated\n')
+
+        hasher = get_hasher()
+        with patch.object(hasher, "encode", wraps=hasher.encode) as encode:
+            with self.assertRaisesRegex(CommandError, "unexpected end of data"):
+                call_command("bulkimportusers", csv_filename, facility=self.facility.id)
+
+        encode.assert_not_called()
+        self.assertFalse(self.facility.get_members().exists())
 
     def test_case_insensitive_usernames(self):
         first_filename = self.csv_path("first.csv")

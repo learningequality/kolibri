@@ -10,6 +10,7 @@ from uuid import UUID
 
 from django.conf import settings
 from django.contrib.auth.hashers import make_password
+from django.contrib.auth.hashers import UNUSABLE_PASSWORD_PREFIX
 from django.core.exceptions import ValidationError
 from django.db import connection
 from django.db import transaction
@@ -699,7 +700,7 @@ class BulkUserImportManager(JobProgressMixin):
             user_obj = copy(user_obj)
             update_fields = self._apply_user_fields(user_obj, values)
         if replace_password:
-            user_obj.password = make_password(password)
+            user_obj.password = UNUSABLE_PASSWORD_PREFIX
             if update_fields is not None:
                 update_fields.add("password")
         if update_fields is None or update_fields:
@@ -725,6 +726,13 @@ class BulkUserImportManager(JobProgressMixin):
                 setattr(user, field, value)
                 update_fields.add(field)
         return update_fields
+
+    def _hash_passwords(self, rows):
+        password_column = self.header_translation["PASSWORD"]
+        for row in rows:
+            password = row[password_column]
+            if password != "*":
+                row["user"].password = make_password(password)
 
     def build_classes_objects(self, validator):
         new_classes = {}
@@ -1027,6 +1035,7 @@ class BulkUserImportManager(JobProgressMixin):
 
             if not self.dryrun:
                 rows_to_save = new_rows + update_rows
+                self._hash_passwords(rows_to_save)
                 with transaction.atomic():
                     # bulk_create and bulk_update are not possible with current Morango:
                     users_data = {}
