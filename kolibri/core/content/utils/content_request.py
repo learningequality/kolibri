@@ -645,10 +645,12 @@ def _merge_import_metadata(metadata_list):
                     merged_metadata[model_name] = []
                 merged_metadata[model_name].extend(model_data)
 
-            elif isinstance(model_data, (str, int, bool)):
-                # for simple fields, we can just take the first one we see, since they should all be the same
-                if model_name not in merged_metadata:
-                    merged_metadata[model_name] = model_data
+            # for simple fields, we can just take the first one we see, since they should all be the same
+            elif (
+                isinstance(model_data, (str, int, bool))
+                and model_name not in merged_metadata
+            ):
+                merged_metadata[model_name] = model_data
 
     return merged_metadata
 
