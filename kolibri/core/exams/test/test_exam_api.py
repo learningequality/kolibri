@@ -1,5 +1,6 @@
 import uuid
 
+from django.db import IntegrityError
 from django.test import override_settings
 from django.urls import reverse
 from django.utils.timezone import now
@@ -920,6 +921,41 @@ class ExamAPITestCase(BaseExamTest, APITestCase):
         self.login_as(learner)
         response = self.get_exam_detail(self.exam.id)
         self.assertEqual(response.status_code, 404)
+
+    def test_failed_exam_create_leaves_no_exam(self):
+        self.login_as_admin()
+        other_facility = Facility.objects.create(name="Other")
+        other_classroom = Classroom.objects.create(name="Other", parent=other_facility)
+        # A collection from another facility fails when its assignment is saved
+        exam = self.make_basic_exam()
+        exam["assignments"] = [other_classroom.id]
+
+        with self.assertRaises(IntegrityError):
+            self.post_new_exam(exam)
+
+        self.assertExamNotExist(title=exam["title"])
+
+    def test_create_exam_saves_repeated_group_once(self):
+        self.login_as_admin()
+        group = LearnerGroup.objects.create(name="Group", parent=self.classroom)
+        exam = self.make_basic_exam()
+        exam["assignments"] = [group.id, group.id]
+
+        response = self.post_new_exam(exam)
+
+        self.assertEqual(response.status_code, 201)
+        self.assertAssignmentCollections(response.data["id"], group)
+
+    def test_update_exam_saves_repeated_group_once(self):
+        self.login_as_admin()
+        group = LearnerGroup.objects.create(name="Group", parent=self.classroom)
+
+        response = self.patch_updated_exam(
+            self.exam.id, {"assignments": [group.id, group.id]}
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertAssignmentCollections(self.exam.id, group)
 
 
 class ExamDraftAPITestCase(BaseExamTest, APITestCase):

@@ -38,6 +38,7 @@ from kolibri.core.content.models import ContentNode
 from kolibri.core.logger.models import MasteryLog
 from kolibri.core.logger.utils.pre_post_test import get_synthetic_content_id
 from kolibri.core.query import annotate_array_aggregate
+from kolibri.core.serializers import UniqueListField
 
 from ..models import CourseSession
 from ..models import CourseSessionAssignment
@@ -161,8 +162,10 @@ class CourseSessionSerializer(ModelSerializer):
 
         return attrs
 
-    def _validate_list_field(self, field_name, child_field, raw_value):
-        field = ListField(child=child_field)
+    def _validate_list_field(
+        self, field_name, child_field, raw_value, field_class=ListField
+    ):
+        field = field_class(child=child_field)
         field.bind(field_name, self)
         try:
             return field.run_validation(raw_value)
@@ -186,6 +189,7 @@ class CourseSessionSerializer(ModelSerializer):
                     queryset=Collection.objects.exclude(kind=ADHOCLEARNERSGROUP)
                 ),
                 assignment_ids,
+                field_class=UniqueListField,
             )
 
         # course is a UUIDField on the model (not a FK); validate and resolve
@@ -223,29 +227,30 @@ class CourseSessionSerializer(ModelSerializer):
             "learner_ids": ["df6308209356328f726a09aa9bd323ba"] // learner ids this course session is directly assigned to
         }
         """
-        collections = validated_data.pop("assignments", [])
-        learner_ids = validated_data.pop("learner_ids", [])
+        with transaction.atomic():
+            collections = validated_data.pop("assignments", [])
+            learner_ids = validated_data.pop("learner_ids", [])
 
-        new_course_session = CourseSession.objects.create(**validated_data)
+            new_course_session = CourseSession.objects.create(**validated_data)
 
-        # Create all of the new CourseSessionAssignments
-        for collection in collections:
-            self._create_course_session_assignment(
-                course_session=new_course_session, collection=collection
-            )
-        if learner_ids:
-            adhoc_group = create_adhoc_group_for_learners(
-                new_course_session.collection, learner_ids
-            )
-            self._create_course_session_assignment(
-                course_session=new_course_session, collection=adhoc_group
-            )
+            # Create all of the new CourseSessionAssignments
+            for collection in collections:
+                self._create_course_session_assignment(
+                    course_session=new_course_session, collection=collection
+                )
+            if learner_ids:
+                adhoc_group = create_adhoc_group_for_learners(
+                    new_course_session.collection, learner_ids
+                )
+                self._create_course_session_assignment(
+                    course_session=new_course_session, collection=adhoc_group
+                )
 
-        # The session's own post_save ran before these assignment rows existed, so the
-        # content assignment manager read it as having no recipients
-        new_course_session.save()
+            # The session's own post_save ran before these assignment rows existed, so the
+            # content assignment manager read it as having no recipients
+            new_course_session.save()
 
-        return new_course_session
+            return new_course_session
 
     def update(self, instance, validated_data):
         # Update the scalar fields

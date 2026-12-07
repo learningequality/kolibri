@@ -1,3 +1,4 @@
+from django.db import IntegrityError
 from django.urls import reverse
 from rest_framework import status
 
@@ -97,6 +98,58 @@ class LessonAPITestCase(APITestCase):
             models.LessonAssignment.objects.get(collection=self.classroom).lesson,
             models.Lesson.objects.get(title="title next"),
         )
+
+    def test_create_lesson_saves_repeated_group_once(self):
+        self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
+        group = LearnerGroup.objects.create(name="Group", parent=self.classroom)
+
+        response = self.client.post(
+            reverse("kolibri:core:lesson-list"),
+            {
+                "title": "title next",
+                "active": True,
+                "collection": self.classroom.id,
+                "assignments": [group.id, group.id],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201)
+        assignment = models.LessonAssignment.objects.get(lesson_id=response.data["id"])
+        self.assertEqual(assignment.collection_id, group.id)
+
+    def test_failed_lesson_create_leaves_no_lesson(self):
+        self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
+        other_facility = Facility.objects.create(name="Other")
+        other_classroom = Classroom.objects.create(name="Other", parent=other_facility)
+        # A collection from another facility fails when its assignment is saved
+
+        with self.assertRaises(IntegrityError):
+            self.client.post(
+                reverse("kolibri:core:lesson-list"),
+                {
+                    "title": "title next",
+                    "collection": self.classroom.id,
+                    "assignments": [other_classroom.id],
+                },
+                format="json",
+            )
+
+        self.assertFalse(models.Lesson.objects.filter(title="title next").exists())
+
+    def test_update_lesson_saves_repeated_group_once(self):
+        self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
+        group = LearnerGroup.objects.create(name="Group", parent=self.classroom)
+
+        response = self.client.patch(
+            reverse("kolibri:core:lesson-detail", kwargs={"pk": self.lesson.id}),
+            {"assignments": [group.id, group.id]},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        assignment = models.LessonAssignment.objects.get(lesson=self.lesson)
+        self.assertEqual(assignment.collection_id, group.id)
 
     def test_logged_in_admin_lesson_update_no_assignments(self):
         self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)

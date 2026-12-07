@@ -1,3 +1,4 @@
+from django.db import transaction
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -26,6 +27,7 @@ from kolibri.core.content.utils.annotation import total_file_size
 from kolibri.core.lessons.models import Lesson
 from kolibri.core.lessons.models import LessonAssignment
 from kolibri.core.query import annotate_array_aggregate
+from kolibri.core.serializers import UniqueListField
 
 
 class ResourceSerializer(Serializer):
@@ -116,8 +118,10 @@ class LessonSerializer(ModelSerializer):
             code=error_constants.UNIQUE,
         )
 
-    def _validate_list_field(self, field_name, child_field, raw_value):
-        field = ListField(child=child_field)
+    def _validate_list_field(
+        self, field_name, child_field, raw_value, field_class=ListField
+    ):
+        field = field_class(child=child_field)
         field.bind(field_name, self)
         try:
             return field.run_validation(raw_value)
@@ -139,6 +143,7 @@ class LessonSerializer(ModelSerializer):
                 "assignments",
                 PrimaryKeyRelatedField(queryset=Collection.objects.all()),
                 raw_assignments,
+                field_class=UniqueListField,
             )
         if raw_learner_ids is not None:
             result["learner_ids"] = self._validate_list_field(
@@ -165,20 +170,23 @@ class LessonSerializer(ModelSerializer):
             "learner_ids": ["df6308209356328f726a09aa9bd323b8"] // learner ids this lesson is directly assigned to
         }
         """
-        collections = validated_data.pop("assignments", [])
-        learners = validated_data.pop("learner_ids", [])
-        new_lesson = Lesson.objects.create(**validated_data)
+        with transaction.atomic():
+            collections = validated_data.pop("assignments", [])
+            learners = validated_data.pop("learner_ids", [])
+            new_lesson = Lesson.objects.create(**validated_data)
 
-        for collection in collections:
-            self._create_lesson_assignment(lesson=new_lesson, collection=collection)
+            for collection in collections:
+                self._create_lesson_assignment(lesson=new_lesson, collection=collection)
 
-        if learners:
-            adhoc_group = create_adhoc_group_for_learners(
-                new_lesson.collection, learners
-            )
-            self._create_lesson_assignment(lesson=new_lesson, collection=adhoc_group)
+            if learners:
+                adhoc_group = create_adhoc_group_for_learners(
+                    new_lesson.collection, learners
+                )
+                self._create_lesson_assignment(
+                    lesson=new_lesson, collection=adhoc_group
+                )
 
-        return new_lesson
+            return new_lesson
 
     def update(self, instance, validated_data):
         instance.title = validated_data.get("title", instance.title)

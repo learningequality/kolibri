@@ -1,5 +1,6 @@
 import uuid
 
+from django.db import IntegrityError
 from django.urls import reverse
 from django.utils import timezone
 from le_utils.constants import content_kinds
@@ -192,6 +193,47 @@ class CourseSessionAPITestCase(APITestCase):
                 source_id=course_session_id,
             ).exists()
         )
+
+    def test_failed_course_session_create_leaves_no_course_session(self):
+        self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
+        other_facility = Facility.objects.create(name="Other")
+        other_classroom = Classroom.objects.create(name="Other", parent=other_facility)
+        # A collection from another facility fails when its assignment is saved
+        before = models.CourseSession.objects.count()
+
+        with self.assertRaises(IntegrityError):
+            self.client.post(
+                reverse("kolibri:core:coursesession-list"),
+                {
+                    "collection": self.classroom.id,
+                    "course": self.course.id,
+                    "assignments": [other_classroom.id],
+                },
+                format="json",
+            )
+
+        self.assertEqual(models.CourseSession.objects.count(), before)
+
+    def test_create_course_session_saves_repeated_group_once(self):
+        self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
+        group = LearnerGroup.objects.create(name="Group", parent=self.classroom)
+
+        response = self.client.post(
+            reverse("kolibri:core:coursesession-list"),
+            {
+                "active": True,
+                "collection": self.classroom.id,
+                "course": self.course.id,
+                "assignments": [group.id, group.id],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201)
+        assignment = models.CourseSessionAssignment.objects.get(
+            course_session_id=response.data["id"]
+        )
+        self.assertEqual(assignment.collection_id, group.id)
 
     def test_logged_in_admin_course_session_update_no_assignments(self):
         self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
