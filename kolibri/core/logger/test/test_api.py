@@ -12,9 +12,9 @@ from typing import ClassVar
 from unittest import mock
 
 import pytz
-from django.core.files.storage import default_storage
 from django.core.management import call_command
 from django.urls import reverse
+from django.utils import timezone
 from rest_framework.test import APITestCase
 
 from kolibri.core.auth.test.helpers import provision_device
@@ -27,6 +27,7 @@ from kolibri.core.content.models import ContentNode
 from kolibri.core.logger.csv_export import labels
 from kolibri.core.logger.tasks import get_filepath
 from kolibri.core.logger.tasks import log_exports_cleanup
+from kolibri.core.storage import private_storage
 from kolibri.core.utils.csv import open_csv_for_reading
 from kolibri.utils.time_utils import local_now
 
@@ -143,6 +144,35 @@ class ContentSummaryLogCSVExportTestCase(APITestCase):
             ).exists()
         )
 
+    def test_csv_download_escapes_folder_titles(self):
+        node = ContentNode.objects.filter(level=2).first()
+        root, folder = node.get_ancestors()
+        ContentNode.objects.filter(pk=node.pk).update(
+            ancestors=[
+                {"id": root.id, "title": root.title},
+                {"id": folder.id, "title": "=1+1"},
+            ]
+        )
+        ContentSummaryLogFactory.create(
+            user=self.user1,
+            content_id=node.content_id,
+            channel_id=node.channel_id,
+        )
+        _, filepath = tempfile.mkstemp(suffix=".csv")
+        call_command(
+            "exportlogs",
+            log_type="summary",
+            output_file=filepath,
+            overwrite=True,
+            start_date=self.start_date,
+            end_date=self.end_date,
+        )
+        with open_csv_for_reading(local_filepath=filepath) as f:
+            rows = list(csv.DictReader(f))
+
+        row = next(r for r in rows if r[str(labels["content_id"])] == node.content_id)
+        self.assertEqual(row["Folder level 1"], "'=1+1")
+
     @mock.patch.object(log_exports_cleanup, "enqueue", return_value=None)
     def test_csv_cleanup(self, mock_enqueue):
         # generate summary csv
@@ -182,7 +212,7 @@ class ContentSummaryLogCSVExportTestCase(APITestCase):
         # latest should persist and the old one should be deleted
         log_exports_cleanup()
 
-        _, files_uploaded = default_storage.listdir("log_export/")
+        _, files_uploaded = private_storage.listdir("log_export/")
 
         # logs export and users csv export
         assert os.path.basename(filepath_2) in files_uploaded
@@ -366,7 +396,7 @@ class ContentSessionLogCSVExportTestCase(APITestCase):
         # latest csv should persist and the old one should be deleted
         log_exports_cleanup()
 
-        _, files_uploaded = default_storage.listdir("log_export/")
+        _, files_uploaded = private_storage.listdir("log_export/")
         # currently there are two file. logs export and users csv export
         assert os.path.basename(filepath_2) in files_uploaded
         assert os.path.basename(filepath) not in files_uploaded
@@ -434,8 +464,7 @@ class MasteryLogViewSetTestCase(EvaluationMixin, APITestCase):
         self.assertGreater(len(response.data), 0)
         expected_fields = set(MasteryLogSerializer.Meta.fields)
         self.assertEqual(set(response.data[0].keys()), expected_fields)
-        # correct is an annotated aggregate — must be an integer
-        self.assertIsInstance(response.data[0]["correct"], int)
+        self.assertIsInstance(response.data[0]["correct"], float)
 
     def test_diff(self):
         for user_index, user_tries in enumerate(self.user_tries):
@@ -599,6 +628,70 @@ class MasteryLogViewSetTestCase(EvaluationMixin, APITestCase):
             },
         )
         self.assertEqual(response.status_code, 404)
+
+
+class MasteryLogRepeatedAttemptsQuizTestCase(EvaluationMixin, APITestCase):
+    databases = "__all__"
+    QUIZ = True
+    MASTERY_LEVELS = (-1, -2)
+
+    def setUp(self):
+        self.user = self.users[0]
+        self.try_items = self.items[self.content_ids[0]]
+        now = timezone.now()
+        self.previous_try = self._create_try(
+            0,
+            True,
+            now + datetime.timedelta(hours=1),
+            mastery_level=self.MASTERY_LEVELS[0],
+        )
+        self._create_attempt_before(self.previous_try, self.try_items[0], 0)
+        self.current_try = self._create_try(
+            0,
+            True,
+            now + datetime.timedelta(hours=3),
+            mastery_level=self.MASTERY_LEVELS[1],
+        )
+        self._create_attempt_after(self.current_try, self.try_items[0], 0)
+        self.client.force_login(self.user)
+
+    def _get(self, url):
+        return self.client.get(
+            url,
+            data={
+                "content": self.content_ids[0],
+                "user": self.user.id,
+                "complete": True,
+                "quiz": self.QUIZ,
+            },
+        )
+
+    def test_list_counts_each_item_once(self):
+        response = self._get(reverse("kolibri:core:masterylog-list"))
+        self.assertEqual(
+            [
+                (self.current_try.id, 2),
+                (self.previous_try.id, 3),
+            ],
+            [(log["id"], log["correct"]) for log in response.data[:2]],
+        )
+
+    def test_diff_counts_each_item_once(self):
+        response = self._get(reverse("kolibri:core:masterylog-diff", kwargs={"pk": 0}))
+        self.assertEqual(2, response.data["correct"])
+        self.assertEqual(-1, response.data["diff"]["correct"])
+
+    def test_list_adds_partial_credit(self):
+        self._create_attempt_after(self.current_try, self.try_items[1], 0.5)
+        response = self._get(reverse("kolibri:core:masterylog-list"))
+        self.assertEqual(1.5, response.data[0]["correct"])
+
+
+class MasteryLogRepeatedAttemptsExerciseTestCase(
+    MasteryLogRepeatedAttemptsQuizTestCase
+):
+    QUIZ = False
+    MASTERY_LEVELS = (1, 2)
 
 
 class TotalContentProgressViewSetTest(APITestCase):

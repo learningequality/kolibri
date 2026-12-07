@@ -47,6 +47,7 @@ const {
   RESOURCE,
   ALL_LEARNERS,
   LEARNER,
+  OPTIONAL_LEARNER,
   EXERCISE,
   QUESTIONS,
   QUESTION,
@@ -231,7 +232,7 @@ export default [
   },
   {
     name: PageNames.LESSON_EXERCISE_QUESTION_REPORT,
-    path: CLASS + OPTIONAL_GROUP + LESSON + EXERCISE + QUESTION + LEARNER + INTERACTION,
+    path: CLASS + OPTIONAL_GROUP + LESSON + EXERCISE + QUESTION + OPTIONAL_LEARNER + INTERACTION,
     component: QuestionLearnersPage,
     handler: generateQuestionDetailHandler(['groupId', 'lessonId', 'exerciseId', 'questionId']),
   },

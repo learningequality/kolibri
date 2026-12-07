@@ -1,4 +1,6 @@
+import { set } from '@vueuse/core';
 import heartbeat from 'kolibri/heartbeat';
+import useConnection from '../../internal/useConnection';
 import { error, handleError, handleApiError, clearError } from '../appError';
 
 jest.mock('kolibri/heartbeat', () => ({
@@ -16,6 +18,7 @@ jest.mock('kolibri/utils/sanitizeError', () => jest.fn(err => err));
 describe('appError', () => {
   beforeEach(() => {
     clearError();
+    jest.clearAllMocks();
   });
 
   describe('handleError', () => {
@@ -58,13 +61,12 @@ describe('appError', () => {
       expect(error.value).toBe('Error: Something broke');
     });
 
-    it('does not set error for disconnection error codes', () => {
+    it('sets error for disconnection error codes while still connected', () => {
       const apiError = new Error('Disconnected');
       apiError.response = { status: 0 };
-      // DisconnectionErrorCodes includes 0
-      handleApiError({ error: apiError, reloadOnReconnect: true });
-      expect(error.value).toBeNull();
-      expect(heartbeat.setReloadOnReconnect).toHaveBeenCalledWith(true);
+      expect(() => handleApiError({ error: apiError, reloadOnReconnect: true })).toThrow(apiError);
+      expect(error.value).toBeTruthy();
+      expect(heartbeat.setReloadOnReconnect).not.toHaveBeenCalled();
     });
 
     it('does not throw when shouldThrow is false', () => {
@@ -73,12 +75,32 @@ describe('appError', () => {
       expect(error.value).toMatch(/Too Bad/);
     });
 
-    it('does not set error for disconnection codes when shouldThrow is false', () => {
-      const apiError = new Error('Disconnected');
-      apiError.response = { status: 0 };
-      handleApiError({ error: apiError, reloadOnReconnect: true, shouldThrow: false });
-      expect(error.value).toBeNull();
-      expect(heartbeat.setReloadOnReconnect).toHaveBeenCalledWith(true);
+    describe('while disconnected', () => {
+      const { connected } = useConnection();
+
+      beforeEach(() => {
+        set(connected, false);
+      });
+
+      afterEach(() => {
+        set(connected, true);
+      });
+
+      it('does not set error for disconnection error codes', () => {
+        const apiError = new Error('Disconnected');
+        apiError.response = { status: 0 };
+        handleApiError({ error: apiError, reloadOnReconnect: true });
+        expect(error.value).toBeNull();
+        expect(heartbeat.setReloadOnReconnect).toHaveBeenCalledWith(true);
+      });
+
+      it('does not set error for disconnection codes when shouldThrow is false', () => {
+        const apiError = new Error('Disconnected');
+        apiError.response = { status: 0 };
+        handleApiError({ error: apiError, reloadOnReconnect: true, shouldThrow: false });
+        expect(error.value).toBeNull();
+        expect(heartbeat.setReloadOnReconnect).toHaveBeenCalledWith(true);
+      });
     });
   });
 });

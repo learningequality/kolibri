@@ -52,3 +52,21 @@ describe('lessonsRoutes direct-load resolution', () => {
     expect(route.params.tabId).toBeUndefined();
   });
 });
+
+describe('lessonsRoutes LESSON_EXERCISE_QUESTION_REPORT', () => {
+  it('has a URL that reopens the report when no learner is selected', () => {
+    const { route } = router.resolve({
+      name: PageNames.LESSON_EXERCISE_QUESTION_REPORT,
+      params: {
+        classId,
+        lessonId: 'lesson-1',
+        exerciseId: 'exercise-1',
+        questionId: 'question-1',
+        interactionIndex: 0,
+      },
+    });
+    expect(router.resolve(route.fullPath).route.name).toBe(
+      PageNames.LESSON_EXERCISE_QUESTION_REPORT,
+    );
+  });
+});

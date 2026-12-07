@@ -18,9 +18,10 @@ function perseusItem(path, content) {
 function makeViewerStub(capture, checkAnswer) {
   return {
     name: 'ContentViewer',
-    props: ['itemData', 'interactive', 'answerState', 'preset', 'showCorrectAnswer'],
+    props: ['itemData', 'interactive', 'answerState', 'preset', 'showCorrectAnswer', 'contentNode'],
     created() {
       capture.viewer = this;
+      capture.contentNode = this.contentNode;
       capture.itemData = this.itemData;
       capture.preset = this.preset;
       capture.interactive = this.interactive;
@@ -43,7 +44,7 @@ function makeViewerStub(capture, checkAnswer) {
 
 function renderInteraction(
   props,
-  { perseusItems, responses, answerState, checkAnswer, showCorrectAnswer } = {},
+  { perseusItems, responses, answerState, checkAnswer, showCorrectAnswer, lang = null } = {},
 ) {
   const capture = {};
   const result = render(PerseusCustomInteraction, {
@@ -55,6 +56,7 @@ function renderInteraction(
       responses: computed(() => responses || {}),
       interactive: computed(() => true),
       handlers: { interaction: jest.fn() },
+      lang: ref(lang),
     },
     // eslint-disable-next-line kolibri/tests-no-stubs
     stubs: {
@@ -75,6 +77,17 @@ describe('PerseusCustomInteraction', () => {
 
     expect(capture.preset).toBe('exercise');
     expect(capture.itemData).toEqual(items[ITEM_PATH]);
+  });
+
+  it("renders the item in the QTI item's language", () => {
+    const lang = { id: 'ar', lang_name: 'العربية', lang_direction: 'rtl' };
+
+    const { capture } = renderInteraction(
+      { dataPerseusPath: ITEM_PATH, responseIdentifier: 'RESPONSE' },
+      { perseusItems: perseusItem(ITEM_PATH, '{"question":{"content":""}}'), lang },
+    );
+
+    expect(capture.contentNode).toEqual({ files: [], lang });
   });
 
   it('renders nothing when the viewer has no item for its declared path', () => {

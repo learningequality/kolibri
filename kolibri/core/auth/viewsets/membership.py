@@ -19,18 +19,9 @@ from ..errors import InvalidMembershipError
 from ..models import Membership
 from ..permissions import KolibriAuthPermissions
 from ..permissions import KolibriAuthPermissionsFilter
+from ..utils.bulk_create import _prepare_for_bulk_create
 
 logger = logging.getLogger(__name__)
-
-
-def _prepare_for_bulk_create(instance):
-    """
-    Prepare a morango SyncableModel instance for bulk_create by manually
-    setting the fields that would normally be set during save().
-    """
-    instance.pre_save()
-    instance.id = instance.calculate_uuid()
-    instance._morango_dirty_bit = True
 
 
 def _get_batch_size(Model):

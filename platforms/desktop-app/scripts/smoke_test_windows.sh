@@ -43,8 +43,15 @@ if [ ! -f "$INSTALL_DIR/KolibriApp.exe" ]; then
     ls -la "$INSTALL_DIR" || echo "Install directory not found"
     exit 1
 fi
-if [ ! -d "$INSTALL_DIR/nssm" ]; then
-    echo "ERROR: nssm directory not found at $INSTALL_DIR/nssm"
+INSTALLER_LANGUAGE=$(reg query 'HKLM\Software\Kolibri' //v Language | awk '/Language/ {print $NF}')
+if [ "$INSTALLER_LANGUAGE" != "es-419" ]; then
+    echo "ERROR: Registry Language is '$INSTALLER_LANGUAGE' (expected es-419)"
+    exit 1
+fi
+APP_PACKAGE_DIR="$INSTALL_DIR/_internal/kolibri_app"
+if [ ! -f "$APP_PACKAGE_DIR/locales/es_419/LC_MESSAGES/wxapp.mo" ]; then
+    echo "ERROR: es_419 wxapp.mo not found under $APP_PACKAGE_DIR/locales"
+    ls -R "$APP_PACKAGE_DIR" || true
     exit 1
 fi
 INSTALLER_LANGUAGE=$(reg query 'HKLM\Software\Kolibri' //v Language | awk '/Language/ {print $NF}')
@@ -77,7 +84,7 @@ echo "✓ Kolibri service is running"
 
 # 4. Wait for the service to log the port it is serving on
 echo "[4/6] Waiting for service logs..."
-# The service runs with --run-as-server, which logs to its own file.
+# The service runs its server with --run-as-server, which logs to its own file.
 KOLIBRI_LOG="/c/ProgramData/kolibri/logs/kolibri-app-server.txt"
 # The kolibri_app plugin sets HTTP_PORT to 0, so only the bound port is usable.
 TIMEOUT=120

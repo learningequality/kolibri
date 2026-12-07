@@ -13,6 +13,8 @@
       const interactive = inject('interactive');
       const showCorrectAnswer = inject('showCorrectAnswer', ref(false));
       const handlers = inject('handlers');
+      const lang = inject('lang', ref(null));
+      const contentNode = computed(() => ({ files: [], lang: lang.value }));
 
       const itemData = computed(() => perseusItems.value[props.dataPerseusPath] || null);
 
@@ -78,6 +80,7 @@
             interactive: interactive.value,
             showCorrectAnswer: showCorrectAnswer.value,
             answerState: seedAnswerState.value,
+            contentNode: contentNode.value,
           },
           on: {
             interaction: onInteraction,
