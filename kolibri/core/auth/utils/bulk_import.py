@@ -154,6 +154,11 @@ def not_empty():
     return checker
 
 
+def no_nul(value):
+    if value and "\0" in value:
+        raise ValueError(value)
+
+
 def value_length(length, allow_null=False, multiple=False):
     """
     Return a value check function which raises a ValueError if the supplied
@@ -214,6 +219,8 @@ def valid_name(username=True, allow_null=False):
             return checker
         if v is None:
             raise ValueError(v)
+        if username:
+            no_nul(v)
         has_punc = r"[\s`~!@#$%^&*()\-+={}\[\]\|\\\/:;\"'<>,\.\?]"
         if not username:
             has_punc = r"[`~!@#$%^&*()\+={}\[\]\|\\\/:;\"'<>\.\?]"
@@ -276,7 +283,7 @@ class Validator:
         return key, key in self._username_keys
 
     def new_username_holder_ids(self, requested_username, username):
-        if not username:
+        if not username or "\0" in username:
             return set()
         holders = self._holders(
             (requested_username, requested_username.lower(), username, username.lower())
@@ -415,6 +422,8 @@ class Validator:
 
 def csv_validator(header_translation, facility):
     validator = Validator(header_translation, facility)
+    for column in ("FULL_NAME", "IDENTIFIER", "ENROLLED_IN", "ASSIGNED_TO"):
+        validator.add_check(column, no_nul, MESSAGES[INVALID].format(column))
     validator.add_check(
         "FULL_NAME", value_length(125), MESSAGES[TOO_LONG].format("FULL_NAME")
     )
@@ -666,6 +675,12 @@ class BulkUserImportManager(JobProgressMixin):
     def _prepare_user(self, validator, user_row, user_obj, username, rename_spellings):
         password = user_row[self.header_translation["PASSWORD"]]
         self.progress_update(50 / self.number_lines)
+        if "\0" in password:
+            return [
+                self._row_error(
+                    user_row, MESSAGES[INVALID].format("PASSWORD"), "PASSWORD", None
+                )
+            ]
         values = self.get_field_values(user_row, username)
         replace_password = password != "*"
         if user_obj is None:

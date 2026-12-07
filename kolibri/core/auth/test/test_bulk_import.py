@@ -1,6 +1,7 @@
 import ast
 import csv
 import sqlite3
+import sys
 import tempfile
 from contextlib import contextmanager
 from io import StringIO
@@ -91,6 +92,8 @@ def test_valid_name_validator():
     assert check("bob123") is None
     with pytest.raises(ValueError):
         check("bob 123")
+    with pytest.raises(ValueError):
+        check("bob\0tail")
 
     check = b.valid_name(username=False)
     assert check("bob 123") is None
@@ -909,6 +912,11 @@ class ImportTestCase(TestCase):
         bob = self._create_bob()
         rejected = [self._learner_row("", "robert", "Robert")]
         expected_errors = [(1, "PASSWORD", "*")]
+        if sys.version_info >= (3, 11):
+            invalid_password = self._learner_row("", "robert", "Robert")
+            invalid_password[2] = "pass\0word"
+            rejected.append(invalid_password)
+            expected_errors.append((2, "PASSWORD", None))
         rename = self._learner_row(bob.id, "robert", bob.full_name)
 
         for options in (("--dryrun",), ()):
@@ -1003,6 +1011,34 @@ class ImportTestCase(TestCase):
         self.assertEqual(errors, [])
         user.refresh_from_db()
         self.assertEqual(user.username, "Bob")
+
+    @pytest.mark.skipif(
+        sys.version_info < (3, 11), reason="Requires a CSV reader that accepts NUL"
+    )
+    def test_username_with_nul_is_rejected_without_blocking_other_rows(self):
+        bob = self._create_bob()
+        ann = FacilityUser.objects.create(
+            username="ann", password=bob.password, facility=self.facility
+        )
+        invalid_username = "shared\0tail"
+
+        errors = self._import_rows(
+            [
+                self._learner_row(bob.id, invalid_username, "Bob"),
+                self._learner_row(ann.id, "shared", "Ann"),
+            ]
+        )
+
+        self.assertEqual(
+            [(error["row"], error["field"], error["value"]) for error in errors],
+            [(1, "USERNAME", invalid_username)],
+        )
+        bob.refresh_from_db()
+        self.assertEqual(bob.username, "bob")
+        self.assertEqual(
+            FacilityUser.objects.get(username__iexact="shared", facility=self.facility),
+            ann,
+        )
 
     def test_invalid_rename_still_reports_duplicate_of_accepted_username(self):
         bob = self._create_bob()
@@ -1254,6 +1290,50 @@ class ImportTestCase(TestCase):
                 self.assertCountEqual(other_north.get_members(), [ann])
                 self.assertCountEqual(north.get_coaches(), [bob])
                 self.assertCountEqual(other_north.get_coaches(), [ann])
+
+    @pytest.mark.skipif(
+        sys.version_info < (3, 11), reason="Requires a CSV reader that accepts NUL"
+    )
+    def test_nul_in_rename_fields_is_rejected_in_preview_and_import(self):
+        bob = self._create_bob()
+        for column in (
+            "PASSWORD",
+            "FULL_NAME",
+            "IDENTIFIER",
+            "ENROLLED_IN",
+            "ASSIGNED_TO",
+        ):
+            new_username = f"learner_{column.lower()}"
+            new_row = self._learner_row("", new_username, "New Learner")
+            new_row[2] = "password"
+            rename_row = self._learner_row(bob.id, "robert", "Bob")
+            rename_row[4] = "CLASS_COACH"
+            rename_row[b.fieldnames.index(column)] = "invalid\0value"
+            for options in (("--dryrun",), ()):
+                with self.subTest(column=column, options=options):
+                    errors = self._import_rows([new_row, rename_row], *options)
+
+                    self.assertEqual(
+                        [
+                            (error["row"], error["field"], error["value"])
+                            for error in errors
+                        ],
+                        [
+                            (
+                                2,
+                                column,
+                                None if column == "PASSWORD" else "invalid\0value",
+                            )
+                        ],
+                    )
+                    bob.refresh_from_db()
+                    self.assertEqual(bob.username, "bob")
+                    self.assertEqual(
+                        FacilityUser.objects.filter(
+                            facility=self.facility, username=new_username
+                        ).exists(),
+                        not options,
+                    )
 
     def test_invalid_rows_add_at_most_one_lookup_each(self):
         bob = self._create_bob()
