@@ -17,9 +17,7 @@ export default function useReturnFocusOnUnmount() {
       if (document.activeElement !== document.body) {
         return;
       }
-      if (lastFocus && typeof lastFocus.focus === 'function') {
-        lastFocus.focus();
-      }
+      lastFocus?.focus?.();
       if (document.activeElement === document.body) {
         focusPageHeading();
       }

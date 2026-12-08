@@ -21,11 +21,9 @@ export function classIdParamRequiredGuard(toRoute, subtopicName, next) {
 export function staysOnPage(to, from) {
   return (
     to.name === from.name &&
-    Boolean(
-      (to.params.quizId && from.params.quizId) ||
+    ((to.params.quizId && from.params.quizId) ||
       to.name === PageNames.LESSON_EXERCISE_QUESTION_REPORT ||
-      (to.name === PageNames.GROUP_LESSON_SUMMARY && to.params.lessonId === from.params.lessonId),
-    )
+      (to.name === PageNames.GROUP_LESSON_SUMMARY && to.params.lessonId === from.params.lessonId))
   );
 }
 

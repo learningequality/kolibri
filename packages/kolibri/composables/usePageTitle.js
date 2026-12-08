@@ -12,7 +12,7 @@ import {
   watch,
 } from 'vue';
 import { START_LOCATION } from 'vue-router';
-import { toValue, useMutationObserver } from '@vueuse/core';
+import { toValue, useEventListener, useMutationObserver } from '@vueuse/core';
 import { createTranslator, currentLanguage, isRtl } from 'kolibri/utils/i18n';
 import { coreStrings } from 'kolibri/uiText/commonCoreStrings';
 import { error } from 'kolibri/utils/appError';
@@ -104,8 +104,8 @@ watch([innermostParts, showsErrorTitle, metaInfoComponents], ([parts, isError, m
 
 // vue-router 3 gives each route only its own record's meta, so a panel's child routes are
 // found through `matched`.
-function panelIndex(route) {
-  return route.matched.findIndex(record => record.meta.panel);
+function isPanelRoute(route) {
+  return route.matched.some(record => record.meta.panel);
 }
 
 function staysOnKeepFocusRoute(to, from) {
@@ -123,8 +123,8 @@ function staysOnKeepFocusRoute(to, from) {
 
 function closesPanel(to, from, routeUnderPanel) {
   return (
-    panelIndex(from) !== -1 &&
-    Boolean(routeUnderPanel) &&
+    isPanelRoute(from) &&
+    routeUnderPanel &&
     (to.path === routeUnderPanel.path || staysOnKeepFocusRoute(to, routeUnderPanel))
   );
 }
@@ -183,20 +183,21 @@ export function focusPageHeading() {
 
 watch(innermost, () => nextTick(focusPendingHeading));
 
-let handedOffFocus = null;
-
-function unmetFocusRequest() {
-  const request = pageRegistration()?.pendingFocus ?? handedOffFocus;
+function unmet(request) {
   return request && holderRemoved(request.holder) ? request : null;
 }
 
-watch(error, value => {
-  if (!value) {
-    return;
-  }
-  const request = focusRequest(document.activeElement, true) ?? unmetFocusRequest();
+function focusHeadingOnceRemoved(request) {
   if (request) {
     nextTick(() => holderRemoved(request.holder) && focusPageHeading());
+  }
+}
+
+watch(error, value => {
+  if (value) {
+    focusHeadingOnceRemoved(
+      focusRequest(document.activeElement, true) ?? unmet(pageRegistration()?.pendingFocus),
+    );
   }
 });
 
@@ -210,24 +211,20 @@ function rendersSamePage(to, from) {
 }
 
 function handToNextPage(pendingFocus, root) {
-  handedOffFocus = pendingFocus;
+  let handedOffFocus = pendingFocus;
   const scope = effectScope(true);
-  function stop() {
-    handedOffFocus = null;
-    scope.stop();
-  }
   scope.run(() => {
+    watch(error, value => value && focusHeadingOnceRemoved(unmet(handedOffFocus)));
     watch(
       () => root.$route,
       (to, from) => {
         if (rendersSamePage(to, from) && (to.path === from.path || !focusMovedOn(handedOffFocus))) {
           return;
         }
-        const changesPage =
-          to.path !== from.path && panelIndex(to) === -1 && panelIndex(from) === -1;
+        const changesPage = to.path !== from.path && !isPanelRoute(to) && !isPanelRoute(from);
         handedOffFocus = changesPage ? focusRequest(document.activeElement, true) : null;
         if (!handedOffFocus) {
-          stop();
+          scope.stop();
         }
       },
       { flush: 'sync' },
@@ -240,7 +237,7 @@ function handToNextPage(pendingFocus, root) {
           return;
         }
         next.receiveFocus?.(handedOffFocus);
-        stop();
+        scope.stop();
       },
       { flush: 'sync' },
     );
@@ -252,7 +249,7 @@ function trackPageFocus(registration) {
   if (!vm.$route) {
     return;
   }
-  const onPanelRoute = panelIndex(vm.$route) !== -1;
+  const onPanelRoute = isPanelRoute(vm.$route);
   registration.receiveFocus = pendingFocus => {
     if (!registration.pendingFocus && !onPanelRoute) {
       registration.pendingFocus = pendingFocus;
@@ -275,13 +272,13 @@ function trackPageFocus(registration) {
     }
   }
   function noteRouteChange(to, from) {
-    if (panelIndex(to) !== -1 && panelIndex(from) === -1) {
+    if (isPanelRoute(to) && !isPanelRoute(from)) {
       routeUnderPanel = from;
     }
     if (
       from === START_LOCATION ||
       to.path === from.path ||
-      panelIndex(to) !== -1 ||
+      isPanelRoute(to) ||
       closesPanel(to, from, routeUnderPanel)
     ) {
       registration.pendingFocus = null;
@@ -295,12 +292,10 @@ function trackPageFocus(registration) {
       registration.pendingFocus = request;
     }
   }
-  let mountedEl = null;
   // Vue 2 notifies a reactive value's watchers in subscription order, and the <router-view>
   // host's render watcher subscribed to $route first, so this nextTick lands after its render.
   onMounted(() => {
-    mountedEl = vm.$el;
-    mountedEl.addEventListener('focusin', noteFocus);
+    useEventListener(vm.$el, 'focusin', noteFocus);
     watch(
       () => vm.$route,
       (to, from) => {
@@ -311,7 +306,6 @@ function trackPageFocus(registration) {
     );
   });
   onUnmounted(() => {
-    mountedEl.removeEventListener('focusin', noteFocus);
     if (registration.pendingFocus) {
       handToNextPage(registration.pendingFocus, vm.$root);
     }
