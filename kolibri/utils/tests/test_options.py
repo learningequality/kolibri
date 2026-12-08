@@ -469,6 +469,29 @@ def test_option_writing_keeps_unknown_options():
     }
 
 
+def _restart_hook_module_names(OPTIONS):
+    return [hook.module_name for hook in OPTIONS["Deployment"]["RESTART_HOOKS"]]
+
+
+def test_option_writing_with_restart_hooks_from_env():
+    new_content_dir, OPTIONS = _update_content_dir_and_read_back(
+        "",
+        update_env={"KOLIBRI_RESTART_HOOKS": "kolibri.utils.server.signal_stop"},
+    )
+    assert OPTIONS["Paths"]["CONTENT_DIR"] == new_content_dir
+    assert _restart_hook_module_names(OPTIONS) == [
+        "kolibri.utils.server.signal_restart"
+    ]
+
+
+def test_option_writing_with_restart_hooks_from_ini():
+    new_content_dir, OPTIONS = _update_content_dir_and_read_back(
+        "[Deployment]\nRESTART_HOOKS = kolibri.utils.server.signal_stop\n"
+    )
+    assert OPTIONS["Paths"]["CONTENT_DIR"] == new_content_dir
+    assert _restart_hook_module_names(OPTIONS) == ["kolibri.utils.server.signal_stop"]
+
+
 def test_path_expansion():
     """
     Checks that options under [Path] have "~" expanded, and are relativized to the KOLIBRI_HOME directory.

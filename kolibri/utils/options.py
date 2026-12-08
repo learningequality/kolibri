@@ -324,6 +324,8 @@ def lazy_import_callback(value):
     is internal to Kolibri, and also because the module may not be available
     in some contexts.
     """
+    if isinstance(value, LazyImportFunction):
+        return value
     if not isinstance(value, str):
         raise VdtValueError(value)
     try:

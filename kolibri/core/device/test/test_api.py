@@ -44,6 +44,7 @@ from kolibri.core.discovery.models import NetworkLocation
 from kolibri.core.public.constants import user_sync_statuses
 from kolibri.core.public.constants.user_sync_options import DELAYED_SYNC
 from kolibri.utils.conf import OPTIONS
+from kolibri.utils.options import read_options_file
 from kolibri.utils.tests.helpers import override_option
 
 DUMMY_PASSWORD = "password"
@@ -124,6 +125,35 @@ class DeviceSettingsTestCase(APITestCase):
 
         device_settings.refresh_from_db()
         self.assertFalse(device_settings.allow_other_browsers_to_connect)
+
+    def _patch_with_restart_hooks_and_read_back(self, data):
+        with tempfile.TemporaryDirectory() as kolibri_home, mock.patch(
+            "kolibri.utils.conf.KOLIBRI_HOME", kolibri_home
+        ):
+            with mock.patch.dict(
+                os.environ,
+                {"KOLIBRI_RESTART_HOOKS": "kolibri.utils.server.signal_stop"},
+            ):
+                response = self.client.patch(
+                    reverse("kolibri:core:devicesettings"), data, format="json"
+                )
+            return response, read_options_file()
+
+    def test_patch_secondary_storage_locations_with_restart_hooks(self):
+        with tempfile.TemporaryDirectory() as storage_dir:
+            response, options = self._patch_with_restart_hooks_and_read_back(
+                {"secondary_storage_locations": [storage_dir]}
+            )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(options["Paths"]["CONTENT_FALLBACK_DIRS"], [storage_dir])
+
+    def test_patch_primary_storage_location_with_restart_hooks(self):
+        with tempfile.TemporaryDirectory() as storage_dir:
+            response, options = self._patch_with_restart_hooks_and_read_back(
+                {"primary_storage_location": storage_dir}
+            )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(options["Paths"]["CONTENT_DIR"], storage_dir)
 
     def test_get_includes_allow_other_browsers_to_connect(self):
         response = self.client.get(
