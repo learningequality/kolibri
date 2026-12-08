@@ -1022,7 +1022,7 @@ def read_options_file(ini_filename="options.ini"):
 
     ini_path = os.path.join(KOLIBRI_HOME, ini_filename)
 
-    conf = ConfigObj(ini_path, configspec=get_configspec())
+    conf = ConfigObj(ini_path, configspec=get_configspec(), encoding="utf-8")
 
     # Check for use of deprecated options
     for section, opts in option_spec.items():
@@ -1131,7 +1131,14 @@ def update_options_file(section, key, value, ini_filename="options.ini"):
         raise ValueError(f"Unable to set {key} in {ini_filename}: {errors}")
 
     # write the settings file back to disk
-    conf.write()
+    raw_conf = ConfigObj(conf.filename, encoding="utf-8")
+    raw_section = raw_conf.setdefault(section, {})
+    for alias in (
+        option_spec.get(section, {}).get(key, {}).get("deprecated_aliases", ())
+    ):
+        raw_section.pop(alias, None)
+    raw_section[key] = value
+    raw_conf.write()
 
     logger.warning(
         "Options file %s has been updated; server restart is required before change will take effect.",
