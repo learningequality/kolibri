@@ -1124,8 +1124,11 @@ def update_options_file(section, key, value, ini_filename="options.ini"):
     # check for any errors with the provided value, and abort
     validation = conf.validate(_get_validator(), preserve_errors=True)
     if validation is not True:
-        error = validation.get(section, {}).get(key) or "unknown error"
-        raise ValueError(f"Unable to set {key} in {ini_filename}: {error}")
+        errors = "; ".join(
+            f"{optname}: {error}"
+            for _, optname, error in flatten_errors(conf, validation)
+        )
+        raise ValueError(f"Unable to set {key} in {ini_filename}: {errors}")
 
     # write the settings file back to disk
     conf.write()

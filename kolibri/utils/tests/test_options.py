@@ -318,7 +318,9 @@ def test_option_writing():
         )
 
         # try changing the port to something bad, which should throw an error
-        with pytest.raises(ValueError):
+        with pytest.raises(
+            ValueError, match=r'HTTP_PORT.*value "abba" is of the wrong type'
+        ):
             options.update_options_file(
                 "Deployment",
                 "HTTP_PORT",
