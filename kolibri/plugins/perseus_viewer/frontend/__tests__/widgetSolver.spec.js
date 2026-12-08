@@ -2,7 +2,11 @@ import {
   generateLabelImageOptions,
   generateLabelImageWidget,
   generateNumberLineOptions,
+  isFailure,
+  parseAndMigratePerseusItem,
 } from '@khanacademy/perseus-core';
+import { isWidgetScoreable } from '@khanacademy/perseus-score';
+import fixtures from '../../../../../integration_testing/viewer_sandbox/frontend/__fixtures__/perseus';
 import { scoreItem } from '../scoring';
 import makeItem from '../testUtils/makeItem';
 import widgetSolver from '../widgetSolver';
@@ -328,4 +332,27 @@ describe('widgetSolver', () => {
     });
     expect(() => solve(item.question.widgets, 'numeric-input 1')).toThrow();
   });
+});
+
+describe('show-answer', () => {
+  it.each(fixtures.map(({ title, item }) => [title, item]))(
+    'earns full points for %s',
+    (_, item) => {
+      const result = parseAndMigratePerseusItem(JSON.parse(item));
+      if (isFailure(result)) {
+        throw new Error(result.detail.message);
+      }
+      const { question } = result.value;
+      const userInput = {};
+      for (const [id, widget] of Object.entries(question.widgets)) {
+        if (isWidgetScoreable(widget)) {
+          userInput[id] = widgetSolver(widget.type, widget.options);
+        }
+      }
+      const score = scoreItem(question, userInput, 'en');
+      expect(score.type).toBe('points');
+      expect(score.total).toBeGreaterThan(0);
+      expect(score.earned).toBe(score.total);
+    },
+  );
 });

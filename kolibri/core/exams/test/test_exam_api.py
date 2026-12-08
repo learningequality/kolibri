@@ -1,6 +1,7 @@
 import uuid
 
 from django.db import IntegrityError
+from django.db.models.signals import pre_save
 from django.test import override_settings
 from django.urls import reverse
 from django.utils.timezone import now
@@ -13,6 +14,7 @@ from kolibri.core.auth.models import Classroom
 from kolibri.core.auth.models import Facility
 from kolibri.core.auth.models import FacilityUser
 from kolibri.core.auth.models import LearnerGroup
+from kolibri.core.auth.models import Membership
 from kolibri.core.auth.test.helpers import KolibriAPITestCase as APITestCase
 from kolibri.core.auth.test.helpers import provision_device
 from kolibri.core.exams.constants import MAX_QUESTIONS_PER_QUIZ_SECTION
@@ -22,6 +24,10 @@ from kolibri.core.logger.models import MasteryLog
 from .. import models
 
 DUMMY_PASSWORD = "password"
+
+
+def raise_integrity_error(sender, **kwargs):
+    raise IntegrityError
 
 
 class BaseExamTest:
@@ -166,8 +172,8 @@ class BaseExamTest:
             )
         )
 
-    def create_classroom_learner(self):
-        learner = self.create_user("classroom_learner")
+    def create_classroom_learner(self, username="classroom_learner"):
+        learner = self.create_user(username)
         self.classroom.add_member(learner)
         return learner
 
@@ -277,6 +283,105 @@ class BaseExamTest:
         )
         self.assertEqual(patch_response.status_code, 200)
         self.assertAssignmentCollections(exam_id, group, self.facility)
+
+    def assertNotAssigned(self, exam_id, collection):
+        if self.draft:
+            assigned = models.DraftExam.objects.get(id=exam_id).assignments
+        else:
+            assigned = models.ExamAssignment.objects.filter(
+                exam_id=exam_id
+            ).values_list("collection_id", flat=True)
+        self.assertNotIn(collection.id, assigned)
+
+    def test_classroom_coach_exam_create_with_own_group_assignment(self):
+        self.login_as(self.create_classroom_coach())
+        group = LearnerGroup.objects.create(name="group", parent=self.classroom)
+        exam = self.make_basic_exam()
+        exam["assignments"] = [group.id]
+        response = self.post_new_exam(exam)
+        self.assertEqual(response.status_code, 201)
+        self.assertAssignmentCollections(response.data["id"], group)
+
+    def test_classroom_coach_exam_create_with_other_classroom_assignment(self):
+        self.login_as(self.create_classroom_coach())
+        other_classroom = Classroom.objects.create(name="Other", parent=self.facility)
+        exam = self.make_basic_exam()
+        exam["assignments"] = [other_classroom.id]
+        response = self.post_new_exam(exam)
+        self.assertEqual(response.status_code, 400)
+        self.assertExamNotExist(title=exam["title"])
+
+    def test_classroom_coach_exam_create_with_other_classroom_group_assignment(self):
+        self.login_as(self.create_classroom_coach())
+        other_classroom = Classroom.objects.create(name="Other", parent=self.facility)
+        group = LearnerGroup.objects.create(name="group", parent=other_classroom)
+        exam = self.make_basic_exam()
+        exam["assignments"] = [group.id]
+        response = self.post_new_exam(exam)
+        self.assertEqual(response.status_code, 400)
+        self.assertExamNotExist(title=exam["title"])
+
+    def test_classroom_coach_exam_update_with_other_classroom_assignment(self):
+        self.login_as(self.create_classroom_coach())
+        other_classroom = Classroom.objects.create(name="Other", parent=self.facility)
+        response = self.patch_updated_exam(
+            self.exam.id, {"assignments": [other_classroom.id]}
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertNotAssigned(self.exam.id, other_classroom)
+
+    def assertNoLearnerAssignments(self, exam_id):
+        self.assertFalse(AdHocGroup.objects.filter(parent=self.classroom).exists())
+        if self.draft:
+            self.assertEqual(models.DraftExam.objects.get(id=exam_id).learner_ids, [])
+
+    def test_update_naming_other_collection_rejects_learner_outside_own_collection(
+        self,
+    ):
+        other_classroom = Classroom.objects.create(name="Other", parent=self.facility)
+        outside_learner = self.create_user("outside_learner")
+        other_classroom.add_member(outside_learner)
+        self.login_as_admin()
+        response = self.patch_updated_exam(
+            self.exam.id,
+            {"collection": other_classroom.id, "learner_ids": [outside_learner.id]},
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertNoLearnerAssignments(self.exam.id)
+
+    def test_update_naming_other_collection_assigns_learner_in_own_collection(self):
+        other_classroom = Classroom.objects.create(name="Other", parent=self.facility)
+        learner = self.create_classroom_learner()
+        self.login_as_admin()
+        response = self.patch_updated_exam(
+            self.exam.id,
+            {"collection": other_classroom.id, "learner_ids": [learner.id]},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertLearnerAssignments(self.exam.id, learner)
+        self.assertExamExists(id=self.exam.id, collection=self.classroom)
+
+    def test_update_naming_other_collection_rejects_title_taken_in_own_collection(
+        self,
+    ):
+        other_classroom = Classroom.objects.create(name="Other", parent=self.facility)
+        self.login_as_admin()
+        taken_title = self.post_new_exam(self.make_basic_exam()).data["title"]
+        response = self.patch_updated_exam(
+            self.exam.id, {"collection": other_classroom.id, "title": taken_title}
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data[0]["id"], error_constants.UNIQUE)
+        self.assertExamExists(id=self.exam.id, title=self.exam.title)
+
+    def test_logged_in_admin_exam_create_with_adhoc_group_assignment(self):
+        self.login_as_admin()
+        adhoc_group = AdHocGroup.objects.create(name="adhoc", parent=self.classroom)
+        exam = self.make_basic_exam()
+        exam["assignments"] = [adhoc_group.id]
+        response = self.post_new_exam(exam)
+        self.assertEqual(response.status_code, 400)
+        self.assertExamNotExist(title=exam["title"])
 
     def test_logged_in_user_exam_no_create(self):
         self.login_as_learner()
@@ -924,11 +1029,12 @@ class ExamAPITestCase(BaseExamTest, APITestCase):
 
     def test_failed_exam_create_leaves_no_exam(self):
         self.login_as_admin()
-        other_facility = Facility.objects.create(name="Other")
-        other_classroom = Classroom.objects.create(name="Other", parent=other_facility)
-        # A collection from another facility fails when its assignment is saved
+        pre_save.connect(raise_integrity_error, sender=models.ExamAssignment)
+        self.addCleanup(
+            pre_save.disconnect, raise_integrity_error, sender=models.ExamAssignment
+        )
         exam = self.make_basic_exam()
-        exam["assignments"] = [other_classroom.id]
+        exam["assignments"] = [self.classroom.id]
 
         with self.assertRaises(IntegrityError):
             self.post_new_exam(exam)
@@ -956,6 +1062,61 @@ class ExamAPITestCase(BaseExamTest, APITestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertAssignmentCollections(self.exam.id, group)
+
+    def post_exam_for_learners(self, *learners):
+        exam = self.make_basic_exam()
+        exam["learner_ids"] = [learner.id for learner in learners]
+        response = self.post_new_exam(exam)
+        self.assertEqual(response.status_code, 201)
+        return response.data["id"]
+
+    def test_update_adds_learner_to_existing_adhoc_group(self):
+        learner_a = self.create_classroom_learner("a")
+        learner_b = self.create_classroom_learner("b")
+        self.login_as_admin()
+        exam_id = self.post_exam_for_learners(learner_a)
+        response = self.patch_updated_exam(
+            exam_id, {"learner_ids": [learner_a.id, learner_b.id]}
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertLearnerAssignments(exam_id, learner_a, learner_b)
+        adhoc_group = AdHocGroup.objects.get(parent=self.classroom)
+        expected = Membership(user=learner_b, collection=adhoc_group)
+        expected.pre_save()
+        self.assertTrue(
+            Membership.objects.filter(
+                id=expected.calculate_uuid(), user=learner_b
+            ).exists()
+        )
+
+    def test_update_swaps_learner_in_existing_adhoc_group(self):
+        learner_a = self.create_classroom_learner("a")
+        learner_b = self.create_classroom_learner("b")
+        learner_c = self.create_classroom_learner("c")
+        self.login_as_admin()
+        exam_id = self.post_exam_for_learners(learner_a, learner_b)
+        response = self.patch_updated_exam(
+            exam_id, {"learner_ids": [learner_a.id, learner_c.id]}
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertLearnerAssignments(exam_id, learner_a, learner_c)
+
+    def test_create_with_repeated_learner_assigns_learner_once(self):
+        learner_a = self.create_classroom_learner("a")
+        self.login_as_admin()
+        exam_id = self.post_exam_for_learners(learner_a, learner_a)
+        self.assertLearnerAssignments(exam_id, learner_a)
+
+    def test_update_with_repeated_new_learner_assigns_learner_once(self):
+        learner_a = self.create_classroom_learner("a")
+        learner_b = self.create_classroom_learner("b")
+        self.login_as_admin()
+        exam_id = self.post_exam_for_learners(learner_a)
+        response = self.patch_updated_exam(
+            exam_id, {"learner_ids": [learner_a.id, learner_b.id, learner_b.id]}
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertLearnerAssignments(exam_id, learner_a, learner_b)
 
 
 class ExamDraftAPITestCase(BaseExamTest, APITestCase):
@@ -993,6 +1154,26 @@ class ExamDraftAPITestCase(BaseExamTest, APITestCase):
         self.assertFalse(response.data["draft"])
         self.assertExamNotExist(id=self.exam.id)
         self.assertTrue(models.Exam.objects.filter(id=response.data["id"]).exists())
+
+    def test_classroom_coach_publish_draft_drops_stored_other_classroom_assignment(
+        self,
+    ):
+        other_classroom = Classroom.objects.create(name="Other", parent=self.facility)
+        self.exam.assignments = [self.classroom.id, other_classroom.id]
+        self.exam.save()
+        self.login_as(self.create_classroom_coach())
+        response = self.patch_updated_exam(self.exam.id, {"draft": False})
+        self.assertEqual(response.status_code, 200)
+        super().assertAssignmentCollections(response.data["id"], self.classroom)
+
+    def test_publish_draft_drops_stored_adhoc_group_assignment(self):
+        adhoc_group = AdHocGroup.objects.create(name="adhoc", parent=self.classroom)
+        self.exam.assignments = [self.classroom.id, adhoc_group.id]
+        self.exam.save()
+        self.login_as_admin()
+        response = self.patch_updated_exam(self.exam.id, {"draft": False})
+        self.assertEqual(response.status_code, 200)
+        super().assertAssignmentCollections(response.data["id"], self.classroom)
 
     def test_logged_in_admin_exam_update_can_publish(self):
         self.login_as_admin()
@@ -1080,6 +1261,55 @@ class ExamDraftAPITestCase(BaseExamTest, APITestCase):
             self.exam.question_sources[0]["questions"][0]["question_id"],
             "KQabcyK22Tx-8YmTmTKtGAA",
         )
+
+    def test_publish_draft_drops_stored_learner_no_longer_in_class(self):
+        member = self.create_classroom_learner()
+        departed = self.create_user("departed")
+        self.classroom.add_member(departed)
+        self.exam.learner_ids = [member.id, departed.id]
+        self.exam.save()
+        self.classroom.remove_member(departed)
+        self.login_as_admin()
+        response = self.patch_updated_exam(self.exam.id, {"draft": False})
+        self.assertEqual(response.status_code, 200)
+        super().assertLearnerAssignments(response.data["id"], member)
+
+    def test_retrieve_draft_lists_only_stored_learners_in_class(self):
+        member = self.create_classroom_learner()
+        departed = self.create_user("departed")
+        deleted = self.create_user("deleted")
+        self.classroom.add_member(departed)
+        self.classroom.add_member(deleted)
+        models.DraftExam.objects.filter(id=self.exam.id).update(
+            learner_ids=[member.id, departed.id, deleted.id]
+        )
+        self.classroom.remove_member(departed)
+        FacilityUser.objects.filter(id=deleted.id).update(date_deleted=now())
+        self.login_as_admin()
+        response = self.get_exam_detail(self.exam.id)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["learner_ids"], [member.id])
+
+    def test_list_drafts_lists_stored_learners_only_on_their_class_draft(self):
+        learner = self.create_classroom_learner()
+        other_classroom = Classroom.objects.create(name="Other", parent=self.facility)
+        other_draft = models.DraftExam.objects.create(
+            title="other",
+            collection=other_classroom,
+            creator=self.admin,
+            learner_ids=[learner.id],
+        )
+        models.DraftExam.objects.filter(id=self.exam.id).update(
+            learner_ids=[learner.id]
+        )
+        self.login_as_admin()
+        response = self.client.get(reverse("kolibri:core:exam-list"))
+        self.assertEqual(response.status_code, 200)
+        learner_ids_by_draft = {
+            item["id"]: item["learner_ids"] for item in response.data
+        }
+        self.assertEqual(learner_ids_by_draft[self.exam.id], [learner.id])
+        self.assertEqual(learner_ids_by_draft[other_draft.id], [])
 
     def test_logged_in_admin_exam_cant_update_active(self):
         self.login_as_admin()

@@ -41,6 +41,8 @@
 <script>
 
   import camelCase from 'lodash/camelCase';
+  import { computed } from 'vue';
+  import useKResponsiveElement from 'kolibri-design-system/lib/composables/useKResponsiveElement';
 
   import commonCoreStrings from 'kolibri/uiText/commonCoreStrings';
   import { injectBaseSearch } from 'kolibri-common/composables/useBaseSearch';
@@ -53,20 +55,42 @@
       const { availableLearningActivities, searchableLabels, activeSearchTerms, searchLoading } =
         injectBaseSearch();
       const { getLearningActivityIcon } = useLearningActivities();
+      const { elementWidth } = useKResponsiveElement();
+
+      // Fits the widest single word among current translations without splitting it:
+      // Greek "Παρακολουθήστε" measures 114–117px depending on the platform's font rendering
+      const minLabelWidth = 120;
+      const buttonInset = 12;
+      const minButtonWidth = minLabelWidth + buttonInset;
+      const maxColumns = 4;
+      // Never more columns than activities, so a short list still fills the row
+      const columns = computed(() =>
+        Math.min(
+          maxColumns,
+          Object.keys(availableLearningActivities.value).length,
+          Math.max(2, Math.floor(elementWidth.value / minButtonWidth)),
+        ),
+      );
+
       return {
         availableLearningActivities,
         searchableLabels,
         activeSearchTerms,
         searchLoading,
         getLearningActivityIcon,
+        columns,
       };
     },
     computed: {
       activityStyles() {
         return {
           color: 'var(--tokens-text)',
-          width: '80px',
-          height: '80px',
+          width: '100%',
+          height: '100%',
+          minHeight: '80px',
+          padding: '8px 4px',
+          whiteSpace: 'normal',
+          lineHeight: 'normal',
           border: '2px solid transparent',
           textTransform: 'capitalize',
           fontWeight: 'normal',
@@ -126,13 +150,14 @@
   }
 
   .activity-button-text {
-    margin: auto;
-    margin-top: -12px;
+    margin: 0;
+    word-break: break-word;
+    overflow-wrap: break-word;
   }
 
   .wrapper {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(80px, 1fr));
+    grid-template-columns: repeat(v-bind(columns), minmax(0, 1fr));
   }
 
 </style>

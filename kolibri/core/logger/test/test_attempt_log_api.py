@@ -1,3 +1,4 @@
+import datetime
 import uuid
 
 from django.urls import reverse
@@ -5,6 +6,7 @@ from rest_framework.test import APITestCase
 
 from kolibri.core.auth.test.helpers import provision_device
 from kolibri.core.auth.test.test_api import FacilityFactory
+from kolibri.core.exams.models import Exam
 from kolibri.core.logger.models import AttemptLog
 from kolibri.core.logger.models import ContentSessionLog
 from kolibri.core.logger.models import ContentSummaryLog
@@ -163,3 +165,139 @@ class AttemptLogViewSetTestCase(APITestCase):
             )
         )
         self.assertEqual(response.status_code, 404)
+
+
+class LatestAttemptFilterTestCase(APITestCase):
+    databases = "__all__"
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.facility = FacilityFactory.create()
+        provision_device()
+        cls.admin = FacilityUserFactory.create(facility=cls.facility)
+        cls.facility.add_admin(cls.admin)
+        cls.learner = FacilityUserFactory.create(facility=cls.facility)
+        cls.other_learner = FacilityUserFactory.create(facility=cls.facility)
+        cls.start = local_now()
+        cls.content_id = uuid.uuid4().hex
+
+    def _create_quiz(self, active):
+        quiz = Exam.objects.create(
+            title="Quiz",
+            creator=self.admin,
+            collection=self.facility,
+            question_count=1,
+            active=active,
+        )
+        self.content_id = quiz.id
+        return quiz
+
+    def _create_try(self, minutes, complete=True, user=None, mastery_level=-1):
+        user = user or self.learner
+        timestamp = self.start + datetime.timedelta(minutes=minutes)
+        summary_log, _ = ContentSummaryLog.objects.get_or_create(
+            user=user,
+            content_id=self.content_id,
+            defaults={
+                "channel_id": uuid.uuid4().hex,
+                "start_timestamp": self.start,
+                "kind": "quiz",
+            },
+        )
+        return MasteryLog.objects.create(
+            user=user,
+            summarylog=summary_log,
+            mastery_criterion={"type": "m_of_n", "m": 3, "n": 5},
+            start_timestamp=timestamp,
+            end_timestamp=timestamp,
+            completion_timestamp=timestamp if complete else None,
+            complete=complete,
+            mastery_level=mastery_level,
+        )
+
+    def _create_attempt(self, try_log, correct, minutes, item="item1"):
+        timestamp = self.start + datetime.timedelta(minutes=minutes)
+        session_log, _ = ContentSessionLog.objects.get_or_create(
+            user=try_log.user,
+            content_id=self.content_id,
+            defaults={
+                "channel_id": try_log.summarylog.channel_id,
+                "start_timestamp": self.start,
+                "kind": "quiz",
+            },
+        )
+        return AttemptLog.objects.create(
+            user=try_log.user,
+            masterylog=try_log,
+            sessionlog=session_log,
+            item=item,
+            start_timestamp=timestamp,
+            end_timestamp=timestamp,
+            correct=correct,
+        )
+
+    def _latest_ids(self):
+        self.client.force_login(self.admin)
+        response = self.client.get(
+            reverse("kolibri:core:attemptlog-list"),
+            data={"content": self.content_id, "item": "item1", "latest": True},
+        )
+        return sorted(log["id"] for log in response.data)
+
+    def test_latest_without_content_is_rejected(self):
+        self.client.force_login(self.admin)
+        response = self.client.get(
+            reverse("kolibri:core:attemptlog-list"),
+            data={"item": "item1", "latest": True},
+        )
+        self.assertEqual(response.status_code, 400)
+
+    def test_returns_only_the_latest_attempt_of_a_try(self):
+        try_log = self._create_try(10)
+        self._create_attempt(try_log, 1, 1)
+        wrong = self._create_attempt(try_log, 0, 2)
+        self.assertEqual([str(wrong.id)], self._latest_ids())
+
+    def test_right_beats_wrong_with_equal_end_timestamp(self):
+        try_log = self._create_try(10)
+        self._create_attempt(try_log, 0, 1)
+        right = self._create_attempt(try_log, 1, 1)
+        self.assertEqual([str(right.id)], self._latest_ids())
+
+    def test_returns_one_attempt_per_learner(self):
+        attempts = [
+            self._create_attempt(self._create_try(10, user=user), 0, 1)
+            for user in (self.learner, self.other_learner)
+        ]
+        self.assertEqual(sorted(str(a.id) for a in attempts), self._latest_ids())
+
+    def test_practice_quiz_ignores_a_try_in_progress(self):
+        completed = self._create_try(10)
+        wrong = self._create_attempt(completed, 0, 1)
+        in_progress = self._create_try(20, complete=False, mastery_level=-2)
+        self._create_attempt(in_progress, 1, 21)
+        self.assertEqual([str(wrong.id)], self._latest_ids())
+
+    def test_practice_quiz_ignores_an_earlier_completed_try(self):
+        earlier = self._create_try(10)
+        self._create_attempt(earlier, 0, 1)
+        latest = self._create_try(20, mastery_level=-2)
+        self._create_attempt(latest, 1, 11, item="item2")
+        self.assertEqual([], self._latest_ids())
+
+    def test_active_quiz_lists_only_submitted_tries(self):
+        self._create_quiz(active=True)
+        submitted = self._create_attempt(self._create_try(10), 0, 1)
+        in_progress = self._create_try(10, complete=False, user=self.other_learner)
+        self._create_attempt(in_progress, 0, 1)
+        self.assertEqual([str(submitted.id)], self._latest_ids())
+
+    def test_inactive_quiz_lists_unsubmitted_tries(self):
+        self._create_quiz(active=False)
+        attempts = [
+            self._create_attempt(
+                self._create_try(10, complete=complete, user=user), 0, 1
+            )
+            for user, complete in ((self.learner, True), (self.other_learner, False))
+        ]
+        self.assertEqual(sorted(str(a.id) for a in attempts), self._latest_ids())

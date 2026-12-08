@@ -18,6 +18,7 @@ _windows_modules = {
 }
 
 sys.modules.update(_windows_modules)
+sys.modules.pop("kolibri_app.windows_users", None)
 try:
     windows_users = importlib.import_module("kolibri_app.windows_users")
 finally:
