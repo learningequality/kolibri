@@ -61,6 +61,7 @@ class ClassroomSerializer(ModelSerializer):
     class Meta:
         model = Collection
         fields = ("id", "name", "parent")
+        ref_name = "LessonClassroom"
 
 
 class LessonSerializer(ModelSerializer):
