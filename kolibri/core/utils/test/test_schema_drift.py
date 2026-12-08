@@ -32,7 +32,6 @@ from kolibri.core.content.models import ContentRequestReason
 from kolibri.core.content.models import ContentRequestStatus
 from kolibri.core.content.models import Language
 from kolibri.core.content.models import LocalFile
-from kolibri.core.content.upgrade import migrate_file_size_to_bigint
 from kolibri.core.device.models import DeviceSettings
 from kolibri.core.device.models import DeviceStatus
 from kolibri.core.device.models import LearnerDeviceStatus
@@ -365,27 +364,6 @@ class SchemaDriftTestCase(TransactionTestCase):
                 _repair_database(connection)
 
             self.assertEqual(_find_schema_drift(connection), [])
-
-    def test_leaves_no_drift_once_the_file_size_upgrade_drops_a_column_that_blocked_a_rebuild(
-        self,
-    ):
-        table = LocalFile._meta.db_table
-        with self._stale_rebuild(LocalFile, loosen=["available"]):
-            LocalFile.objects.create(id="a" * 32, extension="mp4")
-            with self._extra_column(LocalFile, "file_size"):
-                with connection.cursor() as cursor:
-                    cursor.execute(f"UPDATE {table} SET file_size = '2000000000'")
-                with self.assertLogs(schema_drift.logger, "WARNING"):
-                    _repair_database(connection)
-
-                migrate_file_size_to_bigint()
-                with self._duplicate_migration_record():
-                    _repair_database_quick_check(connection)
-
-                self.assertEqual(_find_schema_drift(connection), [])
-                self.assertEqual(
-                    LocalFile.objects.get(id="a" * 32).file_size, 2000000000
-                )
 
     def test_returns_nothing_when_migrations_are_pending(self):
         recorder = MigrationRecorder(connection)

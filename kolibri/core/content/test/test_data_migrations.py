@@ -124,3 +124,17 @@ class ChannelOrderTestCase(TestMigrations):
         )
         with self.assertRaises(DataError):
             channel.save()
+
+
+class LocalFileSizeBigIntTestCase(TestMigrations):
+    migrate_from = "0047_file_included_presets"
+    migrate_to = "0049_localfile_upstream_url"
+    app = "content"
+
+    def setUpBeforeMigration(self, apps):
+        LocalFile = apps.get_model("content", "LocalFile")
+        LocalFile.objects.create(id="a" * 32, extension="mp4", file_size=2_000_000_000)
+
+    def test_file_size_survives_later_table_rebuilds(self):
+        LocalFile = self.apps.get_model("content", "LocalFile")
+        self.assertEqual(LocalFile.objects.get(id="a" * 32).file_size, 2_000_000_000)
