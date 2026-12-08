@@ -191,6 +191,25 @@ export function focusPageHeading() {
 
 watch(innermost, () => nextTick(focusPendingHeading));
 
+function unmet(request) {
+  return request && holderLost(request.holder) ? request : null;
+}
+
+function focusHeadingOnceLost(request) {
+  if (request) {
+    nextTick(() => holderLost(request.holder) && focusPageHeading());
+  }
+}
+
+watch(error, value => {
+  if (value) {
+    focusHeadingOnceLost(
+      focusRequest(lostOrActiveHolder(pageRegistration()), true) ??
+        unmet(pageRegistration()?.pendingFocus),
+    );
+  }
+});
+
 function rendersSamePage(to, from) {
   return (
     to.matched.length === from.matched.length &&
@@ -201,17 +220,19 @@ function rendersSamePage(to, from) {
 }
 
 function handToNextPage(pendingFocus, root) {
+  let handedOffFocus = pendingFocus;
   const scope = effectScope(true);
   scope.run(() => {
+    watch(error, value => value && focusHeadingOnceLost(unmet(handedOffFocus)));
     watch(
       () => root.$route,
       (to, from) => {
-        if (rendersSamePage(to, from) && (to.path === from.path || !focusMovedOn(pendingFocus))) {
+        if (rendersSamePage(to, from) && (to.path === from.path || !focusMovedOn(handedOffFocus))) {
           return;
         }
         const changesPage = to.path !== from.path && !isPanelRoute(to) && !isPanelRoute(from);
-        pendingFocus = changesPage ? focusRequest(document.activeElement, true) : null;
-        if (!pendingFocus) {
+        handedOffFocus = changesPage ? focusRequest(document.activeElement, true) : null;
+        if (!handedOffFocus) {
           scope.stop();
         }
       },
@@ -224,7 +245,7 @@ function handToNextPage(pendingFocus, root) {
         if (!next) {
           return;
         }
-        next.receiveFocus?.(pendingFocus);
+        next.receiveFocus?.(handedOffFocus);
         scope.stop();
       },
       { flush: 'sync' },
