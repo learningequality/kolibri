@@ -304,6 +304,7 @@ export default function useBaseSearch({
 
   function createSearchGetParams() {
     const getParams = createBaseSearchGetParams();
+    getParams.language_variant = currentLanguage;
     const terms = get(searchTerms);
     for (const key of searchKeys) {
       const keys = Object.keys(terms[key]);
