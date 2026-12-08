@@ -520,6 +520,7 @@ describe(`HomePage`, () => {
       expect(handleApiError).toHaveBeenCalledWith({
         error,
         reloadOnReconnect: true,
+        shouldThrow: false,
       });
     });
   });

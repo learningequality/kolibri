@@ -13,6 +13,7 @@ import useUser, { useUserMock } from 'kolibri/composables/useUser';
 /* eslint-disable import-x/named */
 import useBaseSearch, { useBaseSearchMock } from 'kolibri-common/composables/useBaseSearch';
 import useChannels, { useChannelsMock } from 'kolibri-common/composables/useChannels';
+/* eslint-enable import-x/named */
 import { PageNames } from '../../constants';
 import { learnStrings } from '../commonLearnStrings';
 import { pageTitleStrings } from '../LibraryPage/NoResourcePage';
@@ -22,9 +23,6 @@ import OtherLibraries from '../LibraryPage/OtherLibraries';
 /* eslint-disable import-x/named */
 import usePinnedDevices, { usePinnedDevicesMock } from '../../composables/usePinnedDevices';
 import useDevices, { useDevicesMock } from '../../composables/useDevices';
-/* eslint-enable import-x/named */
-
-jest.mock('kolibri/utils/appError');
 /* eslint-enable import-x/named */
 
 jest.mock('kolibri/utils/appError');
@@ -445,10 +443,11 @@ describe('LibraryPage', () => {
       );
       const wrapper = await makeWrapper();
       await flushPromises();
-      expect(wrapper.vm.pageLoading).toBe(false);
+      expect(wrapper.findComponent(KCircularLoader).exists()).toBeFalsy();
       expect(handleApiError).toHaveBeenCalledWith({
         error,
         reloadOnReconnect: true,
+        shouldThrow: false,
       });
     });
   });

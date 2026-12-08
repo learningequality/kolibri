@@ -250,7 +250,7 @@
         })
         .catch(error => {
           pageLoading.value = false;
-          handleApiError({ error, reloadOnReconnect: true });
+          handleApiError({ error, reloadOnReconnect: true, shouldThrow: false });
         });
 
       return {

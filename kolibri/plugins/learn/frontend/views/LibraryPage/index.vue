@@ -338,6 +338,7 @@
       }
 
       function _showLibrary(baseurl) {
+        const shouldResolve = samePageCheckGenerator();
         return fetchChannels({ baseurl })
           .then(channels => {
             if (!channels.length && baseurl) {
@@ -360,7 +361,9 @@
           })
           .catch(error => {
             pageLoading.value = false;
-            handleApiError({ error, reloadOnReconnect: true });
+            if (shouldResolve()) {
+              handleApiError({ error, reloadOnReconnect: true, shouldThrow: false });
+            }
             set(rootNodesLoading, false);
           });
       }
