@@ -5,6 +5,7 @@ import isNil from 'lodash/isNil';
 import omitBy from 'lodash/omitBy';
 import { ref } from 'vue';
 import ChannelResource from 'kolibri-common/apiResources/ChannelResource';
+import { currentLanguage } from 'kolibri/utils/i18n';
 import { get, set } from '@vueuse/core';
 import logger from 'kolibri-logging';
 
@@ -23,6 +24,9 @@ function storeChannels(channels) {
 
 function fetchChannels(params) {
   params = omitBy(params, isNil);
+  if (params.base_languages) {
+    params.language_variant = currentLanguage;
+  }
   return ChannelResource.list({ available: true, ...params }).then(channels => {
     storeChannels(channels);
     if (Object.keys(params).length === 0) {
