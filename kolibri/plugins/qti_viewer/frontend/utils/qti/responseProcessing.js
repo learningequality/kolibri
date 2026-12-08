@@ -75,6 +75,11 @@ function processRules(rules, combinedVars, declarations) {
         processResponseCondition(rule, combinedVars, declarations);
         break;
 
+      case 'qti-response-processing-fragment':
+        // A fragment groups rules that run in place, as if written inline
+        processRules([...rule.children], combinedVars, declarations);
+        break;
+
       case 'qti-exit-response':
         throw new ExitResponseException();
 
