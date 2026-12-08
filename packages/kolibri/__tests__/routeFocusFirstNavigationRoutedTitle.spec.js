@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/vue';
 import router from '../router';
-import { settle, titledPage } from './utils/routeFocus';
+import { titledPage } from './utils/routeFocus';
 
 const PAGE_TITLE = 'Page title';
 const FIELD_LABEL = 'Banner field';
@@ -24,8 +24,8 @@ describe('focus on the first navigation to a page that registers its title', () 
     render(Root, { router: vueRouter });
     const field = screen.getByRole('textbox', { name: FIELD_LABEL });
     field.focus();
-    await settle();
-    await settle();
+    await global.flushPromises();
+    await global.flushPromises();
     expect(vueRouter.currentRoute.path).toBe('/page');
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(PAGE_TITLE);
     expect(field).toHaveFocus();

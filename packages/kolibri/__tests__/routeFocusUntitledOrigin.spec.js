@@ -1,7 +1,7 @@
 import { screen } from '@testing-library/vue';
 import ImmersivePage from 'kolibri/components/pages/ImmersivePage';
 import router from '../router';
-import { renderAt, settle, titledPage } from './utils/routeFocus';
+import { renderAt, titledPage } from './utils/routeFocus';
 
 const LIBRARY_TITLE = 'Library';
 const OPENER = 'Opener';
@@ -24,7 +24,7 @@ describe('focus on arriving from a page with no registered title', () => {
     await renderAt(vueRouter, '/explore');
     screen.getByRole('button', { name: OPENER }).focus();
     await vueRouter.push('/library/a');
-    await settle();
+    await global.flushPromises();
     const heading = screen.getByRole('heading', { level: 1 });
     expect(heading).toHaveTextContent(LIBRARY_TITLE);
     expect(heading).toHaveFocus();

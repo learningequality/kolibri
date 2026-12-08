@@ -4,7 +4,7 @@ import usePageTitle from 'kolibri/composables/usePageTitle';
 import AppBarPage from 'kolibri/components/pages/AppBarPage';
 import ImmersivePage from 'kolibri/components/pages/ImmersivePage';
 import router from '../router';
-import { renderAt as renderRouterAt, settle } from './utils/routeFocus';
+import { renderAt as renderRouterAt } from './utils/routeFocus';
 
 const PAGE_TITLE = 'Page title';
 const VISIBLE_HEADING = 'Visible heading';
@@ -169,15 +169,6 @@ const LateTitledLoadingPage = {
 
 const PanelOption = { name: 'PanelOption', render: h => h('button', PANEL_OPTION) };
 
-// Focuses on insert, as KDS's `v-autofocus` does.
-const AutofocusField = {
-  name: 'AutofocusField',
-  mounted() {
-    this.$el.focus();
-  },
-  render: h => h('input', { attrs: { 'aria-label': FIELD } }),
-};
-
 const Topic = page({ shell: AppBarPage, title: PAGE_TITLE });
 
 // Learn's open storage banner renders a `display: none` <h1> in the header, before `#main`.
@@ -310,7 +301,7 @@ const routes = [
     path: '/autofocus',
     component: page({
       title: PAGE_TITLE,
-      content: h => [h(AutofocusField)],
+      content: h => [h('KTextbox', { props: { label: FIELD, autofocus: true, value: '' } })],
     }),
   },
 ];
@@ -332,7 +323,7 @@ function persistentControl() {
 
 async function navigate(location, method = 'push') {
   await vueRouter[method](location);
-  await settle();
+  await global.flushPromises();
 }
 
 async function focusTargetsDuring(action) {
@@ -533,7 +524,7 @@ describe('focus after a route change', () => {
     loading.value = true;
     await navigate('/report/b');
     loading.value = false;
-    await settle();
+    await global.flushPromises();
     expect(document.body).toHaveFocus();
   });
 
@@ -543,7 +534,7 @@ describe('focus after a route change', () => {
     loading.value = true;
     await navigate('/reloading/b');
     loading.value = false;
-    await settle();
+    await global.flushPromises();
     expect(pageHeading()).toHaveFocus();
   });
 
@@ -552,13 +543,13 @@ describe('focus after a route change', () => {
     opener().focus();
     await navigate('/guarded-reloading/a');
     loading.value = false;
-    await settle();
+    await global.flushPromises();
   }
 
   async function reloadToAnotherId() {
     await navigate('/guarded-reloading/b');
     loading.value = false;
-    await settle();
+    await global.flushPromises();
   }
 
   it('focuses the heading when a guard reloads away the focused control before the route changes', async () => {
@@ -595,7 +586,7 @@ describe('focus after a route change', () => {
     opener().focus();
     vueRouter.back();
     await new Promise(resolve => window.addEventListener('popstate', resolve, { once: true }));
-    await settle();
+    await global.flushPromises();
     expect(vueRouter.currentRoute.path).toBe('/topic/a');
     expect(pageHeading()).toHaveFocus();
   });
@@ -614,21 +605,21 @@ describe('focus after a route change', () => {
 
     it('focuses the heading when loading ends', async () => {
       loading.value = false;
-      await settle();
+      await global.flushPromises();
       expect(pageHeading()).toHaveFocus();
     });
 
     it('focuses the heading when the page replaces itself before loading ends', async () => {
       await vueRouter.replace('/loading/search');
       loading.value = false;
-      await settle();
+      await global.flushPromises();
       expect(pageHeading()).toHaveFocus();
     });
 
     it('keeps the focus the user moves during loading', async () => {
       opener().focus();
       loading.value = false;
-      await settle();
+      await global.flushPromises();
       expect(opener()).toHaveFocus();
     });
   });
@@ -639,7 +630,7 @@ describe('focus after a route change', () => {
     loading.value = true;
     await navigate('/late-title');
     loading.value = false;
-    await settle();
+    await global.flushPromises();
     expect(pageHeading()).toHaveFocus();
   });
 
@@ -659,7 +650,7 @@ describe('focus after a route change', () => {
     await navigate('/changing-title');
     await navigate('/changing-title/redirect', 'replace');
     changingTitle.value = PAGE_TITLE;
-    await settle();
+    await global.flushPromises();
     expect(pageHeading()).toHaveFocus();
   });
 
@@ -671,10 +662,10 @@ describe('focus after a route change', () => {
     await navigate('/late-title-loading');
     screen.getByRole('button', { name: LOADER }).focus();
     titleLoaded.value = true;
-    await settle();
+    await global.flushPromises();
     expect(screen.getByRole('button', { name: LOADER })).toHaveFocus();
     loading.value = false;
-    await settle();
+    await global.flushPromises();
     expect(pageHeading()).toHaveFocus();
   });
 
@@ -686,7 +677,7 @@ describe('focus after a route change', () => {
     expect(pageHeading()).toHaveFocus();
     pageHeading().blur();
     changingTitle.value = VISIBLE_HEADING;
-    await settle();
+    await global.flushPromises();
     expect(pageHeading()).toHaveTextContent(VISIBLE_HEADING);
     expect(document.body).toHaveFocus();
   });

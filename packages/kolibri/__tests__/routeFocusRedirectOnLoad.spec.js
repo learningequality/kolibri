@@ -1,5 +1,5 @@
 import router from '../router';
-import { renderAt, settle, titledPage } from './utils/routeFocus';
+import { renderAt, titledPage } from './utils/routeFocus';
 
 const Redirecting = {
   ...titledPage('Redirecting title'),
@@ -21,7 +21,7 @@ describe('focus during page load', () => {
 
   it('leaves focus alone when a page redirects during page load', async () => {
     await renderAt(vueRouter, '/redirecting');
-    await settle();
+    await global.flushPromises();
     expect(vueRouter.currentRoute.path).toBe('/page');
     expect(document.body).toHaveFocus();
   });

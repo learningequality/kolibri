@@ -1,6 +1,6 @@
 import { screen } from '@testing-library/vue';
 import router from '../router';
-import { renderAt, settle, titledPage } from './utils/routeFocus';
+import { renderAt, titledPage } from './utils/routeFocus';
 
 const PAGE_TITLE = 'Page title';
 const PANEL_OPTION = 'Panel option';
@@ -24,7 +24,7 @@ describe('focus when closing a panel loaded by URL', () => {
     await renderAt(vueRouter, '/host/panel');
     screen.getByRole('button', { name: PANEL_OPTION }).focus();
     await vueRouter.push('/host');
-    await settle();
+    await global.flushPromises();
     expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
   });
 });

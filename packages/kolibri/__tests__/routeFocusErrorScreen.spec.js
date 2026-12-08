@@ -5,7 +5,7 @@ import NotificationsRoot from 'kolibri/components/pages/NotificationsRoot';
 import AppError from 'kolibri/components/error/AppError';
 import { clearError, error, handleError } from 'kolibri/utils/appError';
 import router from '../router';
-import { renderAt as renderRouterAt, settle, titledPage } from './utils/routeFocus';
+import { renderAt as renderRouterAt, titledPage } from './utils/routeFocus';
 
 jest.mock('kolibri/components/pages/NotificationsRoot/internal/PingbackNotificationResource');
 jest.mock(
@@ -94,7 +94,7 @@ describe('focus when an error screen replaces the page', () => {
 
   afterEach(async () => {
     clearError();
-    await settle();
+    await global.flushPromises();
   });
 
   const ERRORS = [
@@ -108,7 +108,7 @@ describe('focus when an error screen replaces the page', () => {
       await renderAt('/page');
       screen.getByRole('button', { name: PAGE_CONTROL }).focus();
       handleError(err);
-      await settle();
+      await global.flushPromises();
       const headings = screen.getAllByRole('heading', { level: 1 });
       expect(headings).toHaveLength(1);
       expect(headings[0]).toHaveFocus();
@@ -123,9 +123,9 @@ describe('focus when an error screen replaces the page', () => {
         const link = screen.getByRole('link', { name: LINKS[page] });
         link.focus();
         link.click();
-        await settle();
+        await global.flushPromises();
         handleError(err);
-        await settle();
+        await global.flushPromises();
         const headings = screen.getAllByRole('heading', { level: 1 });
         expect(headings).toHaveLength(1);
         expect(headings[0]).toHaveFocus();
@@ -137,7 +137,7 @@ describe('focus when an error screen replaces the page', () => {
     await renderRouterAt(vueRouter, '/own-error');
     screen.getByRole('button', { name: PAGE_CONTROL }).focus();
     handleError('boom');
-    await settle();
+    await global.flushPromises();
     expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
   });
 
@@ -146,7 +146,7 @@ describe('focus when an error screen replaces the page', () => {
     const persistent = screen.getByRole('button', { name: PERSISTENT });
     persistent.focus();
     handleError('boom');
-    await settle();
+    await global.flushPromises();
     expect(persistent).toHaveFocus();
   });
 
@@ -154,7 +154,7 @@ describe('focus when an error screen replaces the page', () => {
     await renderAt('/page');
     document.activeElement.blur();
     handleError('boom');
-    await settle();
+    await global.flushPromises();
     expect(document.body).toHaveFocus();
   });
 });

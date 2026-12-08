@@ -12,10 +12,6 @@ export function titledPage(title, content = () => []) {
   };
 }
 
-export function settle() {
-  return new Promise(resolve => setTimeout(resolve));
-}
-
 export async function renderAt(
   vueRouter,
   path,
@@ -23,5 +19,5 @@ export async function renderAt(
 ) {
   window.location.hash = `#${path}`;
   render(root, { router: vueRouter });
-  await settle();
+  await global.flushPromises();
 }

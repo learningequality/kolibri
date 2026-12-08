@@ -2,7 +2,7 @@ import { ref } from 'vue';
 import { screen } from '@testing-library/vue';
 import usePageTitle, { pageHeading } from 'kolibri/composables/usePageTitle';
 import router from '../router';
-import { renderAt, settle, titledPage } from './utils/routeFocus';
+import { renderAt, titledPage } from './utils/routeFocus';
 
 const PAGE_TITLE = 'Page title';
 const PAGE_TWO_TITLE = 'Page two title';
@@ -64,9 +64,9 @@ describe('focus on a page whose title registers once its content loads', () => {
     await renderAt(vueRouter, '/page');
     screen.getByRole('button', { name: OPENER }).focus();
     await vueRouter.push('/content');
-    await settle();
+    await global.flushPromises();
     contentLoaded.value = true;
-    await settle();
+    await global.flushPromises();
     const heading = screen.getByRole('heading', { level: 1 });
     expect(heading).toHaveTextContent(CONTENT_TITLE);
     expect(heading).toHaveFocus();
@@ -77,11 +77,11 @@ describe('focus on a page whose title registers once its content loads', () => {
     await renderAt(vueRouter, '/page');
     screen.getByRole('button', { name: OPENER }).focus();
     await vueRouter.push('/content');
-    await settle();
+    await global.flushPromises();
     await vueRouter.replace('/content/two');
-    await settle();
+    await global.flushPromises();
     contentLoaded.value = true;
-    await settle();
+    await global.flushPromises();
     expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
   });
 
@@ -90,12 +90,12 @@ describe('focus on a page whose title registers once its content loads', () => {
     await renderAt(vueRouter, '/page');
     screen.getByRole('button', { name: OPENER }).focus();
     await vueRouter.push('/untitled');
-    await settle();
+    await global.flushPromises();
     screen.getByRole('button', { name: IN_PAGE_CONTROL }).focus();
     await vueRouter.push('/content');
-    await settle();
+    await global.flushPromises();
     contentLoaded.value = true;
-    await settle();
+    await global.flushPromises();
     const heading = screen.getByRole('heading', { level: 1 });
     expect(heading).toHaveTextContent(CONTENT_TITLE);
     expect(heading).toHaveFocus();
@@ -106,14 +106,14 @@ describe('focus on a page whose title registers once its content loads', () => {
     await renderAt(vueRouter, '/page');
     screen.getByRole('button', { name: OPENER }).focus();
     await vueRouter.push('/untitled');
-    await settle();
+    await global.flushPromises();
     screen.getByRole('button', { name: IN_PAGE_CONTROL }).focus();
     await vueRouter.push({ path: '/untitled', query: { q: '1' } });
-    await settle();
+    await global.flushPromises();
     await vueRouter.push('/content');
-    await settle();
+    await global.flushPromises();
     contentLoaded.value = true;
-    await settle();
+    await global.flushPromises();
     expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
   });
 
@@ -121,11 +121,11 @@ describe('focus on a page whose title registers once its content loads', () => {
     await renderAt(vueRouter, '/page');
     screen.getByRole('button', { name: OPENER }).focus();
     await vueRouter.push('/untitled');
-    await settle();
+    await global.flushPromises();
     await vueRouter.push('/untitled/two');
-    await settle();
+    await global.flushPromises();
     await vueRouter.push('/page/two');
-    await settle();
+    await global.flushPromises();
     expect(document.body).toHaveFocus();
   });
 });

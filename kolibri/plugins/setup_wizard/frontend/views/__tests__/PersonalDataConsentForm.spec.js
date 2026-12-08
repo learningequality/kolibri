@@ -7,7 +7,7 @@ import { FooterMessageTypes } from '../../constants';
 const { usageAndPrivacyLabel$, closeAction$ } = coreStrings;
 
 function renderComponent() {
-  render(PersonalDataConsentForm, {
+  return render(PersonalDataConsentForm, {
     baseElement: document.body,
     props: {
       footerMessageType: FooterMessageTypes.NEW_FACILITY,
@@ -50,6 +50,12 @@ describe('PersonalDataConsentForm', () => {
       heading.focus();
       await jest.runAllTimersAsync();
       expect(heading).toHaveFocus();
+    });
+
+    it('does not fail when the form is left before focusing', async () => {
+      const { unmount } = renderComponent();
+      unmount();
+      await expect(jest.runAllTimersAsync()).resolves.toBeUndefined();
     });
   });
 
