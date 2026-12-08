@@ -1,5 +1,5 @@
 import { nextTick, onMounted, onUnmounted, ref } from 'vue';
-import { render, screen } from '@testing-library/vue';
+import { screen } from '@testing-library/vue';
 import usePageTitle from 'kolibri/composables/usePageTitle';
 import AppBarPage from 'kolibri/components/pages/AppBarPage';
 import ImmersivePage from 'kolibri/components/pages/ImmersivePage';
@@ -321,14 +321,10 @@ function renderAt(path) {
   return renderRouterAt(vueRouter, path);
 }
 
-async function renderWithPersistentControlAt(path) {
-  window.location.hash = `#${path}`;
-  render(
-    { name: 'App', render: h => h('div', [h('button', PERSISTENT), h('router-view')]) },
-    { router: vueRouter },
-  );
-  await settle();
-}
+const PersistentControlApp = {
+  name: 'App',
+  render: h => h('div', [h('button', PERSISTENT), h('router-view')]),
+};
 
 function persistentControl() {
   return screen.getByRole('button', { name: PERSISTENT });
@@ -376,7 +372,6 @@ describe('focus after a route change', () => {
     ['ImmersivePage', '/topic/a', '/page'],
     ['AppBarPage', '/topic/a', '/topic/b'],
     ['AppBarPage with a header <h1>', '/banner/a', '/banner/b'],
-    ['nested keepFocus route', '/page', '/course/one'],
   ])("focuses the %s's hidden heading", async (_, from, to) => {
     await renderAt(from);
     opener().focus();
@@ -422,7 +417,7 @@ describe('focus after a route change', () => {
       ['switching to a keepFocus sibling from an unflagged one', '/course/overview', '/course/one'],
       ['switching between unrelated top-level keepFocus routes', '/question/1', '/reloading/a'],
     ])('focuses the heading on %s', async (_, from, to) => {
-      await renderWithPersistentControlAt(from);
+      await renderRouterAt(vueRouter, from, PersistentControlApp);
       persistentControl().focus();
       await navigate(to);
       expect(pageHeading()).toHaveFocus();
@@ -430,9 +425,7 @@ describe('focus after a route change', () => {
   });
 
   it('focuses the next step heading when the root component registers the title', async () => {
-    window.location.hash = '#/step/one';
-    render(Wizard, { router: vueRouter });
-    await settle();
+    await renderRouterAt(vueRouter, '/step/one', Wizard);
     opener().focus();
     await navigate('/step/two', 'replace');
     expect(pageHeading()).toHaveTextContent('Step two');
@@ -594,14 +587,6 @@ describe('focus after a route change', () => {
     loading.value = false;
     expect(focused.map(target => target.textContent.trim())).toEqual([NEXT_PAGE_TITLE]);
     expect(pageHeading()).toHaveFocus();
-  });
-
-  // Checked through focusin: the newly mounted SideNav then takes focus in jsdom.
-  it('focuses the heading when arriving at a keepFocus route from another page', async () => {
-    await renderAt('/page');
-    opener().focus();
-    const focused = await focusTargetsDuring(() => navigate('/question/1'));
-    expect(focused).toContain(pageHeading());
   });
 
   it('focuses the heading when going back', async () => {

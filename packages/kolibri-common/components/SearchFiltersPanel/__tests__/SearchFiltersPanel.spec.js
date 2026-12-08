@@ -116,6 +116,16 @@ describe('SearchFiltersPanel', () => {
       expect(activeSearchTerms.value.keywords).toBe(KEYWORD);
       expect(clear).toHaveFocus();
     });
+
+    it('ignores Escape in the field while the search loads', async () => {
+      const { activeSearchTerms, searchLoading, searchbox } = await renderWithKeyword();
+      await userEvent.keyboard('{Enter}');
+      searchLoading.value = true;
+      await nextTick();
+      await userEvent.keyboard('{Escape}');
+      expect(searchbox).toHaveValue(KEYWORD);
+      expect(activeSearchTerms.value.keywords).toBe(KEYWORD);
+    });
   });
 
   describe('activity buttons', () => {
