@@ -51,6 +51,11 @@ class LessonResourceSerializer(serializers.Serializer):
     channel_id = serializers.CharField()
     contentnode_id = serializers.CharField()
     progress = serializers.FloatField()
+    num_question_answered = serializers.IntegerField(allow_null=True, required=False)
+    num_question_answered_correctly = serializers.FloatField(
+        allow_null=True, required=False
+    )
+    total_questions = serializers.IntegerField(allow_null=True, required=False)
     contentnode = serializers.DictField(allow_null=True)
 
 

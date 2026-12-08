@@ -69,12 +69,18 @@ def _consolidate_lessons_data(request, lessons):
 
     contentnode_map = _map_contentnodes(request, lesson_contentnode_ids)
 
-    progress_map = {l["content_id"]: l["progress"] for l in contentnode_progress}
+    progress_map = {row["content_id"]: row for row in contentnode_progress}
+    progress_fields = (
+        "progress",
+        "num_question_answered",
+        "num_question_answered_correctly",
+        "total_questions",
+    )
 
     for lesson in lessons:
         lesson["progress"] = {
             "resource_progress": sum(
-                progress_map[resource["content_id"]]
+                progress_map[resource["content_id"]]["progress"]
                 for resource in lesson["resources"]
                 if resource["content_id"] in progress_map
             ),
@@ -82,7 +88,12 @@ def _consolidate_lessons_data(request, lessons):
         }
         missing_resource = False
         for resource in lesson["resources"]:
-            resource["progress"] = progress_map.get(resource["content_id"], 0)
+            progress_row = progress_map.get(resource["content_id"])
+            if progress_row is None:
+                resource["progress"] = 0
+            else:
+                for field in progress_fields:
+                    resource[field] = progress_row[field]
             resource["contentnode"] = contentnode_map.get(
                 resource["contentnode_id"], None
             )

@@ -13,6 +13,7 @@ from kolibri.core.auth.models import LearnerGroup
 from kolibri.core.auth.test.helpers import clear_process_cache
 from kolibri.core.auth.test.helpers import KolibriAPITestCase as APITestCase
 from kolibri.core.auth.test.helpers import provision_device
+from kolibri.core.content.models import AssessmentMetaData
 from kolibri.core.content.models import ContentNode
 from kolibri.core.courses.models import CourseSession
 from kolibri.core.courses.models import CourseSessionAssignment
@@ -374,3 +375,102 @@ class LearnerClassroomTestCase(APITestCase):
         list_request = self.client.get(reverse(self.basename + "-list"))
         self.assertEqual(len(list_request.data), 1)
         self.assertEqual(len(list_request.data[0]["courses"]), 1)
+
+    def test_homehydrate_lesson_resource_matches_contentnode_progress(self):
+        channel_id = uuid.uuid4().hex
+        content_id = uuid.uuid4().hex
+        node_id = uuid.uuid4().hex
+        node = ContentNode.objects.create(
+            id=node_id,
+            channel_id=channel_id,
+            content_id=content_id,
+            available=True,
+            kind=content_kinds.EXERCISE,
+            options={"modality": modalities.QUIZ},
+            title="Practice quiz",
+            description="",
+        )
+        AssessmentMetaData.objects.create(
+            id=uuid.uuid4().hex,
+            contentnode=node,
+            number_of_assessments=3,
+        )
+        lesson = Lesson.objects.create(
+            title="Practice quiz lesson",
+            collection=self.own_classroom,
+            created_by=self.coach_user,
+            is_active=True,
+            resources=[
+                {
+                    "contentnode_id": node_id,
+                    "content_id": content_id,
+                    "channel_id": channel_id,
+                }
+            ],
+        )
+        LessonAssignment.objects.create(
+            lesson=lesson,
+            collection=self.own_classroom,
+            assigned_by=self.coach_user,
+        )
+        start = now()
+        summarylog = ContentSummaryLog.objects.create(
+            user=self.learner_user,
+            content_id=content_id,
+            channel_id=channel_id,
+            kind=content_kinds.EXERCISE,
+            progress=1 / 3,
+            start_timestamp=start,
+        )
+        sessionlog = ContentSessionLog.objects.create(
+            user=self.learner_user,
+            content_id=content_id,
+            channel_id=channel_id,
+            kind=content_kinds.EXERCISE,
+            start_timestamp=start,
+        )
+        try_log = MasteryLog.objects.create(
+            user=self.learner_user,
+            summarylog=summarylog,
+            start_timestamp=start,
+            end_timestamp=start + datetime.timedelta(minutes=5),
+            mastery_level=-1,
+            complete=False,
+        )
+        AttemptLog.objects.create(
+            masterylog=try_log,
+            sessionlog=sessionlog,
+            user=self.learner_user,
+            item="q1",
+            start_timestamp=start,
+            end_timestamp=start,
+            completion_timestamp=start,
+            correct=1,
+        )
+        self.client.login(username="learner", password="password")
+        home_response = self.client.get(
+            reverse("kolibri:kolibri.plugins.learn:homehydrate")
+        )
+        progress_response = self.client.get(
+            reverse("kolibri:core:contentnodeprogress-list"),
+            data={"ids": node_id},
+        )
+        self.assertEqual(home_response.status_code, 200)
+        self.assertEqual(progress_response.status_code, 200)
+        resource = home_response.data["classrooms"][0]["lessons"][0]["resources"][0]
+        node_progress = next(
+            row for row in progress_response.data if row["content_id"] == content_id
+        )
+        progress_fields = (
+            "progress",
+            "num_question_answered",
+            "num_question_answered_correctly",
+            "total_questions",
+        )
+        self.assertEqual(node_progress["num_question_answered"], 1)
+        self.assertEqual(node_progress["num_question_answered_correctly"], 1)
+        self.assertEqual(node_progress["total_questions"], 3)
+        self.assertEqual(
+            {field: resource[field] for field in progress_fields},
+            {field: node_progress[field] for field in progress_fields},
+        )
