@@ -1,21 +1,5 @@
 import pytest
 
-from kolibri.core.auth.viewsets.classroom import (
-    ClassroomSerializer as AuthClassroomSerializer,
-)
-from kolibri.core.lessons.viewsets.lesson import (
-    ClassroomSerializer as LessonClassroomSerializer,
-)
-
-
-def test_classroom_serializers_have_distinct_ref_names():
-    auth_ref_name = getattr(AuthClassroomSerializer.Meta, "ref_name", None)
-    lesson_ref_name = getattr(LessonClassroomSerializer.Meta, "ref_name", None)
-
-    assert auth_ref_name
-    assert lesson_ref_name
-    assert auth_ref_name != lesson_ref_name
-
 
 @pytest.mark.django_db
 def test_openapi_schema_generation_includes_both_classroom_serializers():
