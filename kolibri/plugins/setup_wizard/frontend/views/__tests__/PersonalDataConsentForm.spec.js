@@ -43,6 +43,15 @@ describe('PersonalDataConsentForm', () => {
       expect(screen.getByTestId('modal-open-button')).toHaveFocus();
     });
 
+    it('waits past the keyup that submitted the previous form before focusing "Usage and privacy"', async () => {
+      renderComponent();
+      const button = screen.getByTestId('modal-open-button');
+      await jest.advanceTimersByTimeAsync(100);
+      expect(button).not.toHaveFocus();
+      await jest.runAllTimersAsync();
+      expect(button).toHaveFocus();
+    });
+
     it('keeps focus on the heading focused after a navigation', async () => {
       renderComponent();
       const heading = screen.getByRole('heading', { level: 1 });

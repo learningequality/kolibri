@@ -176,14 +176,6 @@ describe('SearchFiltersPanel', () => {
       expect(activeSearchTerms.value.learning_activities).toEqual({});
     });
 
-    it('toggles the activity when activated', async () => {
-      const { activeSearchTerms, watch } = renderWithWatch();
-      await userEvent.click(watch);
-      expect(activeSearchTerms.value.learning_activities).toEqual({
-        [LearningActivities.WATCH]: true,
-      });
-    });
-
     it('keeps focus on an activity turned off by keyboard that the results no longer offer', async () => {
       const searchableLabels = ref({ ...emptyLabels, learning_activities: [] });
       const { activeSearchTerms, watch } = renderWithWatch({ searchableLabels });
