@@ -2017,14 +2017,19 @@ class ContentNodeAPITestCase(ContentNodeAPIBase, APITestCase):
                         self.assertEqual(
                             filtered["language_labels"], baseline["language_labels"]
                         )
-            url = reverse(f"kolibri:core:{prefix}contentnode-list")
-            with self.subTest(endpoint=url, language_variant="es-419"):
-                params = {"base_languages": "es", "max_results": 5}
-                unranked = self._node_query_plan_accesses(url, params)
-                ranked = self._node_query_plan_accesses(
-                    url, {**params, "language_variant": "es-419"}
-                )
-                self.assertLessEqual(ranked["SCAN"], unranked["SCAN"])
+            for endpoint, params in (
+                ("contentnode-list", {"base_languages": "es", "max_results": 5}),
+                ("channel-list", {"base_languages": "es"}),
+            ):
+                url = reverse(f"kolibri:core:{prefix}{endpoint}")
+                with self.subTest(endpoint=url, language_variant="es-419"):
+                    unranked = self._node_query_plan_accesses(url, params)
+                    ranked = self._node_query_plan_accesses(
+                        url, {**params, "language_variant": "es-419"}
+                    )
+                    self.assertLessEqual(
+                        ranked["SCAN any table"], unranked["SCAN any table"]
+                    )
 
     def test_base_languages_endpoints(self):
         languages = {
@@ -2409,6 +2414,165 @@ class ContentNodeAPITestCase(ContentNodeAPIBase, APITestCase):
             queryset.explain().count(
                 "USING INDEX contentnode_tree_lang_lft_idx "
                 "(tree_id=? AND lang_id=? AND lft>? AND lft<?)"
+            ),
+            3,
+        )
+
+    def _make_variant_channels(self, resources_by_name):
+        return {
+            name: self._make_variant_channel(resources, order=order, description=name)[
+                "root"
+            ].channel_id
+            for order, (name, resources) in enumerate(resources_by_name)
+        }
+
+    def _make_ordered_variant_channels(self):
+        channels = self._make_variant_channels(
+            (
+                ("coach", (("coach-es-419", "es-419"), ("coach-es-ES", "es-ES"))),
+                ("es", (("es-1", "es"), ("es-en", "en"))),
+                ("es-ES", (("es-ES-1", "es-ES"),)),
+                ("es-MX", (("es-MX-1", "es-MX"),)),
+                ("es-419", (("es-419-1", "es-419"), ("es-419-en", "en"))),
+            )
+        )
+        content.ContentNode.objects.filter(title="coach-es-419").update(
+            coach_content=True
+        )
+        return channels
+
+    def _listed_variant_channels(self, url, channels, params):
+        response = self.client.get(url, params)
+        self.assertEqual(response.status_code, 200)
+        names = {channel_id: name for name, channel_id in channels.items()}
+        return [names[item["id"]] for item in response.data if item["id"] in names]
+
+    def test_language_variant_orders_channel_lists_by_rank(self):
+        channels = self._make_ordered_variant_channels()
+        for prefix in ("", "public"):
+            url = reverse(f"kolibri:core:{prefix}channel-list")
+            for include_coach_content, expected in (
+                ("true", "coach es-419 es-MX es es-ES"),
+                ("false", "es-419 es-MX coach es es-ES"),
+            ):
+                params = {
+                    "base_languages": "es",
+                    "language_variant": "es-419",
+                    "include_coach_content": include_coach_content,
+                }
+                with self.subTest(url=url, params=params):
+                    self.assertEqual(
+                        self._listed_variant_channels(url, channels, params),
+                        expected.split(),
+                    )
+
+    def test_language_variant_without_matching_languages_keeps_channel_order(self):
+        channels = self._make_variant_channels(
+            # Postgres reads a bare integer in ORDER BY as a column position, so a
+            # constant rank sorts by a selected column.
+            (
+                ("Zeta", (("es-1", "es"),)),
+                ("Yankee", (("es-ES-1", "es-ES"),)),
+                ("Xray", (("es-2", "es"),)),
+                ("Alpha", (("es-ES-2", "es-ES"),)),
+            )
+        )
+        for prefix in ("", "public"):
+            url = reverse(f"kolibri:core:{prefix}channel-list")
+            with self.subTest(url=url):
+                self.assertEqual(
+                    self._listed_variant_channels(
+                        url,
+                        channels,
+                        {"base_languages": "es", "language_variant": "es-419"},
+                    ),
+                    ["Zeta", "Yankee", "Xray", "Alpha"],
+                )
+
+    def test_language_variant_orders_channel_lists_filtered_by_contents(self):
+        channels = self._make_ordered_variant_channels()
+        content.ContentNode.objects.exclude(kind=content_kinds.TOPIC).update(
+            kind=content_kinds.EXERCISE, modality=modalities.QUIZ
+        )
+        for prefix in ("", "public"):
+            url = reverse(f"kolibri:core:{prefix}channel-list")
+            for content_filter in (
+                "contains_exercise",
+                "has_exercise",
+                "contains_quiz",
+            ):
+                params = {
+                    "base_languages": "es",
+                    "language_variant": "es-419",
+                    content_filter: "true",
+                }
+                with self.subTest(url=url, params=params):
+                    self.assertEqual(
+                        self._listed_variant_channels(url, channels, params),
+                        ["coach", "es-419", "es-MX", "es", "es-ES"],
+                    )
+
+    def test_language_variant_ignored_in_channel_lists_outside_its_base_language(
+        self,
+    ):
+        channels = self._make_ordered_variant_channels()
+        url = reverse("kolibri:core:channel-list")
+        for params, expected in (
+            ({}, "coach es es-ES es-MX es-419"),
+            ({"base_languages": "en"}, "es es-419"),
+        ):
+            with self.subTest(params=params):
+                self.assertEqual(
+                    self._listed_variant_channels(
+                        url, channels, {**params, "language_variant": "es-419"}
+                    ),
+                    expected.split(),
+                )
+
+    def test_language_variant_ranks_channels_extending_the_variant(self):
+        channels = self._make_variant_channels(
+            (language_id, ((language_id, language_id),))
+            for language_id in ("zh-Hant", "zh-Hans-CN", "zh-Hans")
+        )
+        self.assertEqual(
+            self._listed_variant_channels(
+                reverse("kolibri:core:channel-list"),
+                channels,
+                {"base_languages": "zh", "language_variant": "zh-hans"},
+            ),
+            ["zh-Hans", "zh-Hans-CN", "zh-Hant"],
+        )
+
+    def test_language_variant_without_subtag_keeps_channel_order(self):
+        channels = self._make_variant_channels(
+            (language_id, ((language_id, language_id),)) for language_id in ("fr", "en")
+        )
+        self.assertEqual(
+            self._listed_variant_channels(
+                reverse("kolibri:core:channel-list"),
+                channels,
+                {"base_languages": "en,fr", "language_variant": "en"},
+            ),
+            ["fr", "en"],
+        )
+
+    @unittest.skipUnless(connection.vendor == "sqlite", "SQLite query plans")
+    def test_language_variant_channel_index_seeks(self):
+        for language_id in ("es-419", "es-MX"):
+            content.Language.objects.get_or_create(
+                id=language_id, defaults={"lang_code": "es"}
+            )
+        queryset = ChannelMetadataFilter(
+            {
+                "base_languages": "es",
+                "language_variant": "es-419",
+                "include_coach_content": "false",
+            },
+            queryset=content.ChannelMetadata.objects.all(),
+        ).qs
+        self.assertEqual(
+            queryset.explain().count(
+                "USING INDEX contentnode_tree_lang_lft_idx (tree_id=? AND lang_id=?)"
             ),
             3,
         )
