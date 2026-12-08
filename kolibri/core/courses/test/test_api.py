@@ -1,5 +1,7 @@
 import uuid
 
+from django.db import IntegrityError
+from django.db.models.signals import pre_save
 from django.urls import reverse
 from django.utils import timezone
 from le_utils.constants import content_kinds
@@ -31,6 +33,10 @@ from ..models import UnitPhase
 from ..models import UnitTestAssignment
 
 DUMMY_PASSWORD = "password"
+
+
+def raise_integrity_error(sender, **kwargs):
+    raise IntegrityError
 
 
 class CourseSessionAPITestCase(APITestCase):
@@ -193,6 +199,42 @@ class CourseSessionAPITestCase(APITestCase):
                 source_id=course_session_id,
             ).exists()
         )
+
+    def test_failed_course_session_create_leaves_no_course_session(self):
+        self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
+        pre_save.connect(raise_integrity_error, sender=models.CourseSessionAssignment)
+        self.addCleanup(
+            pre_save.disconnect,
+            raise_integrity_error,
+            sender=models.CourseSessionAssignment,
+        )
+        before = models.CourseSession.objects.count()
+
+        with self.assertRaises(IntegrityError):
+            self.post_course_session_assigned_to(self.classroom)
+
+        self.assertEqual(models.CourseSession.objects.count(), before)
+
+    def test_create_course_session_saves_repeated_group_once(self):
+        self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
+        group = LearnerGroup.objects.create(name="Group", parent=self.classroom)
+
+        response = self.client.post(
+            reverse("kolibri:core:coursesession-list"),
+            {
+                "active": True,
+                "collection": self.classroom.id,
+                "course": self.course.id,
+                "assignments": [group.id, group.id],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201)
+        assignment = models.CourseSessionAssignment.objects.get(
+            course_session_id=response.data["id"]
+        )
+        self.assertEqual(assignment.collection_id, group.id)
 
     def post_course_session_assigned_to(self, collection):
         return self.client.post(

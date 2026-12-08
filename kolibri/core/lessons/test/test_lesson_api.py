@@ -106,6 +106,51 @@ class LessonAPITestCase(APITestCase):
             models.Lesson.objects.get(title="title next"),
         )
 
+    def test_create_lesson_saves_repeated_group_once(self):
+        self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
+        group = LearnerGroup.objects.create(name="Group", parent=self.classroom)
+
+        response = self.client.post(
+            reverse("kolibri:core:lesson-list"),
+            {
+                "title": "title next",
+                "active": True,
+                "collection": self.classroom.id,
+                "assignments": [group.id, group.id],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201)
+        assignment = models.LessonAssignment.objects.get(lesson_id=response.data["id"])
+        self.assertEqual(assignment.collection_id, group.id)
+
+    def test_failed_lesson_create_leaves_no_lesson(self):
+        self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
+        pre_save.connect(raise_integrity_error, sender=models.LessonAssignment)
+        self.addCleanup(
+            pre_save.disconnect, raise_integrity_error, sender=models.LessonAssignment
+        )
+
+        with self.assertRaises(IntegrityError):
+            self.post_lesson_assigned_to(self.classroom)
+
+        self.assertFalse(models.Lesson.objects.filter(title="title next").exists())
+
+    def test_update_lesson_saves_repeated_group_once(self):
+        self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
+        group = LearnerGroup.objects.create(name="Group", parent=self.classroom)
+
+        response = self.client.patch(
+            reverse("kolibri:core:lesson-detail", kwargs={"pk": self.lesson.id}),
+            {"assignments": [group.id, group.id]},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        assignment = models.LessonAssignment.objects.get(lesson=self.lesson)
+        self.assertEqual(assignment.collection_id, group.id)
+
     def login_as_classroom_coach(self):
         coach = FacilityUser.objects.create(username="coach", facility=self.facility)
         coach.set_password(DUMMY_PASSWORD)

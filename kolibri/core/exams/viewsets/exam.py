@@ -41,6 +41,7 @@ from kolibri.core.exams.models import DraftExam
 from kolibri.core.exams.models import Exam
 from kolibri.core.exams.models import ExamAssignment
 from kolibri.core.logger.models import MasteryLog
+from kolibri.core.serializers import UniqueListField
 
 logger = logging.getLogger(__name__)
 
@@ -98,7 +99,7 @@ class ExamSerializer(ModelSerializer):
     # assignments, learner_ids, and draft are excluded from the DB values() query
     # via deferred_fields on ExamViewset. They are populated post-query by
     # consolidate() (for Exam) and serialize_draft() (for DraftExam).
-    assignments = ListField(child=AssignableCollectionField())
+    assignments = UniqueListField(child=AssignableCollectionField())
     learner_ids = ListField(
         child=PrimaryKeyRelatedField(queryset=FacilityUser.objects.all()),
         required=False,
@@ -237,41 +238,42 @@ class ExamSerializer(ModelSerializer):
         return attrs
 
     def create(self, validated_data):
-        draft = validated_data.pop("draft", True)
-        # The kind of object we create depends on whether this is a draft or not, set that here.
-        model_class = DraftExam if draft else Exam
-        if draft:
-            if "assignments" in validated_data:
-                validated_data["assignments"] = [
-                    collection.id for collection in validated_data["assignments"]
-                ]
-            if "learner_ids" in validated_data:
-                validated_data["learner_ids"] = [
-                    learner.id for learner in validated_data["learner_ids"]
-                ]
-        else:
-            collections = validated_data.pop("assignments")
-            learners = validated_data.pop("learner_ids", [])
-            # Because we need be able to override the Exam date_created with the date_created
-            # of the DraftExam, we need to set the date_created here, as we can't use auto_now_add
-            validated_data["date_created"] = now()
+        with transaction.atomic():
+            draft = validated_data.pop("draft", True)
+            # The kind of object we create depends on whether this is a draft or not, set that here.
+            model_class = DraftExam if draft else Exam
+            if draft:
+                if "assignments" in validated_data:
+                    validated_data["assignments"] = [
+                        collection.id for collection in validated_data["assignments"]
+                    ]
+                if "learner_ids" in validated_data:
+                    validated_data["learner_ids"] = [
+                        learner.id for learner in validated_data["learner_ids"]
+                    ]
+            else:
+                collections = validated_data.pop("assignments")
+                learners = validated_data.pop("learner_ids", [])
+                # Because we need be able to override the Exam date_created with the date_created
+                # of the DraftExam, we need to set the date_created here, as we can't use auto_now_add
+                validated_data["date_created"] = now()
 
-        # Create the new object
-        new_exam = model_class.objects.create(**validated_data)
+            # Create the new object
+            new_exam = model_class.objects.create(**validated_data)
 
-        if not draft:
-            # Create all of the new ExamAssignment objects for the new Exam
-            # otherwise, this has already been set in the JSON fields above
-            for collection in collections:
-                self._create_exam_assignment(exam=new_exam, collection=collection)
+            if not draft:
+                # Create all of the new ExamAssignment objects for the new Exam
+                # otherwise, this has already been set in the JSON fields above
+                for collection in collections:
+                    self._create_exam_assignment(exam=new_exam, collection=collection)
 
-            if learners:
-                adhoc_group = create_adhoc_group_for_learners(
-                    new_exam.collection, learners
-                )
-                self._create_exam_assignment(exam=new_exam, collection=adhoc_group)
+                if learners:
+                    adhoc_group = create_adhoc_group_for_learners(
+                        new_exam.collection, learners
+                    )
+                    self._create_exam_assignment(exam=new_exam, collection=adhoc_group)
 
-        return new_exam
+            return new_exam
 
     def _create_exam_assignment(self, **params):
         return ExamAssignment.objects.create(

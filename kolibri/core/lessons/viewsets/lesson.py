@@ -29,6 +29,7 @@ from kolibri.core.content.models import ContentNode
 from kolibri.core.content.utils.annotation import total_file_size
 from kolibri.core.lessons.models import Lesson
 from kolibri.core.lessons.models import LessonAssignment
+from kolibri.core.serializers import UniqueListField
 
 
 class ResourceSerializer(Serializer):
@@ -69,7 +70,7 @@ class LessonSerializer(ModelSerializer):
     )
     resources = ResourcesField(required=False)
     active = BooleanField(source="is_active", required=False)
-    assignments = ListField(child=AssignableCollectionField(), required=False)
+    assignments = UniqueListField(child=AssignableCollectionField(), required=False)
     learner_ids = ListField(
         child=PrimaryKeyRelatedField(queryset=FacilityUser.objects.all()),
         required=False,
@@ -144,20 +145,23 @@ class LessonSerializer(ModelSerializer):
             "learner_ids": ["df6308209356328f726a09aa9bd323b8"] // learner ids this lesson is directly assigned to
         }
         """
-        collections = validated_data.pop("assignments", [])
-        learners = validated_data.pop("learner_ids", [])
-        new_lesson = Lesson.objects.create(**validated_data)
+        with transaction.atomic():
+            collections = validated_data.pop("assignments", [])
+            learners = validated_data.pop("learner_ids", [])
+            new_lesson = Lesson.objects.create(**validated_data)
 
-        for collection in collections:
-            self._create_lesson_assignment(lesson=new_lesson, collection=collection)
+            for collection in collections:
+                self._create_lesson_assignment(lesson=new_lesson, collection=collection)
 
-        if learners:
-            adhoc_group = create_adhoc_group_for_learners(
-                new_lesson.collection, learners
-            )
-            self._create_lesson_assignment(lesson=new_lesson, collection=adhoc_group)
+            if learners:
+                adhoc_group = create_adhoc_group_for_learners(
+                    new_lesson.collection, learners
+                )
+                self._create_lesson_assignment(
+                    lesson=new_lesson, collection=adhoc_group
+                )
 
-        return new_lesson
+            return new_lesson
 
     def update(self, instance, validated_data):
         with transaction.atomic():

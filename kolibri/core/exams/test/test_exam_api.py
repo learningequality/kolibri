@@ -1,5 +1,7 @@
 import uuid
 
+from django.db import IntegrityError
+from django.db.models.signals import pre_save
 from django.test import override_settings
 from django.urls import reverse
 from django.utils.timezone import now
@@ -22,6 +24,10 @@ from kolibri.core.logger.models import MasteryLog
 from .. import models
 
 DUMMY_PASSWORD = "password"
+
+
+def raise_integrity_error(sender, **kwargs):
+    raise IntegrityError
 
 
 class BaseExamTest:
@@ -1020,6 +1026,42 @@ class ExamAPITestCase(BaseExamTest, APITestCase):
         self.login_as(learner)
         response = self.get_exam_detail(self.exam.id)
         self.assertEqual(response.status_code, 404)
+
+    def test_failed_exam_create_leaves_no_exam(self):
+        self.login_as_admin()
+        pre_save.connect(raise_integrity_error, sender=models.ExamAssignment)
+        self.addCleanup(
+            pre_save.disconnect, raise_integrity_error, sender=models.ExamAssignment
+        )
+        exam = self.make_basic_exam()
+        exam["assignments"] = [self.classroom.id]
+
+        with self.assertRaises(IntegrityError):
+            self.post_new_exam(exam)
+
+        self.assertExamNotExist(title=exam["title"])
+
+    def test_create_exam_saves_repeated_group_once(self):
+        self.login_as_admin()
+        group = LearnerGroup.objects.create(name="Group", parent=self.classroom)
+        exam = self.make_basic_exam()
+        exam["assignments"] = [group.id, group.id]
+
+        response = self.post_new_exam(exam)
+
+        self.assertEqual(response.status_code, 201)
+        self.assertAssignmentCollections(response.data["id"], group)
+
+    def test_update_exam_saves_repeated_group_once(self):
+        self.login_as_admin()
+        group = LearnerGroup.objects.create(name="Group", parent=self.classroom)
+
+        response = self.patch_updated_exam(
+            self.exam.id, {"assignments": [group.id, group.id]}
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertAssignmentCollections(self.exam.id, group)
 
     def post_exam_for_learners(self, *learners):
         exam = self.make_basic_exam()
