@@ -1,5 +1,6 @@
 import { render, screen, fireEvent } from '@testing-library/vue';
 import { coreString } from 'kolibri/uiText/commonCoreStrings';
+import { coachStrings } from '../../commonCoachStrings';
 import makeStore from '../../../../__tests__/utils/makeStore';
 import AssignmentDetailsModal from '../AssignmentDetailsModal';
 
@@ -22,12 +23,25 @@ const defaultProps = {
 function renderComponent(props = {}, listeners = {}) {
   return render(AssignmentDetailsModal, {
     store: makeStore(),
-    props: { ...defaultProps, ...props },
+    props: {
+      ...defaultProps,
+      ...props,
+      assignment: {
+        ...defaultProps.assignment,
+        assignments: [...defaultProps.assignment.assignments],
+        learner_ids: [...defaultProps.assignment.learner_ids],
+        ...(props.assignment || {}),
+      },
+    },
     listeners,
   });
 }
 
 describe('AssignmentDetailsModal', () => {
+  afterEach(() => {
+    AssignmentDetailsModal.computed.titleIsInvalidText = () => '';
+  });
+
   it('in new assignment mode, if data is valid, makes a request after clicking submit', async () => {
     const submitListener = jest.fn();
     renderComponent({}, { submit: submitListener });
@@ -38,18 +52,24 @@ describe('AssignmentDetailsModal', () => {
       assignments: [defaultProps.classId],
       learner_ids: [],
     };
-    const textboxes = screen.getAllByRole('textbox');
-    await fireEvent.update(textboxes[0], 'Lesson 1');
-    await fireEvent.update(textboxes[1], 'The first lesson');
+    await fireEvent.update(
+      screen.getByRole('textbox', { name: coachStrings.titleLabel$() }),
+      'Lesson 1',
+    );
+    await fireEvent.update(
+      screen.getByRole('textbox', { name: coachStrings.descriptionLabel$() }),
+      'The first lesson',
+    );
     await fireEvent.click(screen.getByRole('button', { name: coreString('saveChangesAction') }));
     expect(submitListener).toHaveBeenCalledWith(expected);
   });
 
   it('does not submit when form data is invalid', async () => {
-    const continueListener = jest.fn();
-    renderComponent({}, { continue: continueListener });
+    AssignmentDetailsModal.computed.titleIsInvalidText = () => 'Title is invalid';
+    const submitListener = jest.fn();
+    renderComponent({}, { submit: submitListener });
     await fireEvent.click(screen.getByRole('button', { name: coreString('saveChangesAction') }));
-    expect(continueListener).not.toHaveBeenCalled();
+    expect(submitListener).not.toHaveBeenCalled();
   });
 
   it('if the name has changed, makes a request after clicking submit', async () => {
@@ -57,10 +77,13 @@ describe('AssignmentDetailsModal', () => {
     renderComponent({}, { submit: submitListener });
     const expected = {
       ...defaultProps.assignment,
+      assignments: [defaultProps.classId],
       title: 'Old Lesson V2',
     };
-    const textboxes = screen.getAllByRole('textbox');
-    await fireEvent.update(textboxes[0], 'Old Lesson V2');
+    await fireEvent.update(
+      screen.getByRole('textbox', { name: coachStrings.titleLabel$() }),
+      'Old Lesson V2',
+    );
     await fireEvent.click(screen.getByRole('button', { name: coreString('saveChangesAction') }));
     expect(submitListener).toHaveBeenCalledWith(expected);
   });
@@ -70,10 +93,13 @@ describe('AssignmentDetailsModal', () => {
     renderComponent({}, { submit: submitListener });
     const expected = {
       ...defaultProps.assignment,
+      assignments: [defaultProps.classId],
       description: 'Its da remix',
     };
-    const textboxes = screen.getAllByRole('textbox');
-    await fireEvent.update(textboxes[1], 'Its da remix');
+    await fireEvent.update(
+      screen.getByRole('textbox', { name: coachStrings.descriptionLabel$() }),
+      'Its da remix',
+    );
     await fireEvent.click(screen.getByRole('button', { name: coreString('saveChangesAction') }));
     expect(submitListener).toHaveBeenCalledWith(expected);
   });
