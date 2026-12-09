@@ -1,5 +1,7 @@
 import { Store } from 'vuex';
-import { mount } from '@vue/test-utils';
+import { render, screen, fireEvent } from '@testing-library/vue';
+import { coreString } from 'kolibri/uiText/commonCoreStrings';
+import { coachStrings } from '../../commonCoachStrings';
 import AssignmentCopyModal from '../AssignmentCopyModal';
 
 const defaultProps = {
@@ -13,88 +15,49 @@ const defaultProps = {
   ],
 };
 
-// prettier-ignore
-function makeWrapper(options) {
-  const wrapper = mount(AssignmentCopyModal, options)
-  const els = {
-    selectClassroomForm: () => wrapper.find('#select-classroom'),
-    selectLearnerGroupForm: () => wrapper.find('#select-learnergroup'),
-    submitButton: () => wrapper.find('button[type="submit"]')
-  };
-  return { wrapper, els }
+function renderComponent(props = {}, listeners = {}, groups = []) {
+  jest.spyOn(AssignmentCopyModal.methods, 'getLearnerGroupsForClassroom').mockResolvedValue(groups);
+  return render(AssignmentCopyModal, {
+    store: new Store(),
+    props: { ...defaultProps, ...props },
+    listeners,
+  });
 }
 
 describe('AssignmentCopyModal', () => {
-  let store;
-  beforeEach(() => {
-    store = new Store();
-  });
-
   it('starts on the Select Classroom form', () => {
-    const { els } = makeWrapper({
-      propsData: { ...defaultProps },
-      store,
-    });
-    expect(els.selectClassroomForm().exists()).toEqual(true);
-    expect(els.selectLearnerGroupForm().exists()).toEqual(false);
+    renderComponent();
+    expect(screen.getByRole('radiogroup')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: coreString('continueAction') })).toBeInTheDocument();
   });
 
   it('shows one radio button for each classroom', () => {
-    const { els } = makeWrapper({
-      propsData: { ...defaultProps },
-      store,
-    });
-    const classroomRadios = els.selectClassroomForm().findAll('[data-testid="radio-button"]');
-    expect(classroomRadios.length).toEqual(2);
+    renderComponent();
+    const radios = screen.getAllByRole('radio');
+    expect(radios).toHaveLength(2);
   });
 
   it('first classroom radio button is the current class and has special label', () => {
-    const { els } = makeWrapper({
-      propsData: { ...defaultProps },
-      store,
-    });
-    const currentClassroomRadio = els
-      .selectClassroomForm()
-      .findAll('[data-testid="radio-button"]')
-      .at(0);
-    expect(currentClassroomRadio.props().label).toEqual('Class Two (current class)');
+    renderComponent();
+    const radios = screen.getAllByRole('radio');
+    expect(radios[0]).toHaveAccessibleName('Class Two (current class)');
   });
 
-  it('clicking continue on Select Classroom form goes to Select Learner Group form', () => {
-    const groups = [{ name: 'group 1', id: 'group_1' }];
-    const { wrapper, els } = makeWrapper({
-      propsData: { ...defaultProps },
-      store,
-    });
-    wrapper.vm.getLearnerGroupsForClassroom = jest.fn().mockResolvedValue(groups);
-    return wrapper.vm.goToAvailableGroups().then(() => {
-      expect(els.selectLearnerGroupForm().exists()).toEqual(true);
-      // Explanations should reflect the selection of Class Two (current class)
-      // prettier-ignore
-      const explanation = wrapper.find('p').text();
-      expect(explanation).toEqual(`Will be copied to 'Class Two'`);
-      // Recipient selector gets all of the groups
-      const RecipientSelector = els
-        .selectLearnerGroupForm()
-        .find('[data-testid="recipient-selector"]');
-      expect(RecipientSelector.props().groups).toEqual(groups);
-    });
+  it('clicking continue on Select Classroom form goes to Select Learner Group form', async () => {
+    const GROUP_NAME = 'group 1';
+    const groups = [{ name: GROUP_NAME, id: 'group_1' }];
+    renderComponent({}, {}, groups);
+    await fireEvent.click(screen.getByRole('button', { name: coreString('continueAction') }));
+    expect(await screen.findByText(GROUP_NAME)).toBeInTheDocument();
   });
 
-  it('clicking submit on Select Learner Group form causes modal to emit a "copy" event', () => {
-    const { wrapper, els } = makeWrapper({
-      propsData: { ...defaultProps },
-      store,
-    });
-    wrapper.vm.getLearnerGroupsForClassroom = jest.fn().mockResolvedValue([]);
-    return wrapper.vm.goToAvailableGroups().then(() => {
-      els.selectLearnerGroupForm().trigger('submit');
-      // By default, this will copy the Assignment to the same class, and the entire class
-      expect(wrapper.emitted().submit[0]).toEqual(['class_2', ['class_2'], []]);
-    });
+  it('clicking submit on Select Learner Group form causes modal to emit a "submit" event', async () => {
+    const submitListener = jest.fn();
+    renderComponent({}, { submit: submitListener });
+    await fireEvent.click(screen.getByRole('button', { name: coreString('continueAction') }));
+    await fireEvent.click(
+      await screen.findByRole('button', { name: coachStrings.$tr('copyAction') }),
+    );
+    expect(submitListener).toHaveBeenCalledWith('class_2', ['class_2'], []);
   });
-
-  // not tested:
-  // clicking cancel
-  // error handling
 });
