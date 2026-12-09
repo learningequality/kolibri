@@ -1,53 +1,54 @@
-import { mount } from '@vue/test-utils';
-import UiIcon from 'kolibri-design-system/lib/keen/UiIcon';
+import { render, screen } from '@testing-library/vue';
+import userEvent from '@testing-library/user-event';
+import { coreStrings } from 'kolibri/uiText/commonCoreStrings';
 import ProgressIcon from '../ProgressIcon';
 
-function testIcon(wrapper, expectedText) {
-  expect(wrapper.findComponent({ name: 'KTooltip' }).text().trim()).toEqual(expectedText);
-}
+const { inProgressLabel$, completedLabel$ } = coreStrings;
+
+const renderComponent = props => {
+  return render(ProgressIcon, {
+    props,
+  });
+};
 
 describe('ProgressIcon Component', () => {
-  it('should be empty when progress is < 0', async () => {
-    const wrapper = mount(ProgressIcon, {
-      propsData: {
-        // Causes a validation error
-        progress: -1.0,
-      },
+  it('should be empty when progress is < 0', () => {
+    renderComponent({
+      // Causes a validation error
+      progress: -1.0,
     });
-    await wrapper.vm.$nextTick();
-    const tooltip = wrapper.findComponent({ name: 'KTooltip' });
-    expect(wrapper.findComponent(UiIcon).element).toBeFalsy();
-    // Tooltip is still around, just nothing to trigger it.
-    expect(tooltip.text().trim()).toEqual('Completed');
+    expect(screen.queryByLabelText(inProgressLabel$())).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(completedLabel$())).not.toBeInTheDocument();
+    expect(screen.queryByText(completedLabel$())).not.toBeInTheDocument();
   });
 
   it('should show an in-progress icon when progress is between 0 and 1', async () => {
-    const wrapper = mount(ProgressIcon, {
-      propsData: {
-        progress: 0.1,
-      },
+    renderComponent({
+      progress: 0.1,
     });
-    await wrapper.vm.$nextTick();
-    testIcon(wrapper, 'In progress');
+    const icon = screen.getByLabelText(inProgressLabel$());
+    expect(icon).toBeInTheDocument();
+    await userEvent.hover(icon);
+    expect(await screen.findByText(inProgressLabel$())).toHaveClass('k-tooltip');
   });
 
   it('should show a completed icon when progress is exactly 1', async () => {
-    const wrapper = mount(ProgressIcon, {
-      propsData: {
-        progress: 1.0,
-      },
+    renderComponent({
+      progress: 1.0,
     });
-    await wrapper.vm.$nextTick();
-    testIcon(wrapper, 'Completed');
+    const icon = screen.getByLabelText(completedLabel$());
+    expect(icon).toBeInTheDocument();
+    await userEvent.hover(icon);
+    expect(await screen.findByText(completedLabel$())).toHaveClass('k-tooltip');
   });
 
   it('should show a completed icon when progress is greater than 1', async () => {
-    const wrapper = mount(ProgressIcon, {
-      propsData: {
-        progress: 2.0,
-      },
+    renderComponent({
+      progress: 2.0,
     });
-    await wrapper.vm.$nextTick();
-    testIcon(wrapper, 'Completed');
+    const icon = screen.getByLabelText(completedLabel$());
+    expect(icon).toBeInTheDocument();
+    await userEvent.hover(icon);
+    expect(await screen.findByText(completedLabel$())).toHaveClass('k-tooltip');
   });
 });
