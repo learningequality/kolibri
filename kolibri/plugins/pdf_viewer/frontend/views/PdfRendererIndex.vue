@@ -299,6 +299,9 @@
           if (this.firstPageWidth) {
             this.scale = this.viewerWidth() / (this.firstPageWidth * this.screenSizeMultiplier);
           }
+          if (this.$refs.recycleList) {
+            this.$refs.recycleList.handleResize();
+          }
         });
       },
     },
@@ -786,21 +789,6 @@
         display: none;
       }
     }
-  }
-
-  /deep/ .resize-observer {
-    position: absolute;
-    top: 0;
-    left: 0;
-    z-index: -1;
-    display: block;
-    width: 100%;
-    height: 100%;
-    overflow: hidden;
-    pointer-events: none;
-    background-color: transparent;
-    border: 0;
-    opacity: 0;
   }
 
 </style>
