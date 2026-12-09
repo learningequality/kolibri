@@ -565,10 +565,4 @@ Then access Kolibri at ``http://localhost:8080``. See `docker/README.md <https:/
 PostgreSQL for local development
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-If you want to test against PostgreSQL during local development, a *docker-compose.yml* file is provided at the repository root (listening on host port ``15432``):
-
-.. code-block:: bash
-
-  docker compose up -d postgres
-
-Then use ``make test-with-postgres`` or ``make start-foreground-with-postgres`` (defined in the root *Makefile*) to run tests or start Kolibri configured to connect to it.
+If you want to test against PostgreSQL during local development, use ``make test-with-postgres`` or ``make start-foreground-with-postgres`` (defined in the root *Makefile*). These targets start an ephemeral PostgreSQL container using *docker-compose.yml*, configure ``KOLIBRI_DATABASE_*`` to connect to it, and remove the container and volume on exit.
