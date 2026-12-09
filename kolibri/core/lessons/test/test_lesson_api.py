@@ -11,6 +11,8 @@ from kolibri.core.auth.models import Classroom
 from kolibri.core.auth.models import Facility
 from kolibri.core.auth.models import FacilityUser
 from kolibri.core.auth.models import LearnerGroup
+from kolibri.core.auth.test.helpers import create_collections_outside_classroom
+from kolibri.core.auth.test.helpers import create_superuser
 from kolibri.core.auth.test.helpers import KolibriAPITestCase as APITestCase
 from kolibri.core.auth.test.helpers import provision_device
 from kolibri.core.content.models import ChannelMetadata
@@ -158,12 +160,12 @@ class LessonAPITestCase(APITestCase):
         self.classroom.add_coach(coach)
         self.client.login(username=coach.username, password=DUMMY_PASSWORD)
 
-    def post_lesson_assigned_to(self, collection):
+    def post_lesson_assigned_to(self, collection, lesson_collection=None):
         return self.client.post(
             reverse("kolibri:core:lesson-list"),
             {
                 "title": "title next",
-                "collection": self.classroom.id,
+                "collection": (lesson_collection or self.classroom).id,
                 "assignments": [collection.id],
             },
             format="json",
@@ -225,6 +227,52 @@ class LessonAPITestCase(APITestCase):
         response = self.post_lesson_assigned_to(adhoc_group)
         self.assertEqual(response.status_code, 400)
         self.assertFalse(models.Lesson.objects.filter(title="title next").exists())
+
+    def assertLessonAssignmentRefused(self, collection, lesson_collection=None):
+        response = self.post_lesson_assigned_to(collection, lesson_collection)
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data[0]["metadata"]["field"], "assignments")
+        self.assertFalse(models.Lesson.objects.filter(title="title next").exists())
+
+    def test_logged_in_admin_lesson_create_with_assignment_outside_classroom(self):
+        self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
+        for name, collection in create_collections_outside_classroom(
+            self.facility
+        ).items():
+            with self.subTest(name):
+                self.assertLessonAssignmentRefused(collection)
+
+    def test_logged_in_admin_lesson_update_with_assignment_outside_classroom(self):
+        self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
+        for name, collection in create_collections_outside_classroom(
+            self.facility
+        ).items():
+            with self.subTest(name):
+                response = self.patch_lesson({"assignments": [collection.id]})
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.data[0]["metadata"]["field"], "assignments")
+                self.assertFalse(
+                    models.LessonAssignment.objects.filter(
+                        lesson=self.lesson, collection=collection
+                    ).exists()
+                )
+
+    def test_logged_in_admin_facility_lesson_assignments_refused(self):
+        self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
+        for collection in (self.facility, self.classroom):
+            with self.subTest(collection.name):
+                self.assertLessonAssignmentRefused(collection, self.facility)
+
+    def test_superuser_lesson_create_with_other_facility_classroom_assignment(self):
+        superuser = create_superuser(self.facility)
+        self.client.login(
+            username=superuser.username,
+            password=DUMMY_PASSWORD,
+            facility=self.facility,
+        )
+        other_facility = Facility.objects.create(name="Other")
+        other_classroom = Classroom.objects.create(name="Other", parent=other_facility)
+        self.assertLessonAssignmentRefused(other_classroom)
 
     def test_logged_in_admin_lesson_update_no_assignments(self):
         self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
