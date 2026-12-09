@@ -524,63 +524,55 @@ Another member of the team will review your code, and either ask for updates on 
 Learn more about our :ref:`dev_workflow` and :ref:`release_process`
 
 
-Development using Docker
-------------------------
+Running Kolibri with Docker
+--------------------------
 
-Engineers who are familiar with Docker can start a Kolibri instance without setting up the full JavaScript and Python development environments on the host machine.
+You can build and run the official Kolibri container image using Docker (or Podman) without setting up the full Python and JavaScript environments on your host machine.
 
-For more information, see the *docker* directory and the ``docker-*`` commands in the *Makefile*.
-
-
-Development server
-~~~~~~~~~~~~~~~~~~
-
-Start the Kolibri devserver running inside a container:
-
-.. code-block:: bash
-
-  # only needed first time
-  make docker-build-base
-
-  # takes a few mins to run pip install -e + webpack build
-  make docker-devserver
+For full details on supported environment variables, ports, and volume mounts, see *docker/README.md*, *docker/Makefile*, and the ``docker-*`` targets in the root *Makefile*.
 
 
-Building a pex file
-~~~~~~~~~~~~~~~~~~~
+Building the Docker image
+~~~~~~~~~~~~~~~~~~~~~~~~~
 
-.. note::
-  The easiest way to obtain a `pex <https://pex.readthedocs.io/en/latest/whatispex.html>`__
-  file is to submit a GitHub pull request. The
-  `pr_build_kolibri.yml <https://github.com/learningequality/kolibri/blob/develop/.github/workflows/pr_build_kolibri.yml>`__
-  GitHub Actions workflow builds the assets, and a bot comment on the pull request links to them.
-
-If you want to build and run a pex from the Kolibri code in your current local source files without relying on the GitHub Actions integration, you can run the following commands to build a pex file:
+To build the Kolibri Docker image locally from the root directory:
 
 .. code-block:: bash
 
-  make docker-whl
+  # Build using the latest released version
+  make docker-build
 
-The pex file will be generated in the ``dist/`` directory. You can run this pex
-file using the production server approach described below.
+  # Or build for a specific version
+  make docker-build-0.19.3
 
 
-Production server
-~~~~~~~~~~~~~~~~~
+Running the container
+~~~~~~~~~~~~~~~~~~~~~
 
-You can start a Kolibri instance running any pex file by setting the appropriate
-environment variables in your local copy of `docker/env.list` then running the commands:
+Kolibri requires persistent storage mounted at ``/kolibri`` and exposes port ``8080`` (main web server) and port ``8081`` (zip content server):
 
 .. code-block:: bash
 
-  # only needed first time
-  make docker-build-base
+  docker run -d \
+    -v /path/to/data:/kolibri \
+    -p 8080:8080 \
+    -p 8081:8081 \
+    ghcr.io/learningequality/kolibri:latest
 
-  # run demo server
-  make docker-demoserver
+Alternatively, from the *docker/* directory you can run the locally built image for testing with:
 
-The choice of pex file can be controlled by setting environment variables in the
-file *./docker/env.list*:
+.. code-block:: bash
 
- * ``KOLIBRI_PEX_URL``: Download URL or the string ``default``
- * ``DOCKERMNT_PEX_PATH``: Local path such as ``/docker/mnt/nameof.pex``
+  make -C docker run
+
+Then access Kolibri at ``http://localhost:8080``.
+
+
+PostgreSQL for local development
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+If you want to test against PostgreSQL during local development, a *docker-compose.yml* file is provided at the repository root:
+
+.. code-block:: bash
+
+  docker compose up -d
