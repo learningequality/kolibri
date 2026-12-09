@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/vue';
+import { render, screen, fireEvent, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { UserKinds } from 'kolibri/constants';
 import { coreStrings } from 'kolibri/uiText/commonCoreStrings';
@@ -46,8 +46,9 @@ describe('UserTable', () => {
   it('shows full name header', () => {
     renderComponent();
     const fullNameHeader = screen.getByRole('columnheader', { name: fullNameLabel$() });
-    expect(fullNameHeader).toBeInTheDocument();
-    expect(fullNameHeader).not.toHaveClass('visuallyhidden');
+    const fullNameText = within(fullNameHeader).getByText(fullNameLabel$());
+    expect(fullNameText).toBeVisible();
+    expect(fullNameText).not.toHaveClass('visuallyhidden');
   });
 
   it('shows username header', () => {

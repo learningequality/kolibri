@@ -24,7 +24,7 @@ describe('elapsed time component', () => {
 
   it('should show display a "—" if no date is passed in', () => {
     renderComponent({});
-    expect(screen.getByTestId('elapsed-time')).toHaveTextContent('—');
+    expect(screen.getByTestId('elapsed-time')).toHaveTextContent(/^—$/);
   });
 
   const pastTimeTestCases = [
@@ -71,7 +71,7 @@ describe('elapsed time component', () => {
       renderComponent({
         date: timeInPast,
       });
-      expect(screen.getByTestId('elapsed-time')).toHaveTextContent(message);
+      expect(screen.getByTestId('elapsed-time')).toHaveTextContent(new RegExp(`^${message}$`));
     },
   );
 });

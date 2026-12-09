@@ -28,8 +28,10 @@ describe('ProgressIcon Component', () => {
     });
     const icon = screen.getByLabelText(inProgressLabel$());
     expect(icon).toBeInTheDocument();
+    expect(screen.queryByText(inProgressLabel$())).not.toBeInTheDocument();
     await userEvent.hover(icon);
-    expect(await screen.findByText(inProgressLabel$())).toHaveClass('k-tooltip');
+    const tooltip = await screen.findByText(inProgressLabel$());
+    expect(tooltip).toHaveClass('k-tooltip');
   });
 
   it('should show a completed icon when progress is exactly 1', async () => {
@@ -38,8 +40,10 @@ describe('ProgressIcon Component', () => {
     });
     const icon = screen.getByLabelText(completedLabel$());
     expect(icon).toBeInTheDocument();
+    expect(screen.queryByText(completedLabel$())).not.toBeInTheDocument();
     await userEvent.hover(icon);
-    expect(await screen.findByText(completedLabel$())).toHaveClass('k-tooltip');
+    const tooltip = await screen.findByText(completedLabel$());
+    expect(tooltip).toHaveClass('k-tooltip');
   });
 
   it('should show a completed icon when progress is greater than 1', async () => {
@@ -48,7 +52,9 @@ describe('ProgressIcon Component', () => {
     });
     const icon = screen.getByLabelText(completedLabel$());
     expect(icon).toBeInTheDocument();
+    expect(screen.queryByText(completedLabel$())).not.toBeInTheDocument();
     await userEvent.hover(icon);
-    expect(await screen.findByText(completedLabel$())).toHaveClass('k-tooltip');
+    const tooltip = await screen.findByText(completedLabel$());
+    expect(tooltip).toHaveClass('k-tooltip');
   });
 });
