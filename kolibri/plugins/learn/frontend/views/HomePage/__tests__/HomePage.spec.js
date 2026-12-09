@@ -248,8 +248,23 @@ describe(`HomePage`, () => {
         }
       });
 
-      it(`the "Continue learning on your own" section is not displayed`, () => {
+      it(`the "Continue learning on your own" section is not displayed
+        even when the user also has non-classes resources in progress`, () => {
+        useDeviceSettings.mockImplementation(() =>
+          useDeviceSettingsMock({ canAccessUnassignedContent: true }),
+        );
+        useLearnerResources.mockImplementation(() =>
+          useLearnerResourcesMock({
+            resumableClassesQuizzes: CLASS_QUIZZES,
+            resumableClassesResources: CLASS_RESOURCES,
+            learnerFinishedAllClasses: true,
+            resumableContentNodes: [
+              { id: 'non-class-resource-1', title: 'Non-class resource 1', is_leaf: true },
+            ],
+          }),
+        );
         renderPage();
+        expect(querySectionHeading(continueLearningFromClassesHeader$())).toBeInTheDocument();
         expect(querySectionHeading(continueLearningOnYourOwnHeader$())).not.toBeInTheDocument();
       });
 
@@ -391,11 +406,6 @@ describe(`HomePage`, () => {
             expect(await section.findByRole('link', { name: resource.title })).toBeVisible();
           }
         });
-
-        it(`the "Continue learning from classes" section is not displayed`, () => {
-          renderPage();
-          expect(querySectionHeading(continueLearningFromClassesHeader$())).not.toBeInTheDocument();
-        });
       });
     });
   });
@@ -490,7 +500,7 @@ describe(`HomePage`, () => {
       );
       const { router } = renderPage();
       await flushPromises();
-      expect(router.currentRoute.name).not.toBe(PageNames.LIBRARY);
+      expect(router.currentRoute.path).toBe('/');
       expect(
         within(screen.getByTestId('classes')).getByRole('link', { name: enrolledClass.name }),
       ).toBeVisible();
