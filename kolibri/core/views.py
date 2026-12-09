@@ -1,13 +1,14 @@
 from urllib.parse import urlsplit
-from urllib.parse import urlunsplit
 
 from django.contrib.auth import logout
 from django.http import Http404
 from django.http import HttpResponse
+from django.http import HttpResponseBadRequest
 from django.http import HttpResponseRedirect
 from django.urls import is_valid_path
 from django.urls import reverse
 from django.urls import translate_url
+from django.utils.encoding import iri_to_uri
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.translation import check_for_language
 from django.utils.translation import gettext_lazy as _
@@ -42,22 +43,12 @@ def set_language(request):
     error.
     """
     lang_code = request.POST.get(LANGUAGE_QUERY_PARAMETER)
-    next_url = urlsplit(request.POST.get("next")) if request.POST.get("next") else None
+    next_param = request.POST.get("next")
+    try:
+        next_url = urlsplit(next_param) if next_param else None
+    except ValueError:
+        return HttpResponseBadRequest("Invalid next URL", content_type="text/plain")
     if lang_code and check_for_language(lang_code):
-        if next_url and is_valid_path(next_url.path):
-            # If it is a recognized Kolibri path, then translate it to the new language and return it.
-            next_path = urlunsplit(
-                (
-                    next_url[0],
-                    next_url[1],
-                    translate_url(next_url[2], lang_code),
-                    next_url[3],
-                    next_url[4],
-                )
-            )
-        else:
-            next_path = translate_url(reverse("kolibri:core:redirect_user"), lang_code)
-        response = HttpResponse(next_path)
         if hasattr(request, "session"):
             request.session[LANGUAGE_SESSION_KEY] = lang_code
     else:
@@ -66,23 +57,15 @@ def set_language(request):
             or get_accept_headers_language(request)
             or get_settings_language()
         )
-        if next_url and is_valid_path(next_url.path):
-            # If it is a recognized Kolibri path, then translate it using the default language code for this device
-            next_path = urlunsplit(
-                (
-                    next_url[0],
-                    next_url[1],
-                    translate_url(next_url[2], lang_code),
-                    next_url[3],
-                    next_url[4],
-                )
-            )
-        else:
-            next_path = translate_url(reverse("kolibri:core:redirect_user"), lang_code)
-        response = HttpResponse(next_path)
         if hasattr(request, "session"):
             request.session.pop(LANGUAGE_SESSION_KEY, "")
-    return response
+    if next_url and is_valid_path(next_url.path):
+        next_path = next_url._replace(
+            scheme="", netloc="", path=translate_url(next_url.path, lang_code)
+        ).geturl()
+    else:
+        next_path = translate_url(reverse("kolibri:core:redirect_user"), lang_code)
+    return HttpResponse(iri_to_uri(next_path), content_type="text/plain")
 
 
 def logout_view(request):
