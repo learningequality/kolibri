@@ -1,11 +1,14 @@
-import { shallowMount, mount, createLocalVue } from '@vue/test-utils';
+import userEvent from '@testing-library/user-event';
 import VueRouter from 'vue-router';
+import { render, screen } from '@testing-library/vue';
+import { coreStrings } from 'kolibri/uiText/commonCoreStrings';
+import { createTranslator } from 'kolibri/utils/i18n';
 
 import { PageNames } from '../../../../constants';
 import ExploreChannels from '../index';
 
-const localVue = createLocalVue();
-localVue.use(VueRouter);
+const { viewAll$ } = coreStrings;
+const { header$ } = createTranslator(ExploreChannels.name, ExploreChannels.$trs);
 
 const TEST_CHANNELS = [
   {
@@ -30,90 +33,76 @@ const TEST_CHANNELS = [
   },
 ];
 
-function getViewAllLink(wrapper) {
-  return wrapper.find('[data-testid="viewAllLink"]');
-}
-
-function getChannelsLinks(wrapper) {
-  return wrapper.findAll('[data-testid="channelLink"]');
-}
-
-function makeWrapper(propsData) {
+function renderComponent(props) {
   const router = new VueRouter({
+    mode: 'abstract',
     routes: [
-      {
-        name: PageNames.LIBRARY,
-        path: '/library',
-      },
-      {
-        name: PageNames.TOPICS_TOPIC,
-        path: '/topics/t',
-      },
+      { name: PageNames.LIBRARY, path: '/library' },
+      { name: PageNames.TOPICS_TOPIC, path: '/topics/t/:id' },
     ],
   });
-  router.push('/');
+  render(ExploreChannels, { props, routes: router });
+  return { router };
+}
 
-  return mount(ExploreChannels, {
-    propsData,
-    localVue,
-    router,
-  });
+function queryChannelLink(channel) {
+  return screen.queryByRole('link', { name: channel.name });
+}
+
+function queryViewAllLink() {
+  return screen.queryByRole('link', { name: viewAll$() });
 }
 
 describe(`ExploreChannels`, () => {
   it(`smoke test`, () => {
-    const wrapper = shallowMount(ExploreChannels);
-    expect(wrapper.exists()).toBe(true);
+    renderComponent({ channels: [] });
+    expect(screen.getByRole('heading', { name: header$() })).toBeInTheDocument();
   });
 
   describe(`when 'short' is falsy`, () => {
-    it(`all channels are displayed`, () => {
-      const wrapper = makeWrapper({ channels: TEST_CHANNELS });
-      const links = getChannelsLinks(wrapper);
-      expect(links.length).toBe(4);
-      TEST_CHANNELS.forEach((testChannel, idx) => {
-        expect(links.at(idx).text()).toBe(testChannel.name);
+    it(`shows a link to every channel`, () => {
+      renderComponent({ channels: TEST_CHANNELS });
+      TEST_CHANNELS.forEach(channel => {
+        expect(queryChannelLink(channel)).toBeInTheDocument();
       });
     });
 
-    it(`'View all' link is not displayed`, () => {
-      const wrapper = makeWrapper({ channels: TEST_CHANNELS });
-      expect(getViewAllLink(wrapper).exists()).toBe(false);
+    it(`does not show the 'View all' link`, () => {
+      renderComponent({ channels: TEST_CHANNELS });
+      expect(queryViewAllLink()).not.toBeInTheDocument();
     });
   });
 
   describe(`when 'short' is truthy`, () => {
-    it(`only first three channels are displayed`, () => {
-      const wrapper = makeWrapper({ channels: TEST_CHANNELS, short: true });
-      const links = getChannelsLinks(wrapper);
-      expect(links.length).toBe(3);
-      TEST_CHANNELS.slice(0, 3).forEach((testChannel, idx) => {
-        expect(links.at(idx).find('.title').text()).toBe(testChannel.name);
+    it(`shows links to the first three channels only`, () => {
+      renderComponent({ channels: TEST_CHANNELS, short: true });
+      TEST_CHANNELS.slice(0, 3).forEach(channel => {
+        expect(queryChannelLink(channel)).toBeInTheDocument();
       });
+      expect(queryChannelLink(TEST_CHANNELS[3])).not.toBeInTheDocument();
     });
 
-    it(`'View all' link is not displayed when there are no more than three channels`, () => {
-      const wrapper = makeWrapper({ channels: TEST_CHANNELS.slice(0, 3), short: true });
-      expect(getViewAllLink(wrapper).exists()).toBe(false);
+    it(`does not show the 'View all' link when there are no more than three channels`, () => {
+      renderComponent({ channels: TEST_CHANNELS.slice(0, 3), short: true });
+      expect(queryViewAllLink()).not.toBeInTheDocument();
     });
 
-    it(`'View all' link is displayed when there are more than three channels`, () => {
-      const wrapper = makeWrapper({ channels: TEST_CHANNELS, short: true });
-      expect(getViewAllLink(wrapper).exists()).toBe(true);
+    it(`shows the 'View all' link when there are more than three channels`, () => {
+      renderComponent({ channels: TEST_CHANNELS, short: true });
+      expect(queryViewAllLink()).toBeInTheDocument();
     });
 
-    it(`clicking 'View all' link navigates to the library page`, () => {
-      const wrapper = makeWrapper({ channels: TEST_CHANNELS, short: true });
-      getViewAllLink(wrapper).trigger('click');
-      expect(wrapper.vm.$route.name).toBe(PageNames.LIBRARY);
+    it(`clicking the 'View all' link navigates to the library page`, async () => {
+      const { router } = renderComponent({ channels: TEST_CHANNELS, short: true });
+      await userEvent.click(queryViewAllLink());
+      expect(router.currentRoute.name).toBe(PageNames.LIBRARY);
     });
   });
 
-  it(`clicking a channel navigates to the channel page`, () => {
-    const wrapper = makeWrapper({ channels: TEST_CHANNELS });
-    expect(wrapper.vm.$route.path).toBe('/');
-    getChannelsLinks(wrapper).at(0).trigger('click');
-    expect(wrapper.vm.$route.name).toBe(PageNames.TOPICS_TOPIC);
-    expect(wrapper.vm.$route.params).toEqual({ id: 'root-1' });
+  it(`clicking a channel navigates to the channel page`, async () => {
+    const { router } = renderComponent({ channels: TEST_CHANNELS });
+    await userEvent.click(queryChannelLink(TEST_CHANNELS[0]));
+    expect(router.currentRoute.name).toBe(PageNames.TOPICS_TOPIC);
+    expect(router.currentRoute.params).toEqual({ id: TEST_CHANNELS[0].root });
   });
 });
