@@ -821,6 +821,19 @@ describe(`useBaseSearch`, () => {
       expect(get(api.autoCompleteSuggestions).map(s => s.id)).toEqual(['second-result']);
     });
 
+    it('suggests no language for a language name in the label catalog', async () => {
+      ContentNodeResource.list.mockResolvedValue({
+        labels: { languages: [{ id: 'es', lang_name: 'Español' }] },
+      });
+      const api = mountSearch().getApi();
+      await Promise.resolve();
+      await Promise.resolve();
+
+      api.keyWordAutoCompleteHandler('Español');
+
+      expect(get(api.autoCompleteSuggestions)).toEqual([]);
+    });
+
     it('cancels the pending debounced fetch on unmount', () => {
       const { getApi, unmount } = mountSearch();
       ContentNodeResource.list.mockClear();

@@ -29,6 +29,7 @@ const mockTranslations = {
   captionsSubtitles: 'Captions/Subtitles',
   forBeginners: 'For Beginners',
   teacher: 'Teacher',
+  tertiary: 'التعليم العالي',
 };
 
 jest.mock('kolibri/uiText/commonCoreStrings', () => {
@@ -74,11 +75,6 @@ const mockLabels = {
     FOR_BEGINNERS: 'sccgQZDd.sAQsauuo',
     TEACHER: 'lsoCk5Uy.H&MVs7S#',
   },
-  languagesList: [
-    { id: 'en', lang_name: 'English' },
-    { id: 'es', lang_name: 'Spanish' },
-    { id: 'ar', lang_name: 'العربية' },
-  ],
 };
 
 describe('useFuzzyMetadataSearch', () => {
@@ -139,12 +135,14 @@ describe('useFuzzyMetadataSearch', () => {
       expect(match).toBeDefined();
     });
 
-    it('matches languages by name', () => {
+    it('suggests no language for a language name', () => {
+      searchableLabels.value = {
+        ...mockLabels,
+        languagesList: [{ id: 'es', lang_name: 'Spanish' }],
+      };
+      fuzzySearch = useFuzzyMetadataSearch(searchableLabels);
       const results = fuzzySearch.search('spanish');
-      expect(results.length).toBeGreaterThan(0);
-      const match = results.find(r => r.filterKey === 'languages');
-      expect(match).toBeDefined();
-      expect(match.filterValue).toBe('es');
+      expect(results).toEqual([]);
     });
 
     it('matches resources needed', () => {
@@ -186,10 +184,14 @@ describe('useFuzzyMetadataSearch', () => {
   });
 
   describe('non-Latin script matching', () => {
-    it('matches Arabic language names', () => {
-      const results = fuzzySearch.search('العربية');
-      expect(results.length).toBeGreaterThan(0);
-      const match = results.find(r => r.filterValue === 'ar');
+    it('matches Arabic labels', () => {
+      searchableLabels.value = {
+        ...mockLabels,
+        gradeLevelsList: [...mockLabels.gradeLevelsList, 'TERTIARY'],
+      };
+      fuzzySearch = useFuzzyMetadataSearch(searchableLabels);
+      const results = fuzzySearch.search('التعليم');
+      const match = results.find(r => r.filterValue === 'TERTIARY');
       expect(match).toBeDefined();
     });
   });
@@ -360,9 +362,9 @@ describe('useFuzzyMetadataSearch', () => {
     });
 
     it('returns matches unchanged when only one filter matches', () => {
-      const matches = fuzzySearch.search('spanish');
+      const matches = fuzzySearch.search('teacher');
       expect(matches).toHaveLength(1);
-      expect(fuzzySearch.autoCompleteSuggestions('spanish')).toEqual(matches);
+      expect(fuzzySearch.autoCompleteSuggestions('teacher')).toEqual(matches);
     });
   });
 
