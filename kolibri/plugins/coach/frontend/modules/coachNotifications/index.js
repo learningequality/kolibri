@@ -8,10 +8,16 @@ export default {
   namespaced: true,
   state: {
     currentClassroomId: null,
+    notificationsClassroomId: null,
     notifications: [],
+    poller: false,
   },
   mutations: {
-    SET_NOTIFICATIONS(state, notifications) {
+    SET_NOTIFICATIONS(state, payload) {
+      const notifications = Array.isArray(payload) ? payload : payload.notifications;
+      if (!Array.isArray(payload)) {
+        state.notificationsClassroomId = payload.classroomId;
+      }
       state.notifications = orderBy([...notifications], 'timestamp', ['desc']);
     },
     INSERT_NOTIFICATIONS(state, notifications) {
@@ -22,6 +28,9 @@ export default {
     },
     SET_CURRENT_CLASSROOM_ID(state, classroomId) {
       state.currentClassroomId = classroomId;
+    },
+    SET_POLLER(state, poller) {
+      state.poller = poller;
     },
   },
   getters: {
@@ -37,18 +46,17 @@ export default {
   actions: {
     stopPolling(store) {
       store.commit('SET_CURRENT_CLASSROOM_ID', '');
+      store.commit('SET_POLLER', false);
       // Need to clear out 403 error in store to prevent auth message from showing
       // in other places.
       clearError();
     },
     fetchNotificationsForClass(store, classroomId) {
-      if (!store.state.currentClassroomId) {
-        store.commit('SET_CURRENT_CLASSROOM_ID', classroomId);
-      }
+      store.commit('SET_CURRENT_CLASSROOM_ID', classroomId);
       return notificationsResource
         .list({ classroom_id: classroomId })
         .then(data => {
-          store.commit('SET_NOTIFICATIONS', data.results);
+          store.commit('SET_NOTIFICATIONS', { notifications: data.results, classroomId });
           if (!store.state.poller) {
             store.dispatch('startingPolling', { coachesPolling: data.coaches_polling });
           }
@@ -63,6 +71,7 @@ export default {
     updateNotificationsForClass(store, { classroomId, after }) {
       // stop polling if not viewing a classroom anymore
       if (!store.state.currentClassroomId) {
+        store.commit('SET_POLLER', false);
         return;
       }
       const params = {
@@ -114,6 +123,7 @@ export default {
         });
     },
     startingPolling(store, { coachesPolling }) {
+      store.commit('SET_POLLER', true);
       const timeout = 2000 * Math.min(Math.max(coachesPolling, 1), 10);
       setTimeout(() => {
         store.dispatch('updateNotificationsForClass', {

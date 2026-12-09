@@ -227,7 +227,7 @@
   import StatusSummary from '../common/status/StatusSummary.vue';
   import SparklineBar from '../common/SparklineBar.vue';
   import useUnitDetail from '../../composables/useUnitDetail';
-  import useCourseNotificationPolling from '../../composables/useCourseNotificationPolling';
+  import useNotificationRefresh from '../../composables/useNotificationRefresh';
 
   const TABS = {
     LESSONS: 'lessons',
@@ -290,7 +290,7 @@
 
       // Re-fetch when a learner activity notification arrives for this course
       // session so pre/post scores, objectives and lesson progress stay current.
-      useCourseNotificationPolling(store, courseSessionId, fetchData);
+      useNotificationRefresh(store, n => n.course_session_id === courseSessionId.value, fetchData);
 
       const { className } = useClassSummary();
       usePageTitle(() => [courseTitle.value, className.value], { hasVisibleHeading: true });

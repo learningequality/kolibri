@@ -48,7 +48,7 @@ function makeStore() {
       },
       coachNotifications: {
         namespaced: true,
-        state: { notifications: [] },
+        state: { notifications: [], notificationsClassroomId: null },
         getters: {
           maxNotificationTimestamp: state =>
             state.notifications.length > 0 ? state.notifications[0].timestamp : 0,

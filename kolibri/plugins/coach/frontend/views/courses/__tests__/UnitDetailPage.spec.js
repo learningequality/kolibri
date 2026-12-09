@@ -10,7 +10,7 @@ import { PageNames } from '../../../constants';
 import useUnitDetail, { useUnitDetailMock } from '../../../composables/useUnitDetail';
 // eslint-disable-next-line import-x/named
 import useClassSummary, { useClassSummaryMock } from '../../../composables/useClassSummary';
-import useCourseNotificationPolling from '../../../composables/useCourseNotificationPolling';
+import useNotificationRefresh from '../../../composables/useNotificationRefresh';
 import UnitDetailPage from '../UnitDetailPage.vue';
 
 const { learningObjectivesLabel$ } = coursesStrings;
@@ -22,7 +22,7 @@ const UNIT_TITLE = 'Unit 1: Cells';
 jest.mock('vue-router/composables', () => ({ useRoute: jest.fn(), useRouter: jest.fn() }));
 jest.mock('../../../store', () => ({ __esModule: true, default: { dispatch: jest.fn() } }));
 jest.mock('../../../composables/useUnitDetail');
-jest.mock('../../../composables/useCourseNotificationPolling');
+jest.mock('../../../composables/useNotificationRefresh');
 jest.mock('../../../composables/useClassSummary');
 jest.mock('../../CoachAppBarPage.vue', () => ({
   name: 'CoachAppBarPage',
@@ -117,9 +117,9 @@ describe('UnitDetailPage', () => {
     const fetchData = jest.fn();
     useUnitDetail.mockImplementation(() => useUnitDetailMock({ fetchData }));
     render(UnitDetailPage);
-    expect(useCourseNotificationPolling).toHaveBeenCalledWith(
+    expect(useNotificationRefresh).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ value: 'sess-1' }),
+      expect.any(Function),
       fetchData,
     );
   });
