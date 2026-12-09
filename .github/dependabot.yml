@@ -23,7 +23,6 @@ updates:
       jest:
         patterns:
           - "jest*"
-
   # Maintain dependencies for Python (uv)
   - package-ecosystem: "uv"
     directory: "/"
@@ -32,7 +31,6 @@ updates:
       time: "00:00"
     cooldown:
       default-days: 7
-
   # Maintain dependencies for Github Actions
   - package-ecosystem: "github-actions"
     directory: "/"
@@ -45,7 +43,6 @@ updates:
       github:
         patterns:
           - "actions/*"
-
   # Maintain dependencies for Android (Gradle)
   - package-ecosystem: "gradle"
     directory: "/platforms/android"
