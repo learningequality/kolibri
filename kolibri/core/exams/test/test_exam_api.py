@@ -1210,6 +1210,26 @@ class ExamDraftAPITestCase(BaseExamTest, APITestCase):
         self.assertEqual(response.status_code, 200)
         super().assertAssignmentCollections(response.data["id"], self.classroom)
 
+    def test_logged_in_admin_publish_draft_drops_stored_assignments_outside_classroom(
+        self,
+    ):
+        outside = create_collections_outside_classroom(self.facility)
+        self.exam.assignments = [self.classroom.id] + [c.id for c in outside.values()]
+        self.exam.save()
+        self.login_as_admin()
+        response = self.patch_updated_exam(self.exam.id, {"draft": False})
+        self.assertEqual(response.status_code, 200)
+        super().assertAssignmentCollections(response.data["id"], self.classroom)
+
+    def test_logged_in_admin_publish_facility_draft_drops_stored_assignments(self):
+        self.exam.collection = self.facility
+        self.exam.assignments = [self.facility.id, self.classroom.id]
+        self.exam.save()
+        self.login_as_admin()
+        response = self.patch_updated_exam(self.exam.id, {"draft": False})
+        self.assertEqual(response.status_code, 200)
+        super().assertAssignmentCollections(response.data["id"])
+
     def test_publish_draft_drops_stored_adhoc_group_assignment(self):
         adhoc_group = AdHocGroup.objects.create(name="adhoc", parent=self.classroom)
         self.exam.assignments = [self.classroom.id, adhoc_group.id]
