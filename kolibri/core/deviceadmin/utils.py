@@ -8,8 +8,8 @@ from django import db
 from django.conf import settings
 
 import kolibri
+from kolibri.core.deviceadmin.exceptions import DumpCheckError
 from kolibri.core.deviceadmin.exceptions import IncompatibleDatabase
-from kolibri.core.deviceadmin.exceptions import InvalidDatabaseDump
 from kolibri.utils.conf import KOLIBRI_HOME
 from kolibri.utils.time_utils import local_now
 
@@ -129,11 +129,24 @@ def _execute_dump(connection, dump):
     connection.execute("PRAGMA foreign_keys=ON")
 
 
+def _check_restored_dump(connection):
+    # Dumps end with a COMMIT, so a transaction that is still open means the
+    # file was cut short.
+    if connection.in_transaction:
+        raise DumpCheckError("the file ends before its final COMMIT")
+    # Every Kolibri database has this table, so a file without it is not a
+    # Kolibri backup, even when it is empty or valid SQL.
+    if not connection.execute(
+        "SELECT 1 FROM sqlite_master WHERE name = 'django_migrations'"
+    ).fetchone():
+        raise DumpCheckError("the file does not contain a Kolibri database")
+
+
 def _read_dump(from_file):
     """
     Reads a dump file and checks it by restoring it into a temporary database,
-    so a file that isn't a complete dump is rejected before the current
-    database is wiped.
+    so a file that can't be restored is rejected before the current database
+    is wiped.
     """
     try:
         # See: https://github.com/learningequality/kolibri/issues/2875
@@ -143,17 +156,17 @@ def _read_dump(from_file):
             connection = sqlite3.connect(os.path.join(tmp_dir, "check.sqlite3"))
             try:
                 _execute_dump(connection, dump)
-                # Dumps end with a COMMIT, so a transaction that is still open
-                # means the file was cut short.
-                complete = not connection.in_transaction
+                _check_restored_dump(connection)
             finally:
                 connection.close()
-    except (ValueError, sqlite3.Error) as e:
+    except ValueError as e:
         # ValueError includes UnicodeDecodeError, raised for files that aren't
         # text, such as a database file.
-        raise InvalidDatabaseDump(str(e)) from e
-    if not complete:
-        raise InvalidDatabaseDump("the dump ends before its final COMMIT")
+        raise DumpCheckError(f"the file is not a database backup ({e})") from e
+    except sqlite3.Error as e:
+        # This can come from the file (SQL that fails) or from the device (a
+        # full disk), so pass on SQLite's message rather than guess which.
+        raise DumpCheckError(str(e)) from e
     return dump
 
 
@@ -164,8 +177,8 @@ def dbrestore(from_file):
     Restores the database given a special database dump file containing SQL
     statements.
 
-    Raises InvalidDatabaseDump, leaving the current database as it was, if the
-    file isn't a complete dump.
+    Raises DumpCheckError, leaving the current database as it was, if the file
+    can't be restored into a temporary database first.
     """
 
     if "sqlite3" not in settings.DATABASES["default"]["ENGINE"]:

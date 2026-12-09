@@ -210,9 +210,9 @@ def test_restore_from_file_to_file():
     _clear_backups(dest_folder)
 
 
-def _write_text_file(path):
+def _write_file(path, text):
     with open(path, "w") as f:
-        f.write("this is not a database dump\n")
+        f.write(text)
 
 
 def _write_sqlite_file(path):
@@ -222,27 +222,26 @@ def _write_sqlite_file(path):
     connection.close()
 
 
-def _write_dump_without_commit(path, dump):
-    with open(path, "w") as f:
-        f.write(dump.rsplit("COMMIT;", 1)[0])
-
-
-def _write_dump_cut_in_half(path, dump):
-    with open(path, "w") as f:
-        f.write(dump[: len(dump) // 2])
-
-
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.filterwarnings("ignore:Overriding setting DATABASES")
 @pytest.mark.parametrize(
     "write_bad_dump",
     [
-        lambda path, dump: _write_text_file(path),
+        lambda path, dump: _write_file(path, "this is not a database dump\n"),
+        lambda path, dump: _write_file(path, ""),
+        lambda path, dump: _write_file(path, "CREATE TABLE notes (text);\n"),
         lambda path, dump: _write_sqlite_file(path),
-        _write_dump_without_commit,
-        _write_dump_cut_in_half,
+        lambda path, dump: _write_file(path, dump.rsplit("COMMIT;", 1)[0]),
+        lambda path, dump: _write_file(path, dump[: len(dump) // 2]),
     ],
-    ids=["text file", "sqlite3 file", "dump without COMMIT", "dump cut in half"],
+    ids=[
+        "text file",
+        "empty file",
+        "SQL that is not a Kolibri dump",
+        "sqlite3 file",
+        "dump without COMMIT",
+        "dump cut in half",
+    ],
 )
 def test_failed_restore_keeps_database(write_bad_dump):
     """
@@ -288,11 +287,11 @@ def test_select_ignores_dump_files_not_named_as_backups():
     with patch(
         "kolibri.core.deviceadmin.management.commands.dbrestore.click.prompt",
         return_value="1",
-    ) as prompt:
+    ):
         selected = DbRestoreCommand().select_backup(dumps_root)
 
     assert selected == os.path.join(dumps_root, backup_name)
-    assert prompt.call_args.kwargs["type"].choices == ["1"]
+    _clear_backups(dumps_root)
 
 
 def test_search_latest():

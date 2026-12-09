@@ -8,7 +8,7 @@ from django.core.management.base import CommandError
 import kolibri
 from kolibri.utils import server
 
-from ...exceptions import InvalidDatabaseDump
+from ...exceptions import DumpCheckError
 from ...utils import dbrestore
 from ...utils import default_backup_folder
 from ...utils import get_dtm_from_backup_name
@@ -133,10 +133,10 @@ class Command(BaseCommand):
 
         try:
             dbrestore(use_backup)
-        except InvalidDatabaseDump as e:
+        except DumpCheckError as e:
             raise CommandError(
                 f"Could not restore from {use_backup}, so the database was not "
-                f"changed. The file is not a complete database backup: {e}"
+                f"changed: {e}"
             ) from e
 
         self.stdout.write(self.style.SUCCESS(f"Restored database from: {use_backup}"))

@@ -2,5 +2,5 @@ class IncompatibleDatabase(Exception):
     pass
 
 
-class InvalidDatabaseDump(Exception):
+class DumpCheckError(Exception):
     pass
