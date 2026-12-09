@@ -101,6 +101,14 @@ describe('appError', () => {
         expect(error.value).toBeNull();
         expect(heartbeat.setReloadOnReconnect).toHaveBeenCalledWith(true);
       });
+
+      it('does not clear a pending reload when reloadOnReconnect is not passed', () => {
+        const apiError = new Error('Disconnected');
+        apiError.response = { status: 0 };
+        handleApiError({ error: apiError });
+        expect(error.value).toBeNull();
+        expect(heartbeat.setReloadOnReconnect).not.toHaveBeenCalled();
+      });
     });
   });
 });
