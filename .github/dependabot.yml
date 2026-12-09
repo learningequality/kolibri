@@ -62,4 +62,4 @@ updates:
         patterns:
           - "junit:junit"
           - "org.robolectric:*"
-          - "org.mockito:mockito-core"   
+          - "org.mockito:mockito-core"
