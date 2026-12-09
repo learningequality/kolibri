@@ -525,11 +525,11 @@ Learn more about our :ref:`dev_workflow` and :ref:`release_process`
 
 
 Running Kolibri with Docker
---------------------------
+---------------------------
 
 You can build and run the official Kolibri container image using Docker (or Podman) without setting up the full Python and JavaScript environments on your host machine.
 
-For full details on supported environment variables, ports, and volume mounts, see *docker/README.md*, *docker/Makefile*, and the ``docker-*`` targets in the root *Makefile*.
+For full details on supported environment variables, ports, and volume mounts, see `docker/README.md <https://github.com/learningequality/kolibri/blob/develop/docker/README.md>`__, *docker/Makefile*, and the ``docker-*`` targets in the root *Makefile*.
 
 
 Building the Docker image
@@ -549,30 +549,26 @@ To build the Kolibri Docker image locally from the root directory:
 Running the container
 ~~~~~~~~~~~~~~~~~~~~~
 
-Kolibri requires persistent storage mounted at ``/kolibri`` and exposes port ``8080`` (main web server) and port ``8081`` (zip content server):
+From the repository root, run the locally built image (ports ``8080`` and ``8081`` are exposed and ``/tmp/kolibri-test`` is mounted to ``/kolibri``):
 
 .. code-block:: bash
 
-  docker run -d \
-    -v /path/to/data:/kolibri \
-    -p 8080:8080 \
-    -p 8081:8081 \
-    ghcr.io/learningequality/kolibri:latest
-
-Alternatively, from the *docker/* directory you can run the locally built image for testing with:
-
-.. code-block:: bash
-
+  # Run the latest build
   make -C docker run
 
-Then access Kolibri at ``http://localhost:8080``.
+  # Or run a specific versioned build
+  make -C docker run KOLIBRI_VERSION=0.19.3
+
+Then access Kolibri at ``http://localhost:8080``. See `docker/README.md <https://github.com/learningequality/kolibri/blob/develop/docker/README.md>`__ for running with custom volume mounts, ports, or environment variables.
 
 
 PostgreSQL for local development
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-If you want to test against PostgreSQL during local development, a *docker-compose.yml* file is provided at the repository root:
+If you want to test against PostgreSQL during local development, a *docker-compose.yml* file is provided at the repository root (listening on host port ``15432``):
 
 .. code-block:: bash
 
-  docker compose up -d
+  docker compose up -d postgres
+
+Then use ``make test-with-postgres`` or ``make start-foreground-with-postgres`` (defined in the root *Makefile*) to run tests or start Kolibri configured to connect to it.
