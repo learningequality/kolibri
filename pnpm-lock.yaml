@@ -772,9 +772,6 @@ importers:
       vue-observe-visibility:
         specifier: ^1.0.0
         version: 1.0.0
-      vue-resize:
-        specifier: ^1.0.1
-        version: 1.0.1(vue@2.7.16)
       web-streams-polyfill:
         specifier: 'catalog:'
         version: 4.2.0
@@ -10009,11 +10006,6 @@ packages:
 
   vue-observe-visibility@1.0.0:
     resolution: {integrity: sha512-s5TFh3s3h3Mhd3jaz3zGzkVHKHnc/0C/gNr30olO99+yw2hl3WBhK3ng3/f9OF+qkW4+l7GkmwfAzDAcY3lCFg==}
-
-  vue-resize@1.0.1:
-    resolution: {integrity: sha512-z5M7lJs0QluJnaoMFTIeGx6dIkYxOwHThlZDeQnWZBizKblb99GSejPnK37ZbNE/rVwDcYcHY+Io+AxdpY952w==}
-    peerDependencies:
-      vue: ^2.6.0
 
   vue-router@3.6.5:
     resolution: {integrity: sha512-VYXZQLtjuvKxxcshuRAwjHnciqZVoXAjTjcqBTz4rKc8qih9g9pI3hbDjmqXaHdgL3v8pV6P8Z335XvHzESxLQ==}
@@ -20124,11 +20116,6 @@ snapshots:
       deepmerge: 4.3.1
 
   vue-observe-visibility@1.0.0: {}
-
-  vue-resize@1.0.1(vue@2.7.16):
-    dependencies:
-      '@babel/runtime': 7.29.15
-      vue: 2.7.16
 
   vue-router@3.6.5(vue@2.7.16):
     dependencies:

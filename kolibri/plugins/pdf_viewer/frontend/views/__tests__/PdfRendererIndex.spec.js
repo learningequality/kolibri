@@ -12,7 +12,7 @@ jest.mock('pdfjs-dist/legacy/build/pdf', () => require('../__mocks__/pdfjsMock')
 jest.mock('lodash/debounce', () => fn => fn);
 jest.mock('lodash/throttle', () => fn => fn);
 
-const { zoomIn$, zoomOut$ } = coreStrings;
+const { zoomIn$, zoomOut$, bookmarksLabel$ } = coreStrings;
 
 const DUMMY_PDF_URL = 'http://localhost:8000/test.pdf';
 
@@ -325,6 +325,24 @@ describe('PdfRendererIndex', () => {
 
       // Verifies behavioral effect: the click actually decreased the scale value!
       expect(vm.scale).toBeLessThan(zoomedScale);
+    });
+  });
+
+  describe('Bookmarks sidebar', () => {
+    it('re-lays out the pages when the sidebar is toggled', async () => {
+      mockPDFJS.PdfDocument.getOutline.mockResolvedValueOnce([
+        { title: 'Chapter 1', dest: [], items: [] },
+      ]);
+      await loadPdfContainer();
+      // The sidebar changes the scroller's width without a window resize, and
+      // jsdom has no ResizeObserver, so only an explicit re-layout reaches it.
+      const onResize = jest.fn();
+      vm.$refs.recycleList.$on('resize', onResize);
+
+      await fireEvent.click(screen.getByRole('button', { name: bookmarksLabel$() }));
+      await global.flushPromises();
+
+      expect(onResize).toHaveBeenCalled();
     });
   });
 
