@@ -8,9 +8,11 @@ from django.core.management.base import CommandError
 import kolibri
 from kolibri.utils import server
 
+from ...exceptions import InvalidDatabaseDump
 from ...utils import dbrestore
 from ...utils import default_backup_folder
 from ...utils import get_dtm_from_backup_name
+from ...utils import is_backup_name
 from ...utils import search_latest
 
 logger = logging.getLogger(__name__)
@@ -77,9 +79,7 @@ class Command(BaseCommand):
         """
         backups = []
         if os.path.exists(dumps_root):
-            backups = os.listdir(dumps_root)
-            backups = filter(lambda f: f.endswith(".dump"), backups)
-            backups = list(backups)
+            backups = [f for f in os.listdir(dumps_root) if is_backup_name(f)]
             backups.sort(key=get_dtm_from_backup_name, reverse=True)
             backups = backups[:10]  # don't show more than 10 backups
 
@@ -131,6 +131,12 @@ class Command(BaseCommand):
         if not os.path.isfile(use_backup):
             raise CommandError(f"Couldn't find: {use_backup}")
 
-        dbrestore(use_backup)
+        try:
+            dbrestore(use_backup)
+        except InvalidDatabaseDump as e:
+            raise CommandError(
+                f"Could not restore from {use_backup}, so the database was not "
+                f"changed. The file is not a complete database backup: {e}"
+            ) from e
 
         self.stdout.write(self.style.SUCCESS(f"Restored database from: {use_backup}"))

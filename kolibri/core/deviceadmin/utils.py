@@ -1,12 +1,15 @@
 import logging
 import os
 import re
+import sqlite3
+import tempfile
 
 from django import db
 from django.conf import settings
 
 import kolibri
 from kolibri.core.deviceadmin.exceptions import IncompatibleDatabase
+from kolibri.core.deviceadmin.exceptions import InvalidDatabaseDump
 from kolibri.utils.conf import KOLIBRI_HOME
 from kolibri.utils.time_utils import local_now
 
@@ -40,12 +43,21 @@ def get_backup_files():
     return backups
 
 
+_BACKUP_NAME = re.compile(r"^db\-v[^_]+_(?P<dtm>[\d\-_]+).*\.dump$")
+
+
+def is_backup_name(fname):
+    """
+    Tells us if a file is named like our automated backups
+    """
+    return _BACKUP_NAME.search(fname) is not None
+
+
 def get_dtm_from_backup_name(fname):
     """
     Returns the date time string from our automated backup filenames
     """
-    p = re.compile(r"^db\-v[^_]+_(?P<dtm>[\d\-_]+).*\.dump$")
-    m = p.search(fname)
+    m = _BACKUP_NAME.search(fname)
     if m:
         label = m.groups("dtm")[0]
         date = label.split("_")[0]
@@ -111,16 +123,55 @@ def dbbackup(old_version, dest_folder=None):
     return backup_path
 
 
+def _execute_dump(connection, dump):
+    connection.execute("PRAGMA foreign_keys=OFF")
+    connection.executescript(dump)
+    connection.execute("PRAGMA foreign_keys=ON")
+
+
+def _read_dump(from_file):
+    """
+    Reads a dump file and checks it by restoring it into a temporary database,
+    so a file that isn't a complete dump is rejected before the current
+    database is wiped.
+    """
+    try:
+        # See: https://github.com/learningequality/kolibri/issues/2875
+        with open(from_file, **KWARGS_IO_READ) as f:
+            dump = f.read()
+        with tempfile.TemporaryDirectory(dir=KOLIBRI_HOME) as tmp_dir:
+            connection = sqlite3.connect(os.path.join(tmp_dir, "check.sqlite3"))
+            try:
+                _execute_dump(connection, dump)
+                # Dumps end with a COMMIT, so a transaction that is still open
+                # means the file was cut short.
+                complete = not connection.in_transaction
+            finally:
+                connection.close()
+    except (ValueError, sqlite3.Error) as e:
+        # ValueError includes UnicodeDecodeError, raised for files that aren't
+        # text, such as a database file.
+        raise InvalidDatabaseDump(str(e)) from e
+    if not complete:
+        raise InvalidDatabaseDump("the dump ends before its final COMMIT")
+    return dump
+
+
 def dbrestore(from_file):
     """
     Sqlite3 only
 
     Restores the database given a special database dump file containing SQL
     statements.
+
+    Raises InvalidDatabaseDump, leaving the current database as it was, if the
+    file isn't a complete dump.
     """
 
     if "sqlite3" not in settings.DATABASES["default"]["ENGINE"]:
         raise IncompatibleDatabase()
+
+    dump = _read_dump(from_file)
 
     dst_file = settings.DATABASES["default"]["NAME"]
 
@@ -134,12 +185,8 @@ def dbrestore(from_file):
     else:
         logger.info("In memory database, not truncating: %s", dst_file)
 
-    # See: https://github.com/learningequality/kolibri/issues/2875
-    with open(from_file, **KWARGS_IO_READ) as f:
-        db.connections["default"].connect()
-        db.connections["default"].connection.execute("PRAGMA foreign_keys=OFF")
-        db.connections["default"].connection.executescript(f.read())
-        db.connections["default"].connection.execute("PRAGMA foreign_keys=ON")
+    db.connections["default"].connect()
+    _execute_dump(db.connections["default"].connection, dump)
 
     # Finally, it's okay to import models and open database connections.
     # We need this to avoid generating records with identical 'Instance ID'
