@@ -323,18 +323,14 @@ class FacilityUserSerializer(serializers.ModelSerializer):
             )
         self._validate_extra_demographics(attrs, facility)
 
-        # if obj doesn't exist, return data
-        try:
-            obj = FacilityUser.objects.get(username__iexact=username, facility=facility)
-        except FacilityUser.DoesNotExist:
-            return attrs
-        # if we are updating object, and this `instance` is the same object, return data
-        if self.instance and obj.id == self.instance.id:
-            return attrs
-        raise serializers.ValidationError(
-            "An account with that username already exists.",
-            code=error_constants.USERNAME_ALREADY_EXISTS,
-        )
+        if username is not None and FacilityUser.objects.is_username_taken(
+            username, facility, exclude_user=self.instance
+        ):
+            raise serializers.ValidationError(
+                "An account with that username already exists.",
+                code=error_constants.USERNAME_ALREADY_EXISTS,
+            )
+        return attrs
 
 
 class DeletedFacilityUserSerializer(FacilityUserSerializer):
@@ -432,8 +428,7 @@ class FacilitySearchUsernameViewSet(BaseValuesViewset):
         # A facility that requires a password must not disclose user ids, nor
         # let a prefix search enumerate its usernames (#9512).
         username = request.query_params.get("search", None)
-        # Usernames are unique case-insensitively (#11739).
-        if filterset.qs.filter(username__iexact=username).exists():
+        if filterset.qs.is_username_taken(username, facility):
             return Response([{"username": username, "id": None}])
         return Response([])
 

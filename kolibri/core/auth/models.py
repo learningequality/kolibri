@@ -746,11 +746,22 @@ class FacilityUserQuerySet(SyncableModelQuerySet):
         Session.delete_all_sessions(user_ids)
         return result
 
+    def is_username_taken(self, username, facility, exclude_user=None):
+        """
+        Whether a live user in the facility has this username, ignoring case
+        (#11739). More than one can, as sync and restores don't check for it.
+        """
+        users = self.filter(
+            username__iexact=username, facility=facility, date_deleted__isnull=True
+        )
+        if exclude_user is not None:
+            users = users.exclude(id=exclude_user.id)
+        return users.exists()
 
-class BaseFacilityUserModelManager(SyncableModelManager, UserManager):
-    def get_queryset(self):
-        return FacilityUserQuerySet(self.model, using=self._db)
 
+class BaseFacilityUserModelManager(
+    SyncableModelManager.from_queryset(FacilityUserQuerySet), UserManager
+):
     def create_user(self, username, email=None, password=None, **extra_fields):
         """
         Creates and saves a User with the given username.
@@ -759,9 +770,7 @@ class BaseFacilityUserModelManager(SyncableModelManager, UserManager):
             raise ValueError("The given username must be set")
         if extra_fields.get("facility") is None:
             extra_fields["facility"] = Facility.get_default_facility()
-        if self.filter(
-            username__iexact=username, facility=extra_fields["facility"]
-        ).exists():
+        if self.is_username_taken(username, extra_fields["facility"]):
             raise ValidationError("An account with that username already exists")
         user = self.model(username=username, password=password, **extra_fields)
         user.full_clean()

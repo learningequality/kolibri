@@ -81,8 +81,7 @@ class UsernameAvailableView(views.APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
-        try:
-            FacilityUser.objects.get(username__iexact=username, facility=facility_id)
+        if FacilityUser.objects.is_username_taken(username, facility_id):
             return Response(
                 [
                     {
@@ -95,8 +94,7 @@ class UsernameAvailableView(views.APIView):
                 ],
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        except ObjectDoesNotExist:
-            return Response(True, status=status.HTTP_200_OK)
+        return Response(True, status=status.HTTP_200_OK)
 
 
 class UserIdParamSerializer(serializers.Serializer):
