@@ -324,6 +324,8 @@ def lazy_import_callback(value):
     is internal to Kolibri, and also because the module may not be available
     in some contexts.
     """
+    if isinstance(value, LazyImportFunction):
+        return value
     if not isinstance(value, str):
         raise VdtValueError(value)
     try:
@@ -1022,7 +1024,7 @@ def read_options_file(ini_filename="options.ini"):
 
     ini_path = os.path.join(KOLIBRI_HOME, ini_filename)
 
-    conf = ConfigObj(ini_path, configspec=get_configspec())
+    conf = ConfigObj(ini_path, configspec=get_configspec(), encoding="utf-8")
 
     # Check for use of deprecated options
     for section, opts in option_spec.items():
@@ -1124,11 +1126,21 @@ def update_options_file(section, key, value, ini_filename="options.ini"):
     # check for any errors with the provided value, and abort
     validation = conf.validate(_get_validator(), preserve_errors=True)
     if validation is not True:
-        error = validation.get(section, {}).get(key) or "unknown error"
-        raise ValueError(f"Unable to set {key} in {ini_filename}: {error}")
+        errors = "; ".join(
+            f"{optname}: {error}"
+            for _, optname, error in flatten_errors(conf, validation)
+        )
+        raise ValueError(f"Unable to set {key} in {ini_filename}: {errors}")
 
     # write the settings file back to disk
-    conf.write()
+    raw_conf = ConfigObj(conf.filename, encoding="utf-8")
+    raw_section = raw_conf.setdefault(section, {})
+    for alias in (
+        option_spec.get(section, {}).get(key, {}).get("deprecated_aliases", ())
+    ):
+        raw_section.pop(alias, None)
+    raw_section[key] = value
+    raw_conf.write()
 
     logger.warning(
         "Options file %s has been updated; server restart is required before change will take effect.",
