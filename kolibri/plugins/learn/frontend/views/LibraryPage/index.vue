@@ -42,6 +42,7 @@
             v-if="!isLocalLibraryEmpty || deviceId"
             ref="searchBar"
             data-testid="library-search-bar"
+            :deviceId="deviceId"
           />
 
           <HorizontalFilterPills
