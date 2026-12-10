@@ -47,8 +47,6 @@ export function handleApiError({ error: err, reloadOnReconnect = false, shouldTh
     if (!get(connected)) {
       // Do not log errors for disconnections, as it disrupts the user experience
       // and should already be being handled by our disconnection overlay.
-      // Only request a reload when the caller asks for one, so that a later
-      // call passing no reloadOnReconnect does not clear a pending reload.
       if (reloadOnReconnect) {
         heartbeat.setReloadOnReconnect(true);
       }
