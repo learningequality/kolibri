@@ -339,6 +339,13 @@ describe('HorizontalFilterPills', () => {
       });
       expect(screen.queryByRole('button', { name: allFilters$() })).not.toBeInTheDocument();
     });
+
+    it('is not rendered when only language labels remain', () => {
+      renderComponent({
+        searchableLabels: ref({ learning_activities: [], categories: [], languages: ['es'] }),
+      });
+      expect(screen.queryByRole('button', { name: allFilters$() })).not.toBeInTheDocument();
+    });
   });
 
   describe('clear all', () => {

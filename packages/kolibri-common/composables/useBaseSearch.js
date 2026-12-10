@@ -185,9 +185,10 @@ export const searchKeys = [
   'categories',
   'learner_needs',
   'accessibility_labels',
-  'languages',
   'grade_levels',
 ];
+
+const staleQueryKeys = ['channels', 'languages'];
 
 export default function useBaseSearch({
   descendant,
@@ -197,7 +198,9 @@ export default function useBaseSearch({
   reloadOnDescendantChange = true,
   fetchContentNodeProgress,
   announceResults = false,
+  searchLanguages = false,
 }) {
+  const termKeys = searchLanguages ? [...searchKeys, 'languages'] : searchKeys;
   const route = useRoute();
   const router = useRouter();
 
@@ -220,7 +223,7 @@ export default function useBaseSearch({
     get() {
       const searchTerms = {};
       const query = route.query;
-      for (const key of searchKeys) {
+      for (const key of termKeys) {
         const obj = {};
         if (query[key]) {
           for (const value of query[key].split(',')) {
@@ -234,7 +237,10 @@ export default function useBaseSearch({
     },
     set(value) {
       const query = { ...route.query };
-      for (const key of searchKeys) {
+      for (const key of staleQueryKeys) {
+        delete query[key];
+      }
+      for (const key of termKeys) {
         const val = Object.keys(value[key] || {})
           .filter(Boolean)
           .join(',');
@@ -274,10 +280,12 @@ export default function useBaseSearch({
 
   function _setAvailableLabels(searchableLabels) {
     if (searchableLabels) {
-      set(labels, {
-        ...searchableLabels,
-        languages: searchableLabels.languages ? searchableLabels.languages.map(l => l.id) : [],
-      });
+      set(
+        labels,
+        searchLanguages
+          ? { ...searchableLabels, languages: (searchableLabels.languages || []).map(l => l.id) }
+          : searchableLabels,
+      );
     }
   }
 
@@ -305,7 +313,7 @@ export default function useBaseSearch({
   function createSearchGetParams() {
     const getParams = createBaseSearchGetParams();
     const terms = get(searchTerms);
-    for (const key of searchKeys) {
+    for (const key of termKeys) {
       const keys = Object.keys(terms[key]);
       if (keys.length) {
         getParams[key] = keys;
@@ -664,7 +672,7 @@ export default function useBaseSearch({
           resourcesNeeded: _generateResourcesNeeded(labels.learner_needs, get(hasRole)),
           gradeLevelsList: _generateGradeLevelsList(labels.grade_levels || []),
           accessibilityOptionsList: _generateAccessibilityOptionsList(labels.accessibility_labels),
-          languagesList: _sortLanguagesByUiMatch(labels.languages || []),
+          languagesList: searchLanguages ? _sortLanguagesByUiMatch(labels.languages || []) : [],
         });
       })
       .catch(err => {
