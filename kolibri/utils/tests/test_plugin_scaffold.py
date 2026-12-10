@@ -267,6 +267,19 @@ def test_single_page_app_frontend_and_api_files(tmp_path):
     assert "urls['kolibri:kolibri_my_thing_plugin:my_thing']" in side_nav
 
 
+def test_single_page_app_views_uses_class_decorator(tmp_path):
+    """The scaffolded views.py must use @cache_no_user_data as a class decorator,
+    not through method_decorator (#16258)."""
+    _scaffold(tmp_path, MODE_PACKAGE, SINGLE_PAGE_APP)
+    pkg = tmp_path / "kolibri-my-thing-plugin" / "kolibri_my_thing_plugin"
+    views = (pkg / "views.py").read_text()
+    assert "method_decorator" not in views, (
+        "views.py.tmpl still uses method_decorator, but cache_no_user_data is a class decorator"
+    )
+    assert "@cache_no_user_data" in views
+
+
+
 def test_sandboxed_content_viewer_builds_and_registers_its_handler(tmp_path):
     _scaffold(tmp_path, MODE_PACKAGE, SANDBOXED_CONTENT_VIEWER)
     outer = tmp_path / "kolibri-my-thing-plugin"
