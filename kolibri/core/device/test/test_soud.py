@@ -176,7 +176,6 @@ class SoudRequestSyncHookHandlerTestCase(TestCase):
         self.assertEqual(queue.updated, updated)
 
 
-@mute_signals(post_save)
 class SoudExecuteSyncsTestCase(TestCase):
     databases = "__all__"
 
