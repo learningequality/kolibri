@@ -101,9 +101,6 @@ describe('client', () => {
       consoleErrorSpy.mockRestore();
     });
 
-    // Reproduces the scenario from the issue: the session endpoint fails at
-    // the network level, and callers pass their rejections from other
-    // requests to handleApiError in the given order.
     async function disconnectAndHandle(...reloadFlags) {
       sessionUnreachable = true;
       await heartbeat.startPolling();
