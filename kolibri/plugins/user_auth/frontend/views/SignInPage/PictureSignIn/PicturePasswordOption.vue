@@ -184,6 +184,7 @@
     flex: 1;
     align-items: center;
     justify-content: center;
+    min-width: 0;
     padding: 12px;
     color: var(--tokens-annotation);
     cursor: pointer;
@@ -272,11 +273,11 @@
   }
 
   .icon-label {
+    align-self: stretch;
     margin: 0 -8px;
     font-size: 14px;
     font-weight: normal;
     text-align: center;
-    word-break: break-word;
     overflow-wrap: break-word;
   }
 
