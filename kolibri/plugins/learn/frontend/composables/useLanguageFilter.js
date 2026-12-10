@@ -1,4 +1,4 @@
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { get } from '@vueuse/core';
 import { useRoute, useRouter } from 'vue-router/composables';
 import useMinimumKolibriVersion from 'kolibri/composables/useMinimumKolibriVersion';
@@ -8,6 +8,12 @@ import { currentDeviceData } from './useDevices';
 
 const { isMinimumKolibriVersion } = useMinimumKolibriVersion(0, 21);
 
+const seedingBaseLanguages = ref(null);
+
+export function setSeedingBaseLanguages(value) {
+  seedingBaseLanguages.value = value;
+}
+
 export default function useLanguageFilter() {
   const route = useRoute();
   const router = useRouter();
@@ -16,7 +22,10 @@ export default function useLanguageFilter() {
 
   const baseLanguages = computed(() => {
     const value = route.query.base_languages;
-    return typeof value === 'string' ? value : get(languagePreference);
+    if (typeof value === 'string') {
+      return value;
+    }
+    return get(seedingBaseLanguages) ?? get(languagePreference);
   });
 
   function canFilterByBaseLanguage(device) {
