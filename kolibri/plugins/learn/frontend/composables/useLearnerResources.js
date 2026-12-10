@@ -43,10 +43,20 @@ function _cacheLessonResources(lesson) {
   for (const resource of lesson.resources) {
     if (resource.contentnode && resource.contentnode.content_id) {
       ContentNodeResource.cacheData(resource.contentnode);
-      setContentNodeProgress({
+      const progressData = {
         content_id: resource.contentnode.content_id,
         progress: resource.progress,
-      });
+      };
+      if (resource.total_questions !== undefined) {
+        progressData.total_questions = resource.total_questions;
+      }
+      if (resource.num_question_answered !== undefined) {
+        progressData.num_question_answered = resource.num_question_answered;
+      }
+      if (resource.num_question_answered_correctly !== undefined) {
+        progressData.num_question_answered_correctly = resource.num_question_answered_correctly;
+      }
+      setContentNodeProgress(progressData);
     }
   }
 }
