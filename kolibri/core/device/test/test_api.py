@@ -10,7 +10,6 @@ from unittest.mock import patch
 import ifaddr
 from django.conf import settings
 from django.contrib.auth import SESSION_KEY
-from django.core.exceptions import ValidationError
 from django.urls import reverse
 from django.utils import timezone
 from morango.constants import transfer_statuses
@@ -570,13 +569,25 @@ class DeviceNameTestCase(APITestCase):
         mock_update_zeroconf.assert_called_once_with()
 
     def test_device_name_max_length(self):
-        with self.assertRaises(ValidationError):
-            exceeds_max_length_name = {"name": "a" * 60}
-            self.client.patch(
-                reverse("kolibri:core:devicename"),
-                exceeds_max_length_name,
-                format="json",
-            )
+        name_before = DeviceSettings.objects.get().name
+        response = self.client.patch(
+            reverse("kolibri:core:devicename"),
+            {"name": "a" * 60},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(response.data[0]["id"], "MAX_LENGTH")
+        self.assertEqual(response.data[0]["metadata"]["field"], "name")
+        self.assertEqual(DeviceSettings.objects.get().name, name_before)
+
+    def test_device_name_null(self):
+        name_before = DeviceSettings.objects.get().name
+        response = self.client.patch(
+            reverse("kolibri:core:devicename"), {"name": None}, format="json"
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(response.data[0]["metadata"]["field"], "name")
+        self.assertEqual(DeviceSettings.objects.get().name, name_before)
 
 
 class UserSyncStatusTestCase(APITestCase):

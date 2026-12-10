@@ -4307,6 +4307,20 @@ class RoleAPITestCase(APITestCase):
         response = self.client.post(url, data, format="json")
         self.assertEqual(response.status_code, 400)
 
+    def test_single_create_learnergroup_role_rejected(self):
+        url = reverse("kolibri:core:role-list")
+        data = {
+            "user": self.user1.id,
+            "collection": self.lg.id,
+            "kind": role_kinds.COACH,
+        }
+        response = self.client.post(url, data, format="json")
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data[0]["id"], "INVALID")
+        self.assertFalse(
+            models.Role.objects.filter(user=self.user1, collection=self.lg).exists()
+        )
+
     def test_bulk_create_query_count_does_not_scale(self):
         """Verify our serializer's validate/create use O(1) queries, not O(N)."""
         url = reverse("kolibri:core:role-list")
