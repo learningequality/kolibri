@@ -521,15 +521,14 @@ CSP_SCRIPT_SRC = (
 # and the Aphrodite CSS in JS library generates inline styles
 CSP_STYLE_SRC = (*CSP_DEFAULT_SRC, "'unsafe-inline'")
 
+
 def get_zip_content_csp_sources(zip_content_origin):
     """
     Return CSP source tuple for the configured ZIP_CONTENT_ORIGIN option.
     """
-    if isinstance(zip_content_origin, int) and not isinstance(
-        zip_content_origin, bool
-    ):
+    if type(zip_content_origin) is int:
         # A port means the zipcontent host is whichever host the browser used.
-        return ("*:{}".format(zip_content_origin),)
+        return (f"*:{zip_content_origin}",)
     if zip_content_origin:
         # An explicit origin has been specified, just allow that as the iframe source.
         return (zip_content_origin,)
