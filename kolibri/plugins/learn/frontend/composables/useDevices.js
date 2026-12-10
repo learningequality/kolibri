@@ -101,11 +101,13 @@ export function currentDeviceData() {
   const instanceId = computedDevice(routingDeviceId, device => device.instance_id);
   const baseurl = computedDevice(routingDeviceId, device => device.base_url);
   const deviceName = computedDevice(routingDeviceId, device => device.device_name);
+  const kolibriVersion = computedDevice(routingDeviceId, device => device.kolibri_version);
 
   return {
     instanceId,
     baseurl,
     deviceName,
+    kolibriVersion,
   };
 }
 
