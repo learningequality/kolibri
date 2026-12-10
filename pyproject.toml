@@ -115,13 +115,13 @@ test = [
     "parameterized==0.8.1",
     # Morango falls back to pure-Python RSA without this.
     "cryptography>=40",
-    "drf-yasg==1.21.7; python_version >= '3.8'",
 ]
 dev = [
     {include-group = "test"},
     "ipdb; python_version >= '3.8'",
     "prek; python_version >= '3.8'",
     "django-silk; python_version >= '3.8'",
+    "drf-yasg==1.21.7; python_version >= '3.8'",
     "coreapi==2.3.3; python_version >= '3.8'",
     "nodeenv>=1.3.3",
 ]
