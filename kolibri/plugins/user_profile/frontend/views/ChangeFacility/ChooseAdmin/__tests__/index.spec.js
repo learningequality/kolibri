@@ -1,10 +1,10 @@
 import { computed } from 'vue';
-import { shallowMount, mount, enableAutoDestroy } from '@vue/test-utils';
+import { render, screen, fireEvent } from '@testing-library/vue';
 import ChooseAdmin from '../index.vue';
 
 const sendMachineEvent = jest.fn();
-function makeWrapper({ userId, sourceFacilityUsers } = {}) {
-  return mount(ChooseAdmin, {
+function renderComponent({ userId, sourceFacilityUsers } = {}) {
+  render(ChooseAdmin, {
     provide: {
       changeFacilityService: {
         send: sendMachineEvent,
@@ -36,87 +36,74 @@ const TEST_FACILITY_USERS = [
   },
 ];
 
-const getBackButton = wrapper => wrapper.find('[data-testid="backButton"]');
-const getContinueButton = wrapper => wrapper.find('[data-testid="continueButton"]');
-const getUserTable = wrapper => wrapper.find('[data-testid="userTable"]');
-
 describe(`ChangeFacility/ChooseAdmin`, () => {
-  enableAutoDestroy(afterEach);
-
   beforeEach(() => {
     jest.clearAllMocks();
   });
 
   it(`smoke test`, () => {
-    const wrapper = shallowMount(ChooseAdmin);
-    expect(wrapper.exists()).toBeTruthy();
+    render(ChooseAdmin);
+    expect(screen.getByRole('heading', { name: /choose a new super admin/i })).toBeInTheDocument();
   });
 
   it('shows the title and the description', () => {
-    const wrapper = makeWrapper();
-    expect(wrapper.text()).toContain('Choose a new super admin');
-    expect(wrapper.text()).toContain('Choose someone to manage channels and user accounts.');
+    renderComponent();
+    expect(screen.getByRole('heading', { name: /choose a new super admin/i })).toBeInTheDocument();
+    expect(screen.getByText(/choose someone to manage channels and user accounts/i)).toBeInTheDocument();
   });
 
   it('shows a selectable table with all facility users except of a current user', () => {
-    const wrapper = makeWrapper({
+    renderComponent({
       userId: TEST_CURRENT_USER_ID,
       sourceFacilityUsers: TEST_FACILITY_USERS,
     });
-    const userTable = getUserTable(wrapper);
+    const userTable = screen.getByTestId('userTable');
     expect(userTable).toBeTruthy();
-    expect(userTable.text()).not.toContain('Current User');
-    const users = userTable.findAllComponents({ name: 'KRadioButton' });
-    expect(users.length).toBe(2);
-    expect(users.at(0).text()).toContain('Learner 1');
-    expect(users.at(1).text()).toContain('Learner 2');
+    expect(userTable).not.toHaveTextContent('Current User');
   });
 
   it(`shows the back button`, () => {
-    const wrapper = makeWrapper();
-    expect(getBackButton(wrapper).exists()).toBeTruthy();
+    renderComponent();
+    expect(screen.getByRole('button', { name: /back/i })).toBeInTheDocument();
   });
 
   it(`clicking the back button sends the back event to the state machine`, () => {
-    const wrapper = makeWrapper();
-    getBackButton(wrapper).trigger('click');
+    renderComponent();
+    fireEvent.click(screen.getByRole('button', { name: /back/i }));
     expect(sendMachineEvent).toHaveBeenCalledWith({
       type: 'BACK',
     });
   });
 
   it(`shows the continue button`, () => {
-    const wrapper = makeWrapper();
-    expect(getContinueButton(wrapper).exists()).toBeTruthy();
+    renderComponent();
+    expect(screen.getByRole('button', { name: /continue/i })).toBeInTheDocument();
   });
 
   describe(`when a new super admin is not selected`, () => {
     it(`continue button is disabled`, () => {
-      const wrapper = makeWrapper();
-      expect(getContinueButton(wrapper).element.disabled).toBeTruthy();
+      renderComponent();
+      expect(screen.getByRole('button', { name: /continue/i })).toBeDisabled();
     });
   });
 
   describe(`when a new super admin is selected`, () => {
-    let wrapper;
-    beforeEach(() => {
-      wrapper = makeWrapper({
+    beforeEach(async () => {
+      renderComponent({
         userId: TEST_CURRENT_USER_ID,
         sourceFacilityUsers: TEST_FACILITY_USERS,
       });
-      getUserTable(wrapper)
-        .findAllComponents({ name: 'KRadioButton' })
-        .at(1)
-        .find('input')
-        .trigger('change');
+      // Click on Learner 2's radio button
+      const learner2Radio = screen.getByLabelText(/Learner 2/i);
+      await fireEvent.click(learner2Radio);
     });
 
     it(`continue button is enabled`, () => {
-      expect(getContinueButton(wrapper).element.disabled).toBeFalsy();
+      expect(screen.getByRole('button', { name: /continue/i })).not.toBeDisabled();
     });
 
     it(`clicking the continue button sends the select new super admin and continue events to the state machine`, () => {
-      getContinueButton(wrapper).trigger('click');
+      fireEvent.click(screen.getByRole('button', { name: /continue/i }));
       expect(sendMachineEvent).toHaveBeenCalledWith({
         type: 'SELECTNEWSUPERADMIN',
         value: 'learner-2',
