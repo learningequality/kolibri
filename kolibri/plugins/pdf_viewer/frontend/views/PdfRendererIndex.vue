@@ -96,6 +96,7 @@
               class="pdf-container scroller-height"
               keyField="index"
               @update="handleUpdate"
+              @resize="handleScrollerResize"
             >
               <template #default="{ item }">
                 <PdfPage
@@ -301,7 +302,7 @@
           }
           // The sidebar resizes the scroller without a window resize; tell it
           // directly in case ResizeObserver is unavailable.
-          if (this.$refs.recycleList) {
+          if (!window.ResizeObserver && this.$refs.recycleList) {
             this.$refs.recycleList.handleResize();
           }
         });
@@ -404,6 +405,17 @@
       getPage(pageNum) {
         return this.pdfDocument.getPage(pageNum);
       },
+
+      // Re-fit the pages to the scroller's new width. A zoom the user chose is saved
+      // in `pdf_scale` and re-applied by handleUpdate, so it is left alone here; the
+      // fit-to-width scale is derived from the layout and must not be saved as a zoom.
+      handleScrollerResize() {
+        if (!this.firstPageWidth || localStorage.getItem('pdf_scale') != null) {
+          return;
+        }
+        this.scale = this.viewerWidth() / (this.firstPageWidth * this.screenSizeMultiplier);
+      },
+
       showPage(pageNum) {
         // Only bother getting it if the pdfPage object is not already cached in the array
         if (pageNum > 0 && pageNum <= this.totalPages && !this.pdfPages[pageNum - 1].resolved) {

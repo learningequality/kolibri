@@ -736,6 +736,9 @@ importers:
 
   kolibri/plugins/pdf_viewer:
     dependencies:
+      '@vueuse/core':
+        specifier: 'catalog:'
+        version: 11.3.0(vue@2.7.16)
       dommatrix:
         specifier: ^1.0.3
         version: 1.0.3

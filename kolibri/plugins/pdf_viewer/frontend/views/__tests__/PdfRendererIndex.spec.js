@@ -12,6 +12,20 @@ jest.mock('pdfjs-dist/legacy/build/pdf', () => require('../__mocks__/pdfjsMock')
 jest.mock('lodash/debounce', () => fn => fn);
 jest.mock('lodash/throttle', () => fn => fn);
 
+jest.mock('../PdfPage.vue', () => ({
+  name: 'PdfPage',
+  props: ['pageNum', 'firstPageWidth', 'scale'],
+  render(h) {
+    return h('div', {
+      attrs: { id: `pdf-page-${this.pageNum}` },
+      class: 'pdf-page',
+      style: {
+        width: `${this.firstPageWidth * this.scale}px`,
+      },
+    });
+  },
+}));
+
 const { zoomIn$, zoomOut$, bookmarksLabel$ } = coreStrings;
 
 const DUMMY_PDF_URL = 'http://localhost:8000/test.pdf';
@@ -328,21 +342,94 @@ describe('PdfRendererIndex', () => {
     });
   });
 
-  describe('Bookmarks sidebar', () => {
-    it('re-lays out the pages when the sidebar is toggled', async () => {
+  describe('Page layout', () => {
+    // jsdom does no layout, so the scroller reports zero size and the virtual list
+    // mounts no pages. Give it a size, and give pages a width proportional to scale.
+    let scrollerWidth;
+    const PAGE_WIDTH = 600;
+    const PAGE_HEIGHT = 800;
+
+    function setScrollerWidth(width) {
+      scrollerWidth = width;
+    }
+
+    function getPageWidth() {
+      return document.getElementById('pdf-page-1').style.width;
+    }
+
+    beforeEach(() => {
+      localStorage.removeItem('pdf_scale');
+      scrollerWidth = 1000;
+      jest
+        .spyOn(HTMLElement.prototype, 'clientWidth', 'get')
+        .mockImplementation(() => scrollerWidth);
+      jest.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(PAGE_HEIGHT);
+      mockPDFJS.PdfPage.getViewport.mockImplementation(({ scale }) => ({
+        width: PAGE_WIDTH * scale,
+        height: PAGE_HEIGHT * scale,
+      }));
+    });
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+      mockPDFJS.PdfPage.getViewport.mockImplementation(() => ({}));
+      localStorage.removeItem('pdf_scale');
+    });
+
+    it('re-lays out the pages when the bookmarks sidebar is toggled', async () => {
       mockPDFJS.PdfDocument.getOutline.mockResolvedValueOnce([
         { title: 'Chapter 1', dest: [], items: [] },
       ]);
       await loadPdfContainer();
-      // The sidebar changes the scroller's width without a window resize, and
-      // jsdom has no ResizeObserver, so only an explicit re-layout reaches it.
-      const onResize = jest.fn();
-      vm.$refs.recycleList.$on('resize', onResize);
+      const initialPageWidth = getPageWidth();
 
+      // Opening the sidebar narrows the scroller without any window resize.
+      setScrollerWidth(600);
       await fireEvent.click(screen.getByRole('button', { name: bookmarksLabel$() }));
       await global.flushPromises();
 
-      expect(onResize).toHaveBeenCalled();
+      expect(getPageWidth()).not.toBe(initialPageWidth);
+    });
+
+    it('re-fits the page width when the window is resized', async () => {
+      await loadPdfContainer();
+      const initialPageWidth = getPageWidth();
+
+      setScrollerWidth(600);
+      window.dispatchEvent(new Event('resize'));
+      await global.flushPromises();
+
+      expect(getPageWidth()).not.toBe(initialPageWidth);
+    });
+
+    it('does not save the fit-to-width scale as a user zoom', async () => {
+      await loadPdfContainer();
+
+      setScrollerWidth(600);
+      window.dispatchEvent(new Event('resize'));
+      await global.flushPromises();
+
+      expect(localStorage.getItem('pdf_scale')).toBeNull();
+    });
+
+    it('keeps the page width of a zoom the user saved', async () => {
+      const SAVED_ZOOM = 2;
+      localStorage.setItem('pdf_scale', String(SAVED_ZOOM));
+      await loadPdfContainer();
+
+      // The saved zoom is applied by the scroller's first update after load, not
+      // at load itself, so compare against the zoom rather than the initial width.
+      setScrollerWidth(600);
+      window.dispatchEvent(new Event('resize'));
+      await global.flushPromises();
+
+      expect(getPageWidth()).toBe(`${PAGE_WIDTH * SAVED_ZOOM}px`);
+
+      setScrollerWidth(400);
+      window.dispatchEvent(new Event('resize'));
+      await global.flushPromises();
+
+      expect(getPageWidth()).toBe(`${PAGE_WIDTH * SAVED_ZOOM}px`);
     });
   });
 

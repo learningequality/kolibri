@@ -105,9 +105,6 @@ export default function useScrollContainer(elementRef, { strategy = 'nearest' } 
   const observedContainer = computed(() =>
     scrollContainer.value === document.documentElement ? null : scrollContainer.value,
   );
-
-  // Auto-disposes on scope unmount; the observer half no-ops when the
-  // ResizeObserver API is unavailable or the target is null.
   useElementResize(observedContainer, updateRect);
 
   return { containerRect, updateRect };
