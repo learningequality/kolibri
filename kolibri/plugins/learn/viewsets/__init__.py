@@ -82,18 +82,9 @@ def _consolidate_lessons_data(request, lessons):
         }
         missing_resource = False
         for resource in lesson["resources"]:
-            progress_data = progress_map.get(resource["content_id"])
-            if progress_data:
-                resource["progress"] = progress_data["progress"]
-                for key in (
-                    "num_question_answered",
-                    "num_question_answered_correctly",
-                    "total_questions",
-                ):
-                    if key in progress_data:
-                        resource[key] = progress_data[key]
-            else:
-                resource["progress"] = 0
+            resource.update(
+                progress_map.get(resource["content_id"], {"progress": 0})
+            )
             resource["contentnode"] = contentnode_map.get(
                 resource["contentnode_id"], None
             )
