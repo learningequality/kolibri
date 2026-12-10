@@ -746,6 +746,10 @@ class FacilityUserQuerySet(SyncableModelQuerySet):
         Session.delete_all_sessions(user_ids)
         return result
 
+    # As Django does for QuerySet.delete, so that from_queryset doesn't let
+    # FacilityUser.objects.delete() delete every user.
+    delete.queryset_only = True
+
     def is_username_taken(self, username, facility, exclude_user=None):
         """
         Whether a live user in the facility has this username, ignoring case

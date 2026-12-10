@@ -709,6 +709,11 @@ class FacilityUserTestCase(TestCase):
         )
         self.assertEqual(FacilityUser.all_objects.count(), 1)
 
+    def test_managers_cannot_delete_every_user(self):
+        for manager in FacilityUser._meta.managers:
+            with self.subTest(manager=manager.name):
+                self.assertFalse(hasattr(manager, "delete"))
+
     def test_create_user_ignores_soft_deleted_username(self):
         facility = Facility.objects.create(name="My Facility")
         FacilityUser.objects.create(

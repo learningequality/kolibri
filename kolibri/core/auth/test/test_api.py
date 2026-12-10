@@ -3573,7 +3573,6 @@ class UsernameTakenTestCase(APITestCase):
         cls.user = FacilityUserFactory.create(facility=cls.facility)
 
     def _store_case_only_duplicates(self):
-        # The API refuses the second one, but sync and restores don't.
         for username in ("Bob", "bob"):
             FacilityUserFactory.create(facility=self.facility, username=username)
 
