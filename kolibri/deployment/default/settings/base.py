@@ -521,15 +521,28 @@ CSP_SCRIPT_SRC = (
 # and the Aphrodite CSS in JS library generates inline styles
 CSP_STYLE_SRC = (*CSP_DEFAULT_SRC, "'unsafe-inline'")
 
+def get_zip_content_csp_sources(zip_content_origin):
+    """
+    Return CSP source tuple for the configured ZIP_CONTENT_ORIGIN option.
+    """
+    if isinstance(zip_content_origin, int) and not isinstance(
+        zip_content_origin, bool
+    ):
+        # A port means the zipcontent host is whichever host the browser used.
+        return ("*:{}".format(zip_content_origin),)
+    if zip_content_origin:
+        # An explicit origin has been specified, just allow that as the iframe source.
+        return (zip_content_origin,)
+    # Otherwise, we allow any http origin to be the iframe source.
+    # Because 'self:<port>' is not a valid CSP source value.
+    return ("http:", "https:")
+
+
 # Explicitly allow iframe embedding from the our zipcontent origin
 # This is necessary for the zipcontent app to work
-if conf.OPTIONS["Deployment"]["ZIP_CONTENT_ORIGIN"]:
-    # An explicit origin has been specified, just allow that as the iframe source.
-    frame_src = (conf.OPTIONS["Deployment"]["ZIP_CONTENT_ORIGIN"],)
-else:
-    # Otherwise, we allow any http origin to be the iframe source.
-    # Because we 'self:<port>' is not a valid CSP source value.
-    frame_src = ("http:", "https:")
+frame_src = get_zip_content_csp_sources(
+    conf.OPTIONS["Deployment"]["ZIP_CONTENT_ORIGIN"]
+)
 
 # Always allow 'self' and 'data' sources to allow for the kind of
 # iframe manipulation needed for epub.js.
