@@ -32,6 +32,7 @@ from kolibri.core.auth.models import Classroom
 from kolibri.core.auth.models import Facility
 from kolibri.core.auth.models import FacilityUser
 from kolibri.core.auth.models import LearnerGroup
+from kolibri.core.auth.test.helpers import create_superuser
 from kolibri.core.auth.test.helpers import KolibriAPITestCase as APITestCase
 from kolibri.core.auth.test.helpers import provision_device
 from kolibri.core.bookmarks.models import Bookmark
@@ -4359,6 +4360,82 @@ class KolibriStudioAPITestCase(APITestCase):
 
     def tearDown(self):
         cache.clear()
+
+
+@override_settings(
+    CACHES={
+        **settings.CACHES,
+        "default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"},
+    }
+)
+class RemoteChannelCacheTestCase(APITestCase):
+    databases = "__all__"
+
+    @classmethod
+    def setUpTestData(cls):
+        DeviceSettings.objects.create(is_provisioned=True)
+        cls.facility = Facility.objects.create(name="facility")
+        cls.superuser = create_superuser(cls.facility)
+        cls.content_manager = cls._create_user("content_manager")
+        DevicePermissions.objects.create(
+            user=cls.content_manager, can_manage_content=True
+        )
+        cls.learner = cls._create_user("learner")
+
+    @classmethod
+    def _create_user(cls, username):
+        user = FacilityUser(username=username, facility=cls.facility)
+        user.set_password(DUMMY_PASSWORD)
+        user.save()
+        return user
+
+    def setUp(self):
+        cache.clear()
+
+    def _login(self, user):
+        self.assertTrue(
+            self.client.login(username=user.username, password=DUMMY_PASSWORD)
+        )
+
+    def _assert_cached_response_needs_permission(self, url):
+        self._login(self.content_manager)
+        self.assertEqual(self.client.get(url, format="json").status_code, 200)
+
+        self.client.logout()
+        self.assertEqual(self.client.get(url, format="json").status_code, 403)
+
+        self._login(self.learner)
+        self.assertEqual(self.client.get(url, format="json").status_code, 403)
+
+    @mock_patch_decorator
+    def test_cached_list_needs_permission(self):
+        self._assert_cached_response_needs_permission(
+            reverse("kolibri:core:remotechannel-list") + "?keyword=yy"
+        )
+
+    @mock_patch_decorator
+    def test_cached_retrieve_needs_permission(self):
+        self._assert_cached_response_needs_permission(
+            reverse("kolibri:core:remotechannel-detail", kwargs={"pk": "abc"})
+        )
+
+    def test_list_cache_shared_between_content_managers(self):
+        url = reverse("kolibri:core:remotechannel-list") + "?keyword=yy"
+        studio_response = mock.Mock()
+        studio_response.json.return_value = [{"id": 1, "name": "studio"}]
+        with mock.patch.object(
+            NetworkClient, "get", return_value=studio_response
+        ) as mock_get:
+            self._login(self.superuser)
+            superuser_response = self.client.get(url, format="json")
+            self.client.logout()
+
+            self._login(self.content_manager)
+            content_manager_response = self.client.get(url, format="json")
+
+        self.assertEqual(superuser_response.status_code, 200)
+        self.assertEqual(content_manager_response.status_code, 200)
+        self.assertEqual(mock_get.call_count, 1)
 
 
 class ProxyContentMetadataTestCase(ContentNodeAPIBase, LiveServerTestCase):
