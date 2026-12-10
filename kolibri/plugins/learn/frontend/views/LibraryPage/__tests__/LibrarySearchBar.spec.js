@@ -1,6 +1,6 @@
 import { nextTick, ref } from 'vue';
 import VueRouter from 'vue-router';
-import { render, screen, fireEvent } from '@testing-library/vue';
+import { render, screen, fireEvent, within } from '@testing-library/vue';
 import { coreStrings } from 'kolibri/uiText/commonCoreStrings';
 import { searchAndFilterStrings } from 'kolibri-common/strings/searchAndFilterStrings';
 import useUser, { useUserMock } from 'kolibri/composables/useUser'; // eslint-disable-line
@@ -9,7 +9,7 @@ import { PageNames } from '../../../constants';
 import LibrarySearchBar from '../LibrarySearchBar.vue';
 
 const { searchLabel$, clearAction$, startSearchButtonLabel$ } = coreStrings;
-const { autocompleteResultsAvailable$ } = searchAndFilterStrings;
+const { autocompleteResultsAvailable$, searchHistory$, recentSearches$ } = searchAndFilterStrings;
 
 const mockAddSearch = jest.fn();
 const mockAutoCompleteHandler = jest.fn();
@@ -19,6 +19,7 @@ const mockSelectFilterSuggestion = jest.fn();
 const mockSelectFilterCombination = jest.fn();
 const mockSendPoliteMessage = jest.fn();
 const mockRecentSearch = 'fraction videos';
+const mockHistoryTitle = 'Recent Video';
 
 // Mock composables used in setup()
 jest.mock('kolibri/composables/useUser');
@@ -45,16 +46,17 @@ jest.mock('../../../composables/useLearnerResources', () => ({
     resumableContentNodes: require('vue').computed(() => [
       {
         id: 'node-1',
-        title: 'Recent Video',
+        title: mockHistoryTitle,
         learning_activities: [require('kolibri/constants').LearningActivities.WATCH],
       },
     ]),
   })),
 }));
 
-function renderComponent({ keywords = '', provides = {} } = {}) {
+function renderComponent({ keywords = '', provides = {}, props = {} } = {}) {
   const keywordsInput = ref(keywords);
   const utils = render(LibrarySearchBar, {
+    props,
     provide: {
       keyWordAutoCompleteHandler: mockAutoCompleteHandler,
       autoCompleteSuggestions: ref([]),
@@ -306,6 +308,23 @@ describe('LibrarySearchBar', () => {
           filterValue: 'PRACTICE',
         }),
       );
+    });
+  });
+
+  describe('history on another device', () => {
+    it('shows in-progress resources under History on this device', async () => {
+      renderComponent();
+      await fireEvent.focus(screen.getByRole('combobox', { name: searchLabel$() }));
+      const history = screen.getByRole('group', { name: searchHistory$() });
+      expect(within(history).getByRole('option')).toHaveTextContent(mockHistoryTitle);
+    });
+
+    it("hides History on another device's library but keeps recent searches", async () => {
+      renderComponent({ props: { deviceId: 'other-device' } });
+      await fireEvent.focus(screen.getByRole('combobox', { name: searchLabel$() }));
+      expect(screen.queryByRole('group', { name: searchHistory$() })).not.toBeInTheDocument();
+      const recent = screen.getByRole('group', { name: recentSearches$() });
+      expect(within(recent).getByRole('option', { name: mockRecentSearch })).toBeInTheDocument();
     });
   });
 
