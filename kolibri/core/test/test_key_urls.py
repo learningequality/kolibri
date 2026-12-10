@@ -8,6 +8,7 @@ from django.urls.exceptions import NoReverseMatch
 from django.utils.translation import LANGUAGE_SESSION_KEY
 
 from kolibri.core.auth.constants import role_kinds
+from kolibri.core.auth.constants import user_kinds
 from kolibri.core.auth.test.helpers import clear_process_cache
 from kolibri.core.auth.test.helpers import create_superuser
 from kolibri.core.auth.test.helpers import KolibriAPITestCase as APITestCase
@@ -15,10 +16,12 @@ from kolibri.core.auth.test.helpers import provision_device
 from kolibri.core.auth.test.test_api import DUMMY_PASSWORD
 from kolibri.core.auth.test.test_api import FacilityFactory
 from kolibri.core.auth.test.test_api import FacilityUserFactory
+from kolibri.core.device.hooks import SetupHook
 from kolibri.core.device.translation import get_settings_language
 from kolibri.core.device.utils import LANDING_PAGE_LEARN
 from kolibri.core.discovery.test.helpers import mock_response
 from kolibri.core.hooks import RoleBasedRedirectHook
+from kolibri.core.views import get_url_by_role
 
 
 def mock_external_request(session, method, url, *args, **kwargs):
@@ -57,6 +60,17 @@ class BeforeDeviceProvisionTests(APITestCase):
 
     def setUp(self):
         clear_process_cache()
+
+    def test_unprovisioned_root_without_a_setup_hook_redirects_by_role(self):
+        # `SetupHook.provision_url` is a bound classmethod, so its truthiness
+        # never says whether a plugin registered one: with no hook registered
+        # the call raised StopIteration.
+        with patch.object(SetupHook, "_registered_hooks", {}):
+            response = self.client.get(reverse("kolibri:core:root_redirect"))
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(
+            response.get("location"), get_url_by_role(user_kinds.ANONYMOUS)
+        )
 
     def test_redirect_to_setup_wizard(self):
         response = self.client.get(reverse("kolibri:core:root_redirect"))
