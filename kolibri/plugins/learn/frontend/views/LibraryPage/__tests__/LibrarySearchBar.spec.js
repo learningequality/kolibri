@@ -320,8 +320,6 @@ describe('LibrarySearchBar', () => {
     });
 
     it("hides History on another device's library but keeps recent searches", async () => {
-      // History lists this device's in-progress resources, which the other
-      // device's library cannot open.
       renderComponent({ props: { deviceId: 'other-device' } });
       await fireEvent.focus(screen.getByRole('combobox', { name: searchLabel$() }));
       expect(screen.queryByRole('group', { name: searchHistory$() })).not.toBeInTheDocument();
