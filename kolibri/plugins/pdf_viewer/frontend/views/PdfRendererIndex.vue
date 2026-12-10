@@ -297,7 +297,7 @@
       },
       showSideBar() {
         this.$nextTick(() => {
-          if (this.firstPageWidth) {
+          if (this.firstPageWidth && localStorage.getItem('pdf_scale') == null) {
             this.scale = this.viewerWidth() / (this.firstPageWidth * this.screenSizeMultiplier);
           }
           // The sidebar resizes the scroller without a window resize; tell it
