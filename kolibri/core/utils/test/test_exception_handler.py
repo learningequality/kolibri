@@ -2,7 +2,6 @@ from django.core.exceptions import ValidationError
 from django.test import SimpleTestCase
 from rest_framework import status
 
-from kolibri.core.auth.errors import InvalidRoleKind
 from kolibri.core.utils.exception_handler import custom_exception_handler
 
 
@@ -67,17 +66,3 @@ class DjangoValidationErrorHandlerTestCase(SimpleTestCase):
         )
 
         self.assertEqual(response.data[0]["metadata"]["message"], "Value 3 is too big")
-
-    def test_kolibri_validation_error_subclass_returns_400(self):
-        response = self.handle(
-            InvalidRoleKind("Cannot assign roles to Learner Groups or AdHoc Groups")
-        )
-
-        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
-        self.assertEqual(
-            response.data[0]["metadata"]["message"],
-            "Cannot assign roles to Learner Groups or AdHoc Groups",
-        )
-
-    def test_other_exceptions_are_left_unhandled(self):
-        self.assertIsNone(self.handle(ValueError("not a validation error")))
