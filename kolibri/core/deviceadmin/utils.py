@@ -144,9 +144,7 @@ def _check_restored_dump(connection):
 
 def _read_dump(from_file):
     """
-    Reads a dump file and checks it by restoring it into a temporary database,
-    so a file that can't be restored is rejected before the current database
-    is wiped.
+    Reads a dump file and checks it by restoring it into a temporary database.
     """
     try:
         # See: https://github.com/learningequality/kolibri/issues/2875
@@ -178,7 +176,7 @@ def dbrestore(from_file):
     statements.
 
     Raises DumpCheckError, leaving the current database as it was, if the file
-    can't be restored into a temporary database first.
+    is not a complete Kolibri backup or can't be checked.
     """
 
     if "sqlite3" not in settings.DATABASES["default"]["ENGINE"]:
