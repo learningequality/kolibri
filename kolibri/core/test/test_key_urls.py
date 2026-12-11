@@ -62,9 +62,6 @@ class BeforeDeviceProvisionTests(APITestCase):
         clear_process_cache()
 
     def test_unprovisioned_root_without_a_setup_hook_redirects_by_role(self):
-        # `SetupHook.provision_url` is a bound classmethod, so its truthiness
-        # never says whether a plugin registered one: with no hook registered
-        # the call raised StopIteration.
         with patch.object(SetupHook, "_registered_hooks", {}):
             response = self.client.get(reverse("kolibri:core:root_redirect"))
         self.assertEqual(response.status_code, 302)
