@@ -1,16 +1,16 @@
-import { render, screen } from '@testing-library/vue';
+import { render, screen, fireEvent } from '@testing-library/vue';
+import VueRouter from 'vue-router';
 import { createTranslator } from 'kolibri/utils/i18n';
 import { now } from 'kolibri/utils/serverClock';
+import { getTaskString } from 'kolibri-common/uiText/tasks';
 import FacilityNameAndSyncStatus from '../index';
 
 jest.mock('kolibri/utils/serverClock', () => ({
   now: jest.fn(),
 }));
 
-const { neverSynced$, syncFailed$, lastSync$, $formatRelative } = createTranslator(
-  FacilityNameAndSyncStatus.name,
-  FacilityNameAndSyncStatus.$trs,
-);
+const { createSync$, neverSynced$, syncFailed$, syncing$, lastSync$, $formatRelative } =
+  createTranslator(FacilityNameAndSyncStatus.name, FacilityNameAndSyncStatus.$trs);
 
 const fixedNow = new Date('2022-06-26T13:00:00Z');
 const FACILITY_NAME = 'Test facility';
@@ -28,13 +28,14 @@ const createFacility = overrides => ({
   ...overrides,
 });
 
-const renderComponent = props =>
+const renderComponent = (props, options = {}) =>
   render(FacilityNameAndSyncStatus, {
     props: {
       facility: createFacility(),
       goToRoute: {},
       ...props,
     },
+    ...options,
   });
 
 describe('FacilityNameAndSyncStatus', () => {
@@ -47,6 +48,56 @@ describe('FacilityNameAndSyncStatus', () => {
 
     expect(screen.getByRole('heading', { level: 2, name: FACILITY_NAME })).toBeInTheDocument();
     expect(screen.getByTestId('sync-status')).toHaveTextContent(neverSynced$());
+  });
+
+  it('navigates to the supplied route when creating a sync schedule', async () => {
+    const goToRoute = { name: 'create-sync-schedule' };
+    const router = new VueRouter({
+      mode: 'abstract',
+      routes: [{ name: goToRoute.name, path: '/create-sync-schedule' }],
+    });
+    const push = jest.spyOn(router, 'push');
+    renderComponent({ goToRoute }, { routes: router });
+
+    await fireEvent.click(screen.getByRole('button', { name: createSync$() }));
+
+    expect(push).toHaveBeenCalledWith(goToRoute);
+  });
+
+  it('shows syncing status and disables schedule creation while syncing', async () => {
+    const goToRoute = { name: 'create-sync-schedule' };
+    const router = new VueRouter({
+      mode: 'abstract',
+      routes: [{ name: goToRoute.name, path: '/create-sync-schedule' }],
+    });
+    const push = jest.spyOn(router, 'push');
+    renderComponent({ isSyncing: true, goToRoute }, { routes: router });
+
+    expect(screen.getByText(syncing$())).toBeInTheDocument();
+    const createSyncButton = screen.getByRole('button', { name: createSync$() });
+    expect(createSyncButton).toHaveAttribute('aria-disabled', 'true');
+    await fireEvent.click(createSyncButton);
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it('shows syncing status when the facility is syncing', () => {
+    renderComponent({ facility: createFacility({ syncing: true }) });
+
+    expect(screen.getByText(syncing$())).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: createSync$() })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+  });
+
+  it('shows removing status and disables schedule creation while deleting', () => {
+    renderComponent({ isDeleting: true });
+
+    expect(screen.getByText(getTaskString('removingFacilityStatus'))).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: createSync$() })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
   });
 
   it('shows a failed status instead of never-synced when the sync task fails', () => {

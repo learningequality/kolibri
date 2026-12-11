@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, within } from '@testing-library/vue';
+import { render, screen, fireEvent, waitFor } from '@testing-library/vue';
 import { createTranslator } from 'kolibri/utils/i18n';
 import { coreStrings } from 'kolibri/uiText/commonCoreStrings';
 import { ERROR_CONSTANTS } from 'kolibri/constants';
@@ -45,9 +45,9 @@ describe('AddDeviceForm', () => {
     await fillForm();
     await fireEvent.click(screen.getByRole('button', { name: submitButtonLabel$() }));
 
-    const dialog = screen.getByRole('dialog');
-    await within(dialog).findByText(errorCouldNotConnect$());
-    expect(dialog).toHaveTextContent(errorCouldNotConnect$());
+    await waitFor(() => {
+      expect(screen.getByTestId('address-field')).toHaveTextContent(errorCouldNotConnect$());
+    });
   });
 
   it('shows an error if the network address format is invalid', async () => {
@@ -61,9 +61,9 @@ describe('AddDeviceForm', () => {
     await fillForm();
     await fireEvent.click(screen.getByRole('button', { name: submitButtonLabel$() }));
 
-    const dialog = screen.getByRole('dialog');
-    await within(dialog).findByText(errorInvalidAddress$());
-    expect(dialog).toHaveTextContent(errorInvalidAddress$());
+    await waitFor(() => {
+      expect(screen.getByTestId('address-field')).toHaveTextContent(errorInvalidAddress$());
+    });
   });
 
   it('does not emit an added_address event if address and name are not provided', async () => {

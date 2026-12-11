@@ -1,6 +1,7 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/vue';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/vue';
 import { createTranslator } from 'kolibri/utils/i18n';
 import { coreStrings } from 'kolibri/uiText/commonCoreStrings';
+import { syncStrings } from 'kolibri-common/mixins/commonSyncElements';
 import SelectDeviceForm from '../SelectDeviceForm';
 import { fetchDevices, deleteDevice, updateConnectionStatus } from '../api';
 import { ConnectionStatus, LocationTypes } from '../constants';
@@ -64,6 +65,12 @@ const dynamicDevices = devices.map(device => ({
 }));
 
 const { noDeviceText$ } = createTranslator(SelectDeviceForm.name, SelectDeviceForm.$trs);
+const savedDeviceAccessibleName = device => `${device.nickname} ${device.base_url}`;
+const discoveredDeviceAccessibleName = device =>
+  `${syncStrings.$tr('nameWithIdFragment', {
+    name: device.device_name,
+    id: device.id.slice(0, 4),
+  })} ${device.base_url}`;
 
 function renderComponent() {
   return render(SelectDeviceForm);
@@ -104,9 +111,34 @@ describe('SelectDeviceForm', () => {
       expect(screen.getAllByRole('radio')).toHaveLength(6);
     });
 
-    expect(screen.getAllByRole('radio')[0]).toHaveAccessibleName(new RegExp(devices[0].nickname));
+    const availableDeviceRadios = screen.getAllByRole('radio', {
+      name: savedDeviceAccessibleName(devices[0]),
+    });
+    expect(availableDeviceRadios).toHaveLength(1);
+    availableDeviceRadios.forEach(radio => {
+      expect(radio).toHaveAccessibleName(savedDeviceAccessibleName(devices[0]));
+    });
 
-    expect(screen.getAllByText(devices[0].base_url)).toHaveLength(2);
+    expect(
+      screen.getByRole('radio', { name: discoveredDeviceAccessibleName(devices[0]) }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getAllByRole('radio', {
+        name: savedDeviceAccessibleName(devices[1]),
+      }),
+    ).toHaveLength(1);
+
+    expect(
+      screen.getByRole('radio', {
+        name: discoveredDeviceAccessibleName(devices[1]),
+      }),
+    ).toBeInTheDocument();
+
+    expect(
+      screen.getByRole('radio', {
+        name: discoveredDeviceAccessibleName(devices[2]),
+      }),
+    ).toBeInTheDocument();
 
     expect(screen.getByRole('button', { name: coreStrings.continueAction$() })).toBeEnabled();
   });
@@ -116,9 +148,10 @@ describe('SelectDeviceForm', () => {
 
     renderComponent();
 
-    await screen.findByText(noDeviceText$());
+    const dialog = screen.getByRole('dialog');
+    await within(dialog).findByText(noDeviceText$());
 
-    expect(screen.queryAllByRole('radio')).toHaveLength(0);
+    expect(within(dialog).queryAllByRole('radio')).toHaveLength(0);
     expect(screen.getByRole('button', { name: coreStrings.continueAction$() })).toBeDisabled();
   });
 
@@ -129,15 +162,26 @@ describe('SelectDeviceForm', () => {
       expect(screen.getAllByRole('radio')).toHaveLength(6);
     });
 
-    const radioButtons = screen.getAllByRole('radio');
-    expect(radioButtons[0]).toHaveAccessibleName(new RegExp(devices[0].nickname));
-    expect(radioButtons[0]).toBeEnabled();
+    const availableRadios = screen.getAllByRole('radio', {
+      name: savedDeviceAccessibleName(devices[0]),
+    });
+    availableRadios.forEach(radio => {
+      expect(radio).toBeEnabled();
+    });
 
-    expect(radioButtons[1]).toHaveAccessibleName(new RegExp(devices[1].nickname));
-    expect(radioButtons[1]).toBeDisabled();
+    const unavailableRadios = screen.getAllByRole('radio', {
+      name: savedDeviceAccessibleName(devices[1]),
+    });
+    unavailableRadios.forEach(radio => {
+      expect(radio).toBeDisabled();
+    });
 
-    expect(radioButtons[2]).toHaveAccessibleName(new RegExp(devices[2].nickname));
-    expect(radioButtons[2]).toBeEnabled();
+    const contentLessRadios = screen.getAllByRole('radio', {
+      name: discoveredDeviceAccessibleName(devices[2]),
+    });
+    contentLessRadios.forEach(radio => {
+      expect(radio).toBeEnabled();
+    });
   });
 
   it('emits a submit event with the selected device after continuing', async () => {
@@ -147,12 +191,16 @@ describe('SelectDeviceForm', () => {
       expect(screen.getAllByRole('radio')).toHaveLength(6);
     });
 
-    updateConnectionStatus.mockResolvedValue(staticDevices[0]);
+    await fireEvent.click(
+      screen.getByRole('radio', {
+        name: discoveredDeviceAccessibleName(devices[2]),
+      }),
+    );
 
     await fireEvent.click(screen.getByRole('button', { name: coreStrings.continueAction$() }));
 
     await waitFor(() => {
-      expect(emitted().submit[0][0].id).toBe('1');
+      expect(emitted().submit[0][0].id).toBe('3');
     });
   });
 
@@ -173,9 +221,11 @@ describe('SelectDeviceForm', () => {
       expect(deleteDevice).toHaveBeenCalledTimes(1);
       expect(deleteDevice).toHaveBeenCalledWith('1');
       expect(emitted().removed_address).toEqual([[]]);
-      screen.getAllByRole('radio').forEach(radio => {
-        expect(radio).not.toHaveAccessibleName(new RegExp(devices[0].nickname));
-      });
+      expect(
+        screen.queryByRole('radio', {
+          name: savedDeviceAccessibleName(devices[0]),
+        }),
+      ).not.toBeInTheDocument();
     });
   });
 

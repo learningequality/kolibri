@@ -66,7 +66,9 @@
         </template>
         <KButton
           :text="$tr('createSync')"
-          :disabled="isSyncing || isDeleting"
+          role="button"
+          :aria-disabled="isSyncing || facility.syncing || isDeleting"
+          :disabled="isSyncing || facility.syncing || isDeleting"
           appearance="basic-link"
           @click="manageSync"
         />
@@ -136,6 +138,9 @@
         return this.$formatRelative(datetime, { now: this.now });
       },
       manageSync() {
+        if (this.facility.syncing || this.isSyncing || this.isDeleting) {
+          return;
+        }
         this.$router.push(this.goToRoute);
       },
     },

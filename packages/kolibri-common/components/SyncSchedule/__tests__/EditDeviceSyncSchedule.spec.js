@@ -1,10 +1,12 @@
 import VueRouter from 'vue-router';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/vue';
 import { selectKSelectOption } from 'testUtils'; // eslint-disable-line
+import { get } from '@vueuse/core';
+import { ref } from 'vue';
 import { NetworkLocationResource } from 'kolibri-common/apiResources/NetworkLocationResource';
 import TaskResource from 'kolibri/apiResources/TaskResource';
 import { now } from 'kolibri/utils/serverClock';
-import useSnackbar from 'kolibri/composables/useSnackbar';
+import useSnackbar, { useSnackbarMock } from 'kolibri/composables/useSnackbar'; // eslint-disable-line
 import { TaskStatuses, TaskTypes } from 'kolibri-common/utils/syncTaskUtils';
 import { createTranslator } from 'kolibri/utils/i18n';
 import { coreStrings } from 'kolibri/uiText/commonCoreStrings';
@@ -28,10 +30,7 @@ jest.mock('kolibri/utils/serverClock', () => ({
   now: jest.fn(),
 }));
 
-jest.mock('kolibri/composables/useSnackbar', () => ({
-  __esModule: true,
-  default: jest.fn(() => ({ createSnackbar: jest.fn() })),
-}));
+jest.mock('kolibri/composables/useSnackbar');
 
 const facilityId = 'facility-1';
 const deviceId = 'device-1';
@@ -237,8 +236,10 @@ describe('EditDeviceSyncSchedule', () => {
   });
 
   it('shows an error notification when saving a schedule fails', async () => {
-    const createSnackbar = jest.fn();
-    useSnackbar.mockReturnValue({ createSnackbar });
+    const snackbar = {
+      snackbarOptions: ref({ text: '' }),
+    };
+    useSnackbar.mockImplementation(() => useSnackbarMock(snackbar));
     TaskResource.startTask.mockRejectedValue(new Error('Task failed'));
 
     renderComponent();
@@ -247,13 +248,15 @@ describe('EditDeviceSyncSchedule', () => {
     await fireEvent.click(screen.getByRole('button', { name: coreStrings.saveAction$() }));
 
     await waitFor(() => {
-      expect(createSnackbar).toHaveBeenCalledWith(taskFailed$());
+      expect(get(snackbar.snackbarOptions).text).toBe(taskFailed$());
     });
   });
 
   it('shows an error notification when updating a schedule fails', async () => {
-    const createSnackbar = jest.fn();
-    useSnackbar.mockReturnValue({ createSnackbar });
+    const snackbar = {
+      snackbarOptions: ref({ text: '' }),
+    };
+    useSnackbar.mockImplementation(() => useSnackbarMock(snackbar));
     const task = createScheduleTask();
     TaskResource.update.mockRejectedValue(new Error('Task update failed'));
     renderComponent([task]);
@@ -265,7 +268,7 @@ describe('EditDeviceSyncSchedule', () => {
     await fireEvent.click(screen.getByRole('button', { name: coreStrings.saveAction$() }));
 
     await waitFor(() => {
-      expect(createSnackbar).toHaveBeenCalledWith(taskFailed$());
+      expect(get(snackbar.snackbarOptions).text).toBe(taskFailed$());
     });
   });
 
