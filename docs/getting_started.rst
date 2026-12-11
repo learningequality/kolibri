@@ -537,6 +537,7 @@ If you want to build a pex from the Kolibri code in your current local source fi
 
 .. code-block:: bash
 
+  make dist
   make pex
 
 The pex file will be generated in the ``dist/`` directory.
