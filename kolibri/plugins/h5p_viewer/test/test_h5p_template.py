@@ -17,19 +17,50 @@ BUILD_MANIFEST = os.path.join(BUILD_DIR, "h5p_build.json")
 STATIC_DIR = os.path.join(PLUGIN_DIR, "static", "h5p")
 
 
-def read_built_page():
+def built_page_name():
     with open(BUILD_MANIFEST) as f:
-        filename = json.load(f)["filename"]
-    with open(os.path.join(STATIC_DIR, filename)) as f:
+        return json.load(f)["filename"]
+
+
+def read_built_page():
+    with open(os.path.join(STATIC_DIR, built_page_name())) as f:
         return f.read()
 
 
+def read_built_assets(pattern):
+    contents = []
+    for asset in set(re.findall(pattern, read_built_page())):
+        with open(os.path.join(STATIC_DIR, asset)) as f:
+            contents.append(f.read())
+    return "".join(contents)
+
+
 def read_built_css():
-    css = []
-    for stylesheet in set(re.findall(r'<link href="([^"]+\.css)"', read_built_page())):
-        with open(os.path.join(STATIC_DIR, stylesheet)) as f:
-            css.append(f.read())
-    return "".join(css)
+    return read_built_assets(r'<link href="([^"]+\.css)"')
+
+
+def read_built_js():
+    return read_built_assets(r'<script defer="defer" src="([^"]+)"')
+
+
+def read_static_files():
+    return {
+        os.path.relpath(os.path.join(folder, name), STATIC_DIR)
+        for folder, _, names in os.walk(STATIC_DIR)
+        for name in names
+    }
+
+
+def css_urls(css):
+    return {
+        url
+        for url in re.findall(r"url\(['\"]?([^)'\"#]+)", css)
+        if not url.startswith("data:")
+    }
+
+
+def last_rule(css, selector):
+    return re.findall(rf"(?:^|\}}){re.escape(selector)}\{{([^}}]*)", css)[-1]
 
 
 class H5PTemplateTestCase(SimpleTestCase):
@@ -51,10 +82,28 @@ class H5PTemplateTestCase(SimpleTestCase):
         )
 
 
+class H5PBuiltFilesTestCase(SimpleTestCase):
+    def test_ships_the_tooltip(self):
+        self.assertIn("H5P.Tooltip=function", read_built_js())
+
+    def test_no_unreferenced_files(self):
+        referenced = {
+            built_page_name(),
+            *re.findall(r'(?:src|href)="([^":]+)"', read_built_page()),
+            *css_urls(read_built_css()),
+        }
+        unreferenced = {
+            name
+            for name in read_static_files()
+            if name not in referenced
+            and not name.endswith((".LICENSE.txt", ".gz", ".file_size"))
+        }
+        self.assertEqual(unreferenced, set())
+
+
 class H5PBuiltStylesTestCase(SimpleTestCase):
     """
-    Upstream split fonts and theme variables into their own stylesheets, which
-    the automated vendor bump does not know to import.
+    The vendor bump imports every stylesheet upstream lists in H5PCore::$styles.
     """
 
     @classmethod
@@ -78,12 +127,22 @@ class H5PBuiltStylesTestCase(SimpleTestCase):
             r"(^|\})\.h5p-theme\{font-family:var\(--h5p-theme-font-name\)\}",
         )
 
+    def test_tooltip_is_placed_in_the_viewport(self):
+        self.assertIn("position:fixed", last_rule(self.css, ".h5p-tooltip"))
+
+    def test_styles_tables(self):
+        self.assertRegex(self.css, r"[{}]figure\.table\{")
+
+    def test_overrides_follow_upstream_rules(self):
+        self.assertIn(
+            "box-shadow:0 0 6px 6px",
+            last_rule(self.css, ".h5p-confirmation-dialog-popup"),
+        )
+
     def test_referenced_files_exist(self):
-        urls = re.findall(r"url\(['\"]?([^)'\"#]+)", self.css)
         missing = {
             url
-            for url in urls
-            if not url.startswith("data:")
-            and not os.path.exists(os.path.join(STATIC_DIR, url))
+            for url in css_urls(self.css)
+            if not os.path.exists(os.path.join(STATIC_DIR, url))
         }
         self.assertEqual(missing, set())
