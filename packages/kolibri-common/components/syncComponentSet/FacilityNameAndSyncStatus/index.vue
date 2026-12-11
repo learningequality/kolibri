@@ -24,32 +24,40 @@
     </div>
     <div>
       <span>
-        <template v-if="facility.syncing || isSyncing">
+        <span
+          v-if="facility.syncing || isSyncing"
+          data-testid="sync-status"
+        >
           <KCircularLoader
             class="loader"
             :size="16"
             :delay="false"
           />
           {{ $tr('syncing') }}
-        </template>
-        <template v-else-if="isDeleting">
+        </span>
+        <span
+          v-else-if="isDeleting"
+          data-testid="sync-status"
+        >
           <KCircularLoader
             class="loader"
             :size="16"
             :delay="false"
           />
           {{ getTaskString('removingFacilityStatus') }}
-        </template>
+        </span>
         <template v-else>
           <span
             v-if="syncFailed"
             class="sync-message"
+            data-testid="sync-status"
           >
             {{ $tr('syncFailed') }}
           </span>
           <span
             v-else-if="neverSynced"
             class="sync-message"
+            data-testid="sync-status"
           >
             {{ $tr('neverSynced') }}
           </span>
@@ -57,13 +65,16 @@
           <span
             v-if="facility.last_successful_sync"
             class="sync-message"
+            data-testid="last-synced"
           >
             {{ $tr('lastSync', { relativeTime: formattedTime(facility.last_successful_sync) }) }}
           </span>
         </template>
         <KButton
           :text="$tr('createSync')"
-          :disabled="isSyncing || isDeleting"
+          role="button"
+          :aria-disabled="isSyncing || facility.syncing || isDeleting"
+          :disabled="isSyncing || facility.syncing || isDeleting"
           appearance="basic-link"
           @click="manageSync"
         />
@@ -133,6 +144,9 @@
         return this.$formatRelative(datetime, { now: this.now });
       },
       manageSync() {
+        if (this.facility.syncing || this.isSyncing || this.isDeleting) {
+          return;
+        }
         this.$router.push(this.goToRoute);
       },
     },
