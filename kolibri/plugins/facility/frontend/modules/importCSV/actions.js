@@ -50,7 +50,7 @@ function startSavingUsers(store) {
   );
 }
 
-function checkTaskStatus(store, newTasks, taskType, taskId, commitStart, commitFinish) {
+function checkTaskStatus(store, newTasks, taskType, taskId, commitFinish) {
   // if task job has already been fetched, just continually check if its completed
   if (taskId) {
     const task = newTasks.find(task => task.id === taskId);
@@ -72,7 +72,14 @@ function checkTaskStatus(store, newTasks, taskType, taskId, commitStart, commitF
         task.status !== TaskStatuses.FAILED
       );
     });
-    if (running.length > 0) store.commit(commitStart, running[0]);
+    if (running.length > 0) {
+      const task = running[0];
+      if (task.kwargs.dryrun) {
+        store.commit('START_VALIDATE_USERS', task);
+      } else {
+        store.commit('START_SAVE_USERS', task);
+      }
+    }
   }
 }
 
@@ -84,7 +91,6 @@ function refreshTaskList(store) {
         data,
         TaskTypes.IMPORTUSERSFROMCSV,
         store.getters.taskId,
-        'START_VALIDATE_USERS',
         'SET_FINISHED_IMPORT_USERS',
       );
     })
