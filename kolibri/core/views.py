@@ -110,7 +110,7 @@ class RootURLRedirectView(RedirectView):
         for which a redirect is defined.
         """
         # If it has not been provisioned and we have something that can handle setup, redirect there.
-        if not device_provisioned() and SetupHook.provision_url:
+        if not device_provisioned() and SetupHook.is_registered:
             return SetupHook.provision_url()
 
         if self.request.user.is_authenticated:
