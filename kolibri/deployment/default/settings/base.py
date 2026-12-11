@@ -522,9 +522,9 @@ CSP_SCRIPT_SRC = (
 CSP_STYLE_SRC = (*CSP_DEFAULT_SRC, "'unsafe-inline'")
 
 
-def get_zip_content_csp_sources(zip_content_origin):
+def get_zip_content_csp_sources(zip_content_origin, zip_content_port=None):
     """
-    Return CSP source tuple for the configured ZIP_CONTENT_ORIGIN option.
+    Return CSP source tuple for the configured ZIP_CONTENT_ORIGIN and ZIP_CONTENT_PORT options.
     """
     if type(zip_content_origin) is int:
         # A port means the zipcontent host is whichever host the browser used.
@@ -532,6 +532,9 @@ def get_zip_content_csp_sources(zip_content_origin):
     if zip_content_origin:
         # An explicit origin has been specified, just allow that as the iframe source.
         return (zip_content_origin,)
+    if zip_content_port:
+        # A port means the zipcontent host is whichever host the browser used.
+        return (f"*:{zip_content_port}",)
     # Otherwise, we allow any http origin to be the iframe source.
     # Because 'self:<port>' is not a valid CSP source value.
     return ("http:", "https:")
@@ -540,7 +543,8 @@ def get_zip_content_csp_sources(zip_content_origin):
 # Explicitly allow iframe embedding from the our zipcontent origin
 # This is necessary for the zipcontent app to work
 frame_src = get_zip_content_csp_sources(
-    conf.OPTIONS["Deployment"]["ZIP_CONTENT_ORIGIN"]
+    conf.OPTIONS["Deployment"]["ZIP_CONTENT_ORIGIN"],
+    conf.OPTIONS["Deployment"]["ZIP_CONTENT_PORT"],
 )
 
 # Always allow 'self' and 'data' sources to allow for the kind of
