@@ -17,6 +17,7 @@ from kolibri.core.lessons.models import LessonAssignment
 from kolibri.core.logger.models import AttemptLog
 from kolibri.core.logger.models import ContentSummaryLog
 from kolibri.core.logger.models import MasteryLog
+from kolibri.utils.time_utils import local_now
 
 
 class HomeHydrateLessonProgressTestCase(APITestCase):
@@ -80,12 +81,14 @@ class HomeHydrateLessonProgressTestCase(APITestCase):
             collection=self.classroom,
         )
 
+        now = local_now()
         summary_log = ContentSummaryLog.objects.create(
             user=self.learner_user,
             content_id=self.exercise_node.content_id,
             channel_id=channel_id,
             kind=content_kinds.EXERCISE,
             progress=0.33,
+            start_timestamp=now,
         )
         mastery_log = MasteryLog.objects.create(
             user=self.learner_user,
@@ -94,13 +97,14 @@ class HomeHydrateLessonProgressTestCase(APITestCase):
             mastery_level=1,
             totalattempts=1,
             correctattempts=1,
+            start_timestamp=now,
         )
         AttemptLog.objects.create(
             user=self.learner_user,
             masterylog=mastery_log,
             item="q1",
-            start_timestamp=summary_log.start_timestamp,
-            end_timestamp=summary_log.end_timestamp,
+            start_timestamp=now,
+            end_timestamp=now,
             correct=1,
             complete=True,
         )

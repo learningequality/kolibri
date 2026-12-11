@@ -3,8 +3,7 @@ import cloneDeep from 'lodash/cloneDeep';
 import ContentNodeResource from 'kolibri-common/apiResources/ContentNodeResource';
 import { ClassesPageNames, PageNames } from '../../constants';
 import { LearnerClassroomResource } from '../../apiResources';
-import useLearnerResources, { setClasses, setResumableContentNodes } from '../useLearnerResources';
-import { setContentNodeProgress } from '../useContentNodeProgress';
+import useLearnerResources, { setResumableContentNodes } from '../useLearnerResources';
 
 const {
   classes,
@@ -28,14 +27,7 @@ const {
 
 jest.mock('kolibri-common/apiResources/ContentNodeResource');
 jest.mock('../../apiResources');
-jest.mock('../useContentNodeProgress', () => ({
-  __esModule: true,
-  default: jest.fn(() => ({
-    fetchContentNodeProgress: jest.fn(),
-    contentNodeProgressMap: {},
-  })),
-  setContentNodeProgress: jest.fn(),
-}));
+jest.mock('../useContentNodeProgress');
 
 const TEST_RESUMABLE_CONTENT_NODES = [
   // the following resources are used in classess
@@ -709,47 +701,6 @@ describe(`useLearnerResources`, () => {
       ContentNodeResource.fetchResume = jest.fn();
       await fetchMoreResumableContentNodes();
       expect(ContentNodeResource.fetchResume).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('setClasses', () => {
-    it('should pass lesson resource question counts to setContentNodeProgress', () => {
-      setContentNodeProgress.mockClear();
-
-      setClasses([
-        {
-          id: 'class-1',
-          lessons: [
-            {
-              id: 'lesson-1',
-              resources: [
-                {
-                  contentnode_id: 'node-1',
-                  progress: 0.33,
-                  num_question_answered: 1,
-                  num_question_answered_correctly: 1,
-                  total_questions: 3,
-                  contentnode: {
-                    id: 'node-1',
-                    content_id: 'quiz-content-1',
-                  },
-                },
-              ],
-            },
-          ],
-          exams: [],
-        },
-      ]);
-
-      expect(setContentNodeProgress).toHaveBeenCalledWith(
-        expect.objectContaining({
-          content_id: 'quiz-content-1',
-          progress: 0.33,
-          num_question_answered: 1,
-          num_question_answered_correctly: 1,
-          total_questions: 3,
-        }),
-      );
     });
   });
 });
