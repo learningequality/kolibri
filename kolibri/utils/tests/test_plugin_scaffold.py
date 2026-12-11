@@ -267,6 +267,23 @@ def test_single_page_app_frontend_and_api_files(tmp_path):
     assert "urls['kolibri:kolibri_my_thing_plugin:my_thing']" in side_nav
 
 
+def test_single_page_app_urls_module_imports(tmp_path):
+    # Kolibri imports each plugin's urls module to route its page; an error
+    # there leaves the page unrouted.
+    _scaffold(tmp_path, MODE_PACKAGE, SINGLE_PAGE_APP)
+    outer = tmp_path / "kolibri-my-thing-plugin"
+    import_path = "kolibri_my_thing_plugin"
+    sys.path.insert(0, str(outer))
+    try:
+        urls = importlib.import_module(import_path + ".urls")
+        assert [pattern.name for pattern in urls.urlpatterns] == ["my_thing"]
+    finally:
+        sys.path.remove(str(outer))
+        for name in list(sys.modules):
+            if name == import_path or name.startswith(import_path + "."):
+                del sys.modules[name]
+
+
 def test_sandboxed_content_viewer_builds_and_registers_its_handler(tmp_path):
     _scaffold(tmp_path, MODE_PACKAGE, SANDBOXED_CONTENT_VIEWER)
     outer = tmp_path / "kolibri-my-thing-plugin"
