@@ -43,6 +43,7 @@ export function showExamReport(store, params) {
   if (examReportFromState) {
     store.commit('examReportViewer/SET_STATE', examReportFromState);
     clearError();
+    pageLoading.value = false;
     return;
   }
 

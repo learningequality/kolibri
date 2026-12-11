@@ -1,7 +1,11 @@
 <template>
 
   <div>
-    <h2 class="top-category">
+    <h2
+      ref="heading"
+      class="top-category"
+      tabindex="-1"
+    >
       <KButton
         :text="coreString(camelCase(selectedCategory))"
         :appearanceOverrides="appearanceOverrides(topLevelCategory.value, true)"
@@ -111,6 +115,9 @@
       displaySelectedCategories() {
         return this.availableLibraryCategories[this.selectedCategory].nested;
       },
+    },
+    mounted() {
+      this.$refs.heading.focus();
     },
     methods: {
       appearanceOverrides(category, bolded) {
