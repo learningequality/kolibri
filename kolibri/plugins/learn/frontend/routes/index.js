@@ -63,7 +63,9 @@ export default [
         next({ name: PageNames.LIBRARY, replace: true });
         return;
       }
-      pageLoading.value = true;
+      if (from.name !== PageNames.HOME) {
+        pageLoading.value = true;
+      }
     },
   },
   // Next class routes under home page
