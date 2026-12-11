@@ -1083,15 +1083,22 @@ def get_status():  # noqa: C901
         else "/" + conf.OPTIONS["Deployment"]["URL_PATH_PREFIX"]
     )
 
-    check_url = "http://{}:{}{}status/".format("127.0.0.1", listen_port, prefix)
+    listen_address = conf.OPTIONS["Deployment"]["LISTEN_ADDRESS"]
+    cherrypy_start = conf.OPTIONS["Server"]["CHERRYPY_START"]
+    host = (
+        listen_address
+        if cherrypy_start and listen_address != "0.0.0.0"
+        else "127.0.0.1"
+    )
+    check_url = f"http://{host}:{listen_port}{prefix}status/"
 
-    if conf.OPTIONS["Server"]["CHERRYPY_START"]:
+    if cherrypy_start:
         try:
             # Timeout is 3 seconds, we don't want the status command to be slow
-            # TODO: Using 127.0.0.1 is a hardcode default from Kolibri, it could
-            # be configurable
             # TODO: HTTP might not be the protocol if server has SSL
-            response = requests.get(check_url, timeout=3)
+            with requests.Session() as session:
+                session.trust_env = False
+                response = session.get(check_url, timeout=3)
         except (
             requests.exceptions.ReadTimeout,
             requests.exceptions.ConnectionError,
@@ -1123,7 +1130,7 @@ def get_status():  # noqa: C901
 
     return (
         pid,
-        conf.OPTIONS["Deployment"]["LISTEN_ADDRESS"],
+        listen_address,
         listen_port,
     )  # Correct PID !
     # We don't detect this at present:
