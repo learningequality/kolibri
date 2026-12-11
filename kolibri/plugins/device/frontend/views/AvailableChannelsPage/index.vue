@@ -54,6 +54,7 @@
                 icon="delete"
                 size="mini"
                 class="token-chip-button"
+                :ariaLabel="coreString('removeAction')"
                 @click="clearToken"
               />
             </span>

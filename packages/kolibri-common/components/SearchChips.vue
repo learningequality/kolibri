@@ -14,6 +14,7 @@
           icon="delete"
           size="mini"
           class="filter-chip-button"
+          :ariaLabel="coreString('removeAction')"
           @click="$emit('removeItem', item, { isLast: items.length === 1 })"
         />
       </span>
