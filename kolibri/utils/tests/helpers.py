@@ -67,7 +67,7 @@ def running_pid_file(port):
         f.write(f"{os.getpid()}\n{port}\n\n{server.STATUS_RUNNING}\n")
     try:
         with mock.patch.object(
-            server.requests, "get", return_value=mock.Mock(status_code=200)
+            server.requests.Session, "get", return_value=mock.Mock(status_code=200)
         ):
             yield
     finally:

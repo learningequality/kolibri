@@ -13,6 +13,7 @@ from urllib.parse import urlparse
 
 import ifaddr
 import pytest
+import requests
 from django.db import connections
 from django.db import DatabaseError
 from django.db import router
@@ -369,6 +370,63 @@ class TestGetLocalHostnames:
                 editor.create_model(LocalHostname)
 
 
+class TestGetStatusProbe:
+    @pytest.fixture(autouse=True)
+    def running_server(self, tmp_path, monkeypatch):
+        pid_file = tmp_path / "server.pid"
+        pid_file.write_text(f"{os.getpid()}\n8080\n\n{server.STATUS_RUNNING}\n")
+        monkeypatch.setattr(server, "PID_FILE", str(pid_file))
+        monkeypatch.setitem(OPTIONS["Deployment"], "URL_PATH_PREFIX", "kolibri/")
+
+    @pytest.fixture
+    def probes(self, monkeypatch):
+        probes = []
+
+        def send(adapter, request, **kwargs):
+            probes.append((request.url, kwargs["proxies"]))
+            response = requests.Response()
+            response.status_code = 200
+            response.url = request.url
+            response._content = b""
+            return response
+
+        monkeypatch.setattr(requests.adapters.HTTPAdapter, "send", send)
+        return probes
+
+    @pytest.mark.parametrize(
+        ("listen_address", "cherrypy_start", "probed_host"),
+        [
+            ("10.0.0.5", True, "10.0.0.5"),
+            ("0.0.0.0", True, "127.0.0.1"),
+            ("10.0.0.5", False, "127.0.0.1"),
+        ],
+    )
+    def test_probes_listen_address(
+        self, probes, monkeypatch, listen_address, cherrypy_start, probed_host
+    ):
+        monkeypatch.setitem(OPTIONS["Deployment"], "LISTEN_ADDRESS", listen_address)
+        monkeypatch.setitem(OPTIONS["Server"], "CHERRYPY_START", cherrypy_start)
+
+        assert server.get_status() == (os.getpid(), listen_address, 8080)
+        assert [url for url, _ in probes] == [
+            f"http://{probed_host}:8080/kolibri/status/"
+        ]
+
+    @pytest.mark.parametrize("listen_address", ["10.0.0.5", "0.0.0.0"])
+    def test_cherrypy_probe_bypasses_environment_proxy(
+        self, probes, monkeypatch, listen_address
+    ):
+        monkeypatch.setenv("http_proxy", "http://proxy.example:3128")
+        for name in ("no_proxy", "NO_PROXY"):
+            monkeypatch.delenv(name, raising=False)
+        monkeypatch.setitem(OPTIONS["Deployment"], "LISTEN_ADDRESS", listen_address)
+        monkeypatch.setitem(OPTIONS["Server"], "CHERRYPY_START", True)
+
+        server.get_status()
+
+        assert [proxies for _, proxies in probes] == [{}]
+
+
 class GetUrlsTestCase(DjangoTestCase):
     databases = "__all__"
 
@@ -406,13 +464,39 @@ class GetUrlsTestCase(DjangoTestCase):
             _status, urls = server.get_urls(listen_port=8080)
         self.assertEqual(["http://10.0.0.5/"], urls)
 
-    def test_get_urls__not_advertised_keeps_listen_port(self):
+    def test_get_urls_includes_url_path_prefix(self):
         with mock.patch.dict(
             OPTIONS["Deployment"],
-            {"LISTEN_ADDRESS": "10.0.0.5", "ADVERTISED_HTTP_PORT": 80},
+            {"URL_PATH_PREFIX": "kolibri/", "LISTEN_ADDRESS": "127.0.0.1"},
+        ):
+            _, urls = server.get_urls(listen_port=8080)
+        self.assertEqual(urls, ["http://127.0.0.1:8080/kolibri/"])
+
+    def test_get_urls__not_advertised_keeps_bound_origin(self):
+        with mock.patch.dict(
+            OPTIONS["Deployment"],
+            {
+                "LISTEN_ADDRESS": "10.0.0.5",
+                "ADVERTISED_HTTP_PORT": 80,
+                "URL_PATH_PREFIX": "kolibri/",
+            },
         ):
             _status, urls = server.get_urls(listen_port=8081, advertise=False)
         self.assertEqual(["http://10.0.0.5:8081/"], urls)
+
+    def test_get_urls__includes_url_path_prefix_on_bound_port(self):
+        with running_pid_file(8080), mock.patch.dict(
+            OPTIONS["Deployment"],
+            {
+                "LISTEN_ADDRESS": "10.0.0.5",
+                "ADVERTISED_HTTP_PORT": 80,
+                "URL_PATH_PREFIX": "kolibri/",
+            },
+        ):
+            _status, urls = server.get_urls(include_bound_port=True)
+        self.assertEqual(
+            ["http://10.0.0.5/kolibri/", "http://10.0.0.5:8080/kolibri/"], urls
+        )
 
     @mock.patch.object(server, "get_local_hostnames")
     @mock.patch.object(server, "_get_local_ips")

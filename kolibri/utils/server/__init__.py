@@ -1083,15 +1083,22 @@ def get_status():  # noqa: C901
         else "/" + conf.OPTIONS["Deployment"]["URL_PATH_PREFIX"]
     )
 
-    check_url = "http://{}:{}{}status/".format("127.0.0.1", listen_port, prefix)
+    listen_address = conf.OPTIONS["Deployment"]["LISTEN_ADDRESS"]
+    cherrypy_start = conf.OPTIONS["Server"]["CHERRYPY_START"]
+    host = (
+        listen_address
+        if cherrypy_start and listen_address != "0.0.0.0"
+        else "127.0.0.1"
+    )
+    check_url = f"http://{host}:{listen_port}{prefix}status/"
 
-    if conf.OPTIONS["Server"]["CHERRYPY_START"]:
+    if cherrypy_start:
         try:
             # Timeout is 3 seconds, we don't want the status command to be slow
-            # TODO: Using 127.0.0.1 is a hardcode default from Kolibri, it could
-            # be configurable
             # TODO: HTTP might not be the protocol if server has SSL
-            response = requests.get(check_url, timeout=3)
+            with requests.Session() as session:
+                session.trust_env = False
+                response = session.get(check_url, timeout=3)
         except (
             requests.exceptions.ReadTimeout,
             requests.exceptions.ConnectionError,
@@ -1123,7 +1130,7 @@ def get_status():  # noqa: C901
 
     return (
         pid,
-        conf.OPTIONS["Deployment"]["LISTEN_ADDRESS"],
+        listen_address,
         listen_port,
     )  # Correct PID !
     # We don't detect this at present:
@@ -1260,9 +1267,10 @@ def _advertised_port(bind_port):
     return conf.OPTIONS["Deployment"]["ADVERTISED_HTTP_PORT"] or bind_port
 
 
-def _urls_on_port(hosts, port):
+def _urls_on_port(hosts, port, prefix):
     port_suffix = "" if port == 80 else f":{port}"
-    return [f"http://{host}{port_suffix}/" for host in hosts]
+    path = "/" + prefix.lstrip("/")
+    return [f"http://{host}{port_suffix}{path}" for host in hosts]
 
 
 def get_urls(listen_port=None, include_bound_port=False, advertise=True):
@@ -1284,9 +1292,10 @@ def get_urls(listen_port=None, include_bound_port=False, advertise=True):
         if list_hostnames:
             hosts += get_local_hostnames()
         url_port = _advertised_port(port) if advertise else port
-        urls = _urls_on_port(hosts, url_port)
+        prefix = conf.OPTIONS["Deployment"]["URL_PATH_PREFIX"] if advertise else "/"
+        urls = _urls_on_port(hosts, url_port, prefix)
         if include_bound_port and url_port != port:
-            urls += _urls_on_port(hosts, port)
+            urls += _urls_on_port(hosts, port, prefix)
         return STATUS_RUNNING, urls
     except NotRunning as e:
         return e.status_code, []

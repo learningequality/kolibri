@@ -50,7 +50,7 @@ from kolibri.utils import cli
 from kolibri.utils import server
 with open(server.PID_FILE, "w") as f:
     f.write(f"{os.getpid()}\\n8765\\n\\n{server.STATUS_RUNNING}\\n")
-with patch("requests.get", return_value=Mock(status_code=200)):
+with patch("requests.Session.get", return_value=Mock(status_code=200)):
     cli.main(["status"], prog_name="kolibri")
 """
 
