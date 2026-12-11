@@ -52,7 +52,7 @@ from .. import models
 from ..constants import role_kinds
 from ..constants.facility_presets import mappings
 from ..models import Facility
-from ..viewsets.membership import _prepare_for_bulk_create
+from ..utils.bulk_create import _prepare_for_bulk_create
 from .helpers import create_superuser
 from .helpers import disable_picture_password
 from .helpers import DUMMY_PASSWORD
@@ -772,6 +772,19 @@ class FacilityAPITestCase(APITestCase):
                 ).values_list("id", flat=True)
             ),
         )
+
+    def test_public_facilityuser_malformed_facility_id_fails_authentication(self):
+        credentials = base64.b64encode(
+            str.encode(
+                f"username={self.user1.username}&{FACILITY_CREDENTIAL_KEY}=bad:{DUMMY_PASSWORD}"
+            )
+        ).decode("ascii")
+        self.client.credentials(HTTP_AUTHORIZATION=f"Basic {credentials}")
+        response = self.client.get(
+            reverse("kolibri:core:publicuser-list"),
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
 
     def test_public_facilityuser_roles_are_flat_strings(self):
         """Roles must be a flat list of kind strings, not nested objects.
@@ -4293,6 +4306,20 @@ class RoleAPITestCase(APITestCase):
         ]
         response = self.client.post(url, data, format="json")
         self.assertEqual(response.status_code, 400)
+
+    def test_single_create_learnergroup_role_rejected(self):
+        url = reverse("kolibri:core:role-list")
+        data = {
+            "user": self.user1.id,
+            "collection": self.lg.id,
+            "kind": role_kinds.COACH,
+        }
+        response = self.client.post(url, data, format="json")
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data[0]["id"], "INVALID")
+        self.assertFalse(
+            models.Role.objects.filter(user=self.user1, collection=self.lg).exists()
+        )
 
     def test_bulk_create_query_count_does_not_scale(self):
         """Verify our serializer's validate/create use O(1) queries, not O(N)."""

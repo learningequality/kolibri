@@ -47,6 +47,11 @@ jobs:
     uses: ./.github/workflows/platform-debian-install_test.yml
     with:
       deb-file-name: ${{ needs.deb.outputs.deb-file-name }}
+  server_deb_source:
+    name: Build kolibri-server DEB source package
+    uses: ./.github/workflows/platform-debian-server-build_deb.yml
+    with:
+      source-package: true
   server_deb:
     name: Build kolibri-server DEB file
     uses: ./.github/workflows/platform-debian-server-build_deb.yml
@@ -119,6 +124,13 @@ jobs:
       - name: Install the Kolibri and kolibri-server debs
         run: >-
           .github/scripts/apt-install.sh "./debs/${{ needs.deb.outputs.deb-file-name }}" "./debs/${{ needs.server_deb.outputs.deb-file-name }}"
+      - name: Check kolibri-server setup helper
+        run: |
+          sudo bash -c '
+            . /etc/default/kolibri
+            sudo -u "$KOLIBRI_USER" env -u PYTHONPATH KOLIBRI_HOME="$KOLIBRI_HOME" \
+              /usr/share/kolibri-server/kolibri_server_setup.py --help >/dev/null
+          '
       - name: Start kolibri-server
         run: sudo service kolibri-server restart
       - name: Assert Kolibri is served through nginx
@@ -142,13 +154,13 @@ jobs:
             target: default
           - api-level: 30
             target: google_apis
-          - api-level: 35
+          - api-level: 36
             target: google_apis
             experimental: true
     steps:
       - uses: actions/checkout@v7.0.1
       - name: Set up JDK 21
-        uses: actions/setup-java@v6.1.0
+        uses: actions/setup-java@v6.3.0
         with:
           distribution: 'temurin'
           java-version: '21'
@@ -362,7 +374,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Set up uv
-        uses: astral-sh/setup-uv@v10.2.0
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: false
           # This job never checks out the repo, it only downloads the WHL.

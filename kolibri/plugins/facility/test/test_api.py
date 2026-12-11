@@ -7,8 +7,11 @@ import datetime
 import uuid
 from typing import ClassVar
 from unittest import mock
+from wsgiref.util import setup_testing_defaults
 
 import pytz
+from django.conf import settings
+from django.core.files.base import ContentFile
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.urls import reverse
@@ -17,11 +20,29 @@ from rest_framework.test import APITestCase
 from kolibri.core.auth.test.helpers import DUMMY_PASSWORD
 from kolibri.core.auth.test.helpers import provision_device
 from kolibri.core.auth.test.test_api import FacilityFactory
+from kolibri.core.auth.utils.bulk_export import (
+    CSV_EXPORT_FILENAMES as USER_CSV_EXPORT_FILENAMES,
+)
+from kolibri.core.logger.csv_export import CSV_EXPORT_FILENAMES
+from kolibri.core.logger.models import GenerateCSVLogRequest
 from kolibri.core.logger.tasks import log_exports_cleanup
 from kolibri.core.logger.test.factory_logger import ContentSessionLogFactory
 from kolibri.core.logger.test.factory_logger import ContentSummaryLogFactory
 from kolibri.core.logger.test.factory_logger import FacilityUserFactory
+from kolibri.core.storage import private_storage
+from kolibri.deployment.default.wsgi import application
 from kolibri.utils.time_utils import utc_now
+
+
+def wsgi_get_status(path):
+    environ = {"PATH_INFO": path}
+    setup_testing_defaults(environ)
+    statuses = []
+    response = application(
+        environ, lambda status, headers, exc_info=None: statuses.append(status)
+    )
+    response.close()
+    return int(statuses[0].split()[0])
 
 
 class ContentSummaryLogCSVExportTestCase(APITestCase):
@@ -264,3 +285,99 @@ class UserCSVExportTestCase(APITestCase):
             )
         )
         self.assertEqual(response.status_code, 200)
+
+    def test_csv_not_served_as_media(self):
+        self.client.login(
+            username=self.admin.username,
+            password=DUMMY_PASSWORD,
+            facility=self.facility,
+        )
+        download = self.client.get(
+            reverse(
+                "kolibri:kolibri.plugins.facility:download_csv_file",
+                kwargs={"csv_type": "user", "facility_id": self.facility.id},
+            )
+        )
+        self.assertEqual(download.status_code, 200)
+
+        filename = USER_CSV_EXPORT_FILENAMES["user"].format(
+            self.facility.name, self.facility.id[:4]
+        )
+        status = wsgi_get_status(settings.MEDIA_URL + filename)
+        self.assertEqual(status, 404)
+
+
+class FacilityCSVViewsInputValidationTestCase(APITestCase):
+    databases = "__all__"
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.facility = FacilityFactory.create()
+        provision_device()
+        cls.admin = FacilityUserFactory.create(facility=cls.facility)
+        cls.learner = FacilityUserFactory.create(facility=cls.facility)
+        cls.facility.add_admin(cls.admin)
+
+    def _login(self, user):
+        self.client.login(
+            username=user.username,
+            password=DUMMY_PASSWORD,
+            facility=self.facility,
+        )
+
+    def _get(self, url_name, **kwargs):
+        return self.client.get(
+            reverse("kolibri:kolibri.plugins.facility:" + url_name, kwargs=kwargs)
+        )
+
+    def test_malformed_facility_id_returns_404(self):
+        requests = [
+            ("firstlogdate", {"facility_id": "abc"}),
+            ("exportedcsvinfo", {"facility_id": "abc"}),
+            ("download_csv_file", {"csv_type": "user", "facility_id": "abc"}),
+        ]
+        for user in [self.admin, self.learner]:
+            self._login(user)
+            for url_name, kwargs in requests:
+                with self.subTest(user=user.username, url_name=url_name):
+                    response = self._get(url_name, **kwargs)
+                    self.assertEqual(response.status_code, 404)
+
+    def test_log_download_without_export_returns_404(self):
+        self._login(self.admin)
+        for csv_type in ["summary", "session"]:
+            with self.subTest(csv_type=csv_type):
+                response = self._get(
+                    "download_csv_file",
+                    csv_type=csv_type,
+                    facility_id=self.facility.id,
+                )
+                self.assertEqual(response.status_code, 404)
+
+    def test_unknown_csv_type_returns_404(self):
+        self._login(self.admin)
+        response = self._get(
+            "download_csv_file", csv_type="unknown", facility_id=self.facility.id
+        )
+        self.assertEqual(response.status_code, 404)
+
+    def test_exported_csv_info_empty_facility_id_uses_own_facility(self):
+        log_request = GenerateCSVLogRequest.objects.create(
+            facility=self.facility,
+            log_type="summary",
+            selected_start_date=utc_now(),
+            selected_end_date=utc_now(),
+        )
+        filename = CSV_EXPORT_FILENAMES["summary"].format(
+            self.facility.name,
+            self.facility.id[:4],
+            log_request.selected_start_date.isoformat()[:10],
+            log_request.selected_end_date.isoformat()[:10],
+        )
+        saved_filename = private_storage.save(filename, ContentFile(b""))
+        self.addCleanup(private_storage.delete, saved_filename)
+
+        self._login(self.admin)
+        response = self._get("exportedcsvinfo", facility_id="")
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNotNone(response.json()["summary"])

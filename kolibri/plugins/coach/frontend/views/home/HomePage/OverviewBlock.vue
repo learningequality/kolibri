@@ -1,50 +1,41 @@
 <template>
 
   <KPageContainer>
-    <KGrid>
-      <KGridItem
-        :layout12="{ span: 6, alignment: 'left' }"
-        :layout8="{ span: 4, alignment: 'left' }"
-        :layout4="{ span: 4, alignment: 'left' }"
-      >
-        <p>
-          <BackLink
-            v-if="classListPageEnabled"
-            :to="classListLink"
-            :text="$tr('allClassesLabel')"
-          />
-          <BackLink
-            v-else-if="userIsMultiFacilityAdmin && !classListPageEnabled"
-            :to="{ name: 'AllFacilitiesPage' }"
-            :text="coreString('changeLearningFacility')"
-          />
-        </p>
-      </KGridItem>
-      <KGridItem
-        :layout12="{ span: 6, alignment: 'right' }"
-        :layout8="{ span: 4, alignment: 'right' }"
-        :layout4="{ span: 4, alignment: 'left' }"
-      >
-        <KButtonGroup class="overview-actions">
-          <KRouterLink
-            v-if="picture_password_settings && learnerNames.length"
-            :text="viewPasswordsAction$()"
-            appearance="raised-button"
-            :to="{
-              name: PageNames.LEARNER_PASSWORDS,
-              params: { classId },
-              query: { last: LastPages.HOME_PAGE },
-            }"
-          />
-          <KButton
-            :text="connectDevicesTitle$()"
-            appearance="raised-button"
-            class="connect-devices-button"
-            @click="showConnectDevices = true"
-          />
-        </KButtonGroup>
-      </KGridItem>
-    </KGrid>
+    <div class="top-row">
+      <p class="back-link">
+        <BackLink
+          v-if="classListPageEnabled"
+          :to="classListLink"
+          :text="$tr('allClassesLabel')"
+        />
+        <BackLink
+          v-else-if="userIsMultiFacilityAdmin && !classListPageEnabled"
+          :to="{ name: 'AllFacilitiesPage' }"
+          :text="coreString('changeLearningFacility')"
+        />
+      </p>
+      <div class="overview-actions">
+        <KRouterLink
+          v-if="picture_password_settings && learnerNames.length"
+          :text="viewPasswordsAction$()"
+          :title="viewPasswordsAction$()"
+          appearance="raised-button"
+          :to="{
+            name: PageNames.LEARNER_PASSWORDS,
+            params: { classId },
+            query: { last: LastPages.HOME_PAGE },
+          }"
+          class="view-passwords-link"
+        />
+        <KButton
+          :text="connectDevicesTitle$()"
+          :title="connectDevicesTitle$()"
+          appearance="raised-button"
+          class="connect-devices-button"
+          @click="showConnectDevices = true"
+        />
+      </div>
+    </div>
 
     <h1>
       <KLabeledIcon
@@ -206,12 +197,32 @@
     margin-left: 24px;
   }
 
-  .overview-actions {
-    margin: 16px -8px 0;
+  .top-row {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 16px;
+    align-items: flex-start;
+    justify-content: space-between;
   }
 
+  .back-link {
+    flex: 1 1 auto;
+  }
+
+  .overview-actions {
+    display: flex;
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    gap: 12px 16px;
+    min-width: 0;
+    margin-top: 16px;
+  }
+
+  .view-passwords-link,
   .connect-devices-button {
-    vertical-align: top;
+    flex: 0 1 auto;
+    min-width: 0;
+    text-overflow: ellipsis;
   }
 
 </style>

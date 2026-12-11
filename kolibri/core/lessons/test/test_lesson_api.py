@@ -1,3 +1,7 @@
+import uuid
+
+from django.db import IntegrityError
+from django.db.models.signals import pre_save
 from django.urls import reverse
 from rest_framework import status
 
@@ -17,6 +21,10 @@ from kolibri.core.content.models import LocalFile
 from .. import models
 
 DUMMY_PASSWORD = "password"
+
+
+def raise_integrity_error(sender, **kwargs):
+    raise IntegrityError
 
 
 class LessonAPITestCase(APITestCase):
@@ -97,6 +105,126 @@ class LessonAPITestCase(APITestCase):
             models.LessonAssignment.objects.get(collection=self.classroom).lesson,
             models.Lesson.objects.get(title="title next"),
         )
+
+    def test_create_lesson_saves_repeated_group_once(self):
+        self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
+        group = LearnerGroup.objects.create(name="Group", parent=self.classroom)
+
+        response = self.client.post(
+            reverse("kolibri:core:lesson-list"),
+            {
+                "title": "title next",
+                "active": True,
+                "collection": self.classroom.id,
+                "assignments": [group.id, group.id],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201)
+        assignment = models.LessonAssignment.objects.get(lesson_id=response.data["id"])
+        self.assertEqual(assignment.collection_id, group.id)
+
+    def test_failed_lesson_create_leaves_no_lesson(self):
+        self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
+        pre_save.connect(raise_integrity_error, sender=models.LessonAssignment)
+        self.addCleanup(
+            pre_save.disconnect, raise_integrity_error, sender=models.LessonAssignment
+        )
+
+        with self.assertRaises(IntegrityError):
+            self.post_lesson_assigned_to(self.classroom)
+
+        self.assertFalse(models.Lesson.objects.filter(title="title next").exists())
+
+    def test_update_lesson_saves_repeated_group_once(self):
+        self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
+        group = LearnerGroup.objects.create(name="Group", parent=self.classroom)
+
+        response = self.client.patch(
+            reverse("kolibri:core:lesson-detail", kwargs={"pk": self.lesson.id}),
+            {"assignments": [group.id, group.id]},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        assignment = models.LessonAssignment.objects.get(lesson=self.lesson)
+        self.assertEqual(assignment.collection_id, group.id)
+
+    def login_as_classroom_coach(self):
+        coach = FacilityUser.objects.create(username="coach", facility=self.facility)
+        coach.set_password(DUMMY_PASSWORD)
+        coach.save()
+        self.classroom.add_coach(coach)
+        self.client.login(username=coach.username, password=DUMMY_PASSWORD)
+
+    def post_lesson_assigned_to(self, collection):
+        return self.client.post(
+            reverse("kolibri:core:lesson-list"),
+            {
+                "title": "title next",
+                "collection": self.classroom.id,
+                "assignments": [collection.id],
+            },
+            format="json",
+        )
+
+    def test_classroom_coach_lesson_create_with_own_group_assignment(self):
+        self.login_as_classroom_coach()
+        group = LearnerGroup.objects.create(name="group", parent=self.classroom)
+        response = self.post_lesson_assigned_to(group)
+        self.assertEqual(response.status_code, 201)
+        self.assertTrue(
+            models.LessonAssignment.objects.filter(
+                lesson_id=response.data["id"], collection=group
+            ).exists()
+        )
+
+    def test_classroom_coach_lesson_create_with_other_classroom_assignment(self):
+        self.login_as_classroom_coach()
+        other_classroom = Classroom.objects.create(name="Other", parent=self.facility)
+        response = self.post_lesson_assigned_to(other_classroom)
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(models.Lesson.objects.filter(title="title next").exists())
+
+    def test_classroom_coach_lesson_create_with_other_classroom_group_assignment(self):
+        self.login_as_classroom_coach()
+        other_classroom = Classroom.objects.create(name="Other", parent=self.facility)
+        group = LearnerGroup.objects.create(name="group", parent=other_classroom)
+        response = self.post_lesson_assigned_to(group)
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(models.Lesson.objects.filter(title="title next").exists())
+
+    def test_classroom_coach_lesson_update_with_other_classroom_assignment(self):
+        self.login_as_classroom_coach()
+        other_classroom = Classroom.objects.create(name="Other", parent=self.facility)
+        response = self.client.patch(
+            reverse("kolibri:core:lesson-detail", kwargs={"pk": self.lesson.id}),
+            {"assignments": [other_classroom.id]},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(
+            models.LessonAssignment.objects.filter(collection=other_classroom).exists()
+        )
+
+    def test_logged_in_admin_lesson_create_with_group_assignment(self):
+        self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
+        group = LearnerGroup.objects.create(name="group", parent=self.classroom)
+        response = self.post_lesson_assigned_to(group)
+        self.assertEqual(response.status_code, 201)
+        self.assertTrue(
+            models.LessonAssignment.objects.filter(
+                lesson_id=response.data["id"], collection=group
+            ).exists()
+        )
+
+    def test_logged_in_admin_lesson_create_with_adhoc_group_assignment(self):
+        self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
+        adhoc_group = AdHocGroup.objects.create(name="adhoc", parent=self.classroom)
+        response = self.post_lesson_assigned_to(adhoc_group)
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(models.Lesson.objects.filter(title="title next").exists())
 
     def test_logged_in_admin_lesson_update_no_assignments(self):
         self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
@@ -283,6 +411,115 @@ class LessonAPITestCase(APITestCase):
         with self.assertRaises(AdHocGroup.DoesNotExist):
             AdHocGroup.objects.get(parent=self.classroom)
 
+    def patch_lesson(self, update):
+        return self.client.patch(
+            reverse("kolibri:core:lesson-detail", kwargs={"pk": self.lesson.id}),
+            update,
+            format="json",
+        )
+
+    def test_update_naming_other_collection_rejects_learner_outside_own_collection(
+        self,
+    ):
+        other_classroom = Classroom.objects.create(name="Other", parent=self.facility)
+        outside_learner = FacilityUser.objects.create(
+            username="outside", facility=self.facility
+        )
+        other_classroom.add_member(outside_learner)
+        self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
+        response = self.patch_lesson(
+            {"collection": other_classroom.id, "learner_ids": [outside_learner.id]}
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(AdHocGroup.objects.exists())
+
+    def test_update_naming_other_collection_assigns_learner_in_own_collection(self):
+        other_classroom = Classroom.objects.create(name="Other", parent=self.facility)
+        (learner,) = self.create_classroom_learners("u")
+        self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
+        response = self.patch_lesson(
+            {"collection": other_classroom.id, "learner_ids": [learner.id]}
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertLessonAdHocMembers(learner)
+        self.lesson.refresh_from_db()
+        self.assertEqual(self.lesson.collection, self.classroom)
+
+    def test_update_naming_other_collection_rejects_title_taken_in_own_collection(
+        self,
+    ):
+        other_classroom = Classroom.objects.create(name="Other", parent=self.facility)
+        self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
+        response = self.patch_lesson(
+            {"collection": other_classroom.id, "title": self.lesson2.title}
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(response.data[0]["id"], error_constants.UNIQUE)
+        self.lesson.refresh_from_db()
+        self.assertEqual(self.lesson.title, "title")
+
+    def create_classroom_learners(self, *usernames):
+        learners = [
+            FacilityUser.objects.create(username=username, facility=self.facility)
+            for username in usernames
+        ]
+        for learner in learners:
+            self.classroom.add_member(learner)
+        return learners
+
+    def assertLessonAdHocMembers(self, *learners):
+        adhoc_group = AdHocGroup.objects.get(parent=self.classroom)
+        self.assertEqual(
+            sorted(member.id for member in adhoc_group.get_members()),
+            sorted(learner.id for learner in learners),
+        )
+        self.assertTrue(
+            models.LessonAssignment.objects.filter(
+                lesson=self.lesson, collection=adhoc_group
+            ).exists()
+        )
+
+    def test_update_adds_learner_to_existing_adhoc_group(self):
+        learner_a, learner_b = self.create_classroom_learners("a", "b")
+        self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
+        response = self.patch_lesson({"learner_ids": [learner_a.id]})
+        self.assertEqual(response.status_code, 200)
+        response = self.patch_lesson({"learner_ids": [learner_a.id, learner_b.id]})
+        self.assertEqual(response.status_code, 200)
+        self.assertLessonAdHocMembers(learner_a, learner_b)
+
+    def test_update_swaps_learner_in_existing_adhoc_group(self):
+        learner_a, learner_b, learner_c = self.create_classroom_learners("a", "b", "c")
+        self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
+        response = self.patch_lesson({"learner_ids": [learner_a.id, learner_b.id]})
+        self.assertEqual(response.status_code, 200)
+        response = self.patch_lesson({"learner_ids": [learner_a.id, learner_c.id]})
+        self.assertEqual(response.status_code, 200)
+        self.assertLessonAdHocMembers(learner_a, learner_c)
+
+    def test_failed_update_leaves_assignments_unchanged(self):
+        learner_a, learner_b = self.create_classroom_learners("a", "b")
+        group = LearnerGroup.objects.create(name="group", parent=self.classroom)
+        self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
+        response = self.patch_lesson(
+            {"learner_ids": [learner_a.id, learner_b.id], "assignments": [group.id]}
+        )
+        self.assertEqual(response.status_code, 200)
+
+        pre_save.connect(raise_integrity_error, sender=models.Lesson)
+        self.addCleanup(
+            pre_save.disconnect, raise_integrity_error, sender=models.Lesson
+        )
+        with self.assertRaises(IntegrityError):
+            self.patch_lesson({"learner_ids": [learner_a.id], "assignments": []})
+
+        self.assertLessonAdHocMembers(learner_a, learner_b)
+        self.assertTrue(
+            models.LessonAssignment.objects.filter(
+                lesson=self.lesson, collection=group
+            ).exists()
+        )
+
     def test_logged_in_user_lesson_no_create(self):
         user = FacilityUser.objects.create(username="learner", facility=self.facility)
         user.set_password("pass")
@@ -316,6 +553,29 @@ class LessonAPITestCase(APITestCase):
             format="json",
         )
         self.assertEqual(response.status_code, 200)
+
+    def assert_lesson_update_rejects_resources(self, resources, error_field):
+        self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
+        response = self.client.patch(
+            reverse("kolibri:core:lesson-detail", kwargs={"pk": self.lesson.id}),
+            {"resources": resources},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data[0]["metadata"]["field"], error_field)
+        self.lesson.refresh_from_db()
+        self.assertEqual(self.lesson.resources, [])
+
+    def test_logged_in_admin_lesson_update_with_non_list_resources(self):
+        self.assert_lesson_update_rejects_resources(
+            {"contentnode_id": uuid.uuid4().hex}, "resources"
+        )
+
+    def test_logged_in_admin_lesson_update_with_resource_missing_contentnode_id(self):
+        self.assert_lesson_update_rejects_resources(
+            [{"content_id": uuid.uuid4().hex, "channel_id": uuid.uuid4().hex}],
+            "resources.contentnode_id",
+        )
 
     def test_logged_in_user_lesson_no_update(self):
         user = FacilityUser.objects.create(username="learner", facility=self.facility)

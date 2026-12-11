@@ -1,7 +1,6 @@
 from typing import ClassVar
 
 from django.db.models import IntegerField
-from django.db.models import Sum
 from django.db.models import Value
 from django.db.models.functions import Coalesce
 from django_filters.rest_framework import BooleanFilter
@@ -21,9 +20,14 @@ from ..evaluation import attempts_diff
 from ..evaluation import LOG_ORDER_BY
 from ..models import AttemptLog
 from ..models import MasteryLog
+from ..utils.quiz import annotate_response_summary
 from .attempt_log import AttemptLogDiffSerializer
 from .attempt_log import AttemptLogViewSet
 from .filters import BaseLogFilter
+
+
+class DiffIndexSerializer(serializers.Serializer):
+    index = serializers.IntegerField(min_value=0, max_value=2147483647)
 
 
 class _AttemptLogDiffViewSet(AttemptLogViewSet):
@@ -45,9 +49,7 @@ class MasteryFilter(BaseLogFilter):
 
 
 class MasteryLogSerializer(serializers.ModelSerializer):
-    # Annotation added by annotate_queryset. output_field=IntegerField() is
-    # required for Postgres compatibility — cf2d54e5b1.
-    correct = serializers.IntegerField(read_only=True)
+    correct = serializers.FloatField(read_only=True)
 
     class Meta:
         model = MasteryLog
@@ -78,23 +80,21 @@ class MasteryLogViewSet(ReadOnlyValuesViewset):
     serializer_class = MasteryLogSerializer
 
     def annotate_queryset(self, queryset):
-        return queryset.annotate(
-            correct=Coalesce(
-                Sum("attemptlogs__correct"), Value(0), output_field=IntegerField()
-            )
+        return annotate_response_summary(queryset).annotate(
+            correct=Coalesce("num_correct", Value(0.0))
         )
 
     @action(detail=True)
-    def diff(self, request, pk=0):
-        try:
-            back = int(pk)
-        except ValueError:
-            return Response("Parameter must be an integer", status=404)
+    def diff(self, request, **kwargs):
+        serializer = DiffIndexSerializer(data={"index": kwargs["pk"]})
+        if not serializer.is_valid():
+            return Response(status=404)
+        index = serializer.validated_data["index"]
 
         tries = list(
             self.annotate_queryset(self.filter_queryset(self.get_queryset())).values(
                 *self.values
-            )[back : back + 2]
+            )[index : index + 2]
         )
 
         if not tries:

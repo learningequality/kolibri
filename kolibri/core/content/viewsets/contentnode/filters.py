@@ -3,6 +3,7 @@ from collections import OrderedDict
 
 from django.db.models import Exists
 from django.db.models import OuterRef
+from django.db.models import Q
 from django.utils.text import smart_split
 from django.utils.text import unescape_string_literal
 from django_filters.rest_framework import BaseInFilter
@@ -19,8 +20,10 @@ from rest_framework.response import Response
 from rest_framework.serializers import CharField
 
 from kolibri.core.content import models
+from kolibri.core.content.constants import search_levels
 from kolibri.core.content.models import ContentNode
 from kolibri.core.content.utils.cache import get_course_ids
+from kolibri.core.content.utils.languages import expand_base_language_codes
 from kolibri.core.content.utils.search import get_available_metadata_labels
 from kolibri.core.content.utils.stopwords import stopwords_set
 from kolibri.core.utils.pagination import ValuesViewsetCursorPagination
@@ -54,13 +57,13 @@ contentnode_filter_fields = [
     "kind_in",
     "contains_quiz",
     "grade_levels",
-    "resource_types",
     "learning_activities",
     "accessibility_labels",
     "categories",
     "learner_needs",
     "channels",
     "languages",
+    "base_languages",
     "tree_id",
     "lft__gt",
     "rght__lt",
@@ -81,13 +84,13 @@ class ContentNodeFilter(FilterSet):
     include_coach_content = BooleanFilter(method="filter_include_coach_content")
     contains_quiz = BooleanFilter(method="filter_contains_quiz")
     grade_levels = CharFilter(method="bitmask_contains_and")
-    resource_types = CharFilter(method="bitmask_contains_and")
     learning_activities = CharFilter(method="bitmask_contains_and")
     accessibility_labels = CharFilter(method="bitmask_contains_and")
     categories = CharFilter(method="bitmask_contains_and")
     learner_needs = CharFilter(method="bitmask_contains_and")
     channels = UUIDInFilter(field_name="channel_id")
     languages = CharInFilter(field_name="lang_id")
+    base_languages = CharInFilter(method="filter_base_languages")
     lft__gt = NumberFilter(field_name="lft", lookup_expr="gt")
     rght__lt = NumberFilter(field_name="rght", lookup_expr="lt")
     authors = CharFilter(method="filter_by_authors")
@@ -196,16 +199,38 @@ class ContentNodeFilter(FilterSet):
             return queryset
         return queryset.filter(coach_content=False)
 
+    def _visible_descendants(self):
+        descendants = ContentNode.objects.filter(
+            available=True,
+            tree_id=OuterRef("tree_id"),
+            lft__gte=OuterRef("lft"),
+            lft__lt=OuterRef("rght"),
+        )
+        if self.form.cleaned_data.get("include_coach_content") is False:
+            descendants = descendants.filter(coach_content=False)
+        return descendants
+
+    def filter_base_languages(self, queryset, name, value):
+        language_ids = models.Language.objects.filter(
+            lang_code__in=expand_base_language_codes(value)
+        ).values("id")
+        descendants = (
+            self._visible_descendants()
+            .filter(lang_id__in=language_ids)
+            .exclude(kind=content_kinds.TOPIC)
+        )
+        topic = Q(kind=content_kinds.TOPIC)
+        return queryset.alias(_has_matching_descendant=Exists(descendants)).filter(
+            (topic & Q(_has_matching_descendant=True))
+            | (~topic & Q(lang_id__in=language_ids))
+        )
+
     def filter_contains_quiz(self, queryset, name, value):
         if value:
             # A correlated descendant subquery, not get_ancestors() over the
             # quizzes: the latter made this filter unusably slow (#13267).
-            quiz_descendants = models.ContentNode.objects.filter(
-                modality=modalities.QUIZ,
-                available=True,
-                tree_id=OuterRef("tree_id"),
-                lft__gte=OuterRef("lft"),
-                rght__lte=OuterRef("rght"),
+            quiz_descendants = self._visible_descendants().filter(
+                modality=modalities.QUIZ
             )
             return queryset.alias(_has_quiz=Exists(quiz_descendants)).filter(
                 _has_quiz=True
@@ -243,6 +268,9 @@ class ContentNodeSearchFilter(filters.SearchFilter):
     def get_search_fields(self, view, request):
         return ["title", "description"]
 
+    def is_search(self, request):
+        return bool(self.get_search_terms(request))
+
     def get_cleaned_search_value(self, request):
         value = request.query_params.get(
             self.search_param,
@@ -276,26 +304,22 @@ class OptionalContentNodePagination(OptionalPagination):
     # is dead weight here (#12842).
     use_deprecated_channels_labels = False
 
-    def paginate_queryset(self, queryset, request, view=None):
-        # Record the queryset for use in returning available filters
-        self.queryset = queryset
-        return super().paginate_queryset(queryset, request, view=view)
-
     def get_paginated_response(self, data):
-        return Response(
-            OrderedDict(
-                [
-                    ("more", self.get_more()),
-                    ("results", data),
-                    (
-                        "labels",
-                        get_available_metadata_labels(
-                            self.queryset, self.use_deprecated_channels_labels
-                        ),
+        response = OrderedDict(
+            [
+                ("more", self.get_more()),
+                ("results", data),
+                (
+                    "labels",
+                    get_available_metadata_labels(
+                        self.queryset, self.use_deprecated_channels_labels
                     ),
-                ]
-            )
+                ),
+            ]
         )
+        if ContentNodeSearchFilter().is_search(self.request):
+            response["search_level"] = search_levels.KEYWORD
+        return Response(response)
 
     def get_paginated_response_schema(self, schema):
         return {
@@ -312,6 +336,17 @@ class OptionalContentNodePagination(OptionalPagination):
                 "labels": {
                     "type": "object",
                     "example": {"accessibility_labels": ["id1", "id2"]},
+                },
+                "search_level": {
+                    "type": "string",
+                    "enum": [
+                        search_levels.KEYWORD,
+                        search_levels.VECTOR,
+                        search_levels.LM,
+                    ],
+                    "description": (
+                        "Present only when search, question, or keywords filters the results."
+                    ),
                 },
             },
         }

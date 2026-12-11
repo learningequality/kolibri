@@ -14,6 +14,7 @@ from urllib.parse import urlparse
 from urllib.parse import urlunparse
 
 from configobj import ConfigObj
+from configobj import ConfigObjError
 from configobj import flatten_errors
 from configobj import get_extra_values
 from django.utils.functional import SimpleLazyObject
@@ -651,6 +652,15 @@ base_option_spec = {
             "deprecated_envvars": ("KOLIBRI_LISTEN_PORT",),
             "description": "Sets the port that Kolibri will serve on. This can be further overridden by command line arguments.",
         },
+        "ADVERTISED_HTTP_PORT": {
+            "type": "port",
+            "default": 0,
+            "description": """
+                Sets the port that Kolibri advertises in its URLs and network discovery broadcasts.
+                When running behind a proxy, set the value to the port that the proxy serves Kolibri on.
+                When 0, Kolibri advertises the port that it is serving on.
+            """,
+        },
         "RUN_MODE": {
             "type": "string",
             "description": "Used to flag non-user Kolibri instances",
@@ -789,6 +799,13 @@ base_option_spec = {
             "default": True,
             "description": """
                 Boolean Flag to check Whether to enable Zeroconf discovery.
+            """,
+        },
+        "DONATION_NOTIFICATIONS_ENABLED": {
+            "type": "boolean",
+            "default": True,
+            "description": """
+                Boolean Flag to check whether to show the donation banner to super admins on eligible installs.
             """,
         },
         "CSP_HOST_SOURCES": {
@@ -1009,13 +1026,29 @@ def _set_from_deprecated_aliases(conf):
     return using_deprecated_alias
 
 
+def _load_options_file(ini_path):
+    configspec = get_configspec()
+    try:
+        return ConfigObj(ini_path, configspec=configspec, encoding="utf-8")
+    except ConfigObjError as e:
+        errors = e.errors
+    except (UnicodeError, LookupError):
+        errors = ["the file is not UTF-8 encoded, save it as UTF-8"]
+    for error in errors:
+        logger.error("Error processing %s: %s", ini_path, error)
+    logger.critical(
+        "Aborting: Could not process options config (see errors above for more details)"
+    )
+    raise SystemExit(1)
+
+
 def read_options_file(ini_filename="options.ini"):
     # Cycle: conf imports this module.
     from kolibri.utils.conf import KOLIBRI_HOME  # noqa: PLC0415
 
     ini_path = os.path.join(KOLIBRI_HOME, ini_filename)
 
-    conf = ConfigObj(ini_path, configspec=get_configspec())
+    conf = _load_options_file(ini_path)
 
     # Check for use of deprecated options
     for section, opts in option_spec.items():
@@ -1121,7 +1154,14 @@ def update_options_file(section, key, value, ini_filename="options.ini"):
         raise ValueError(f"Unable to set {key} in {ini_filename}: {error}")
 
     # write the settings file back to disk
-    conf.write()
+    raw_conf = ConfigObj(conf.filename, encoding="utf-8")
+    raw_section = raw_conf.setdefault(section, {})
+    for alias in (
+        option_spec.get(section, {}).get(key, {}).get("deprecated_aliases", ())
+    ):
+        raw_section.pop(alias, None)
+    raw_section[key] = value
+    raw_conf.write()
 
     logger.warning(
         "Options file %s has been updated; server restart is required before change will take effect.",

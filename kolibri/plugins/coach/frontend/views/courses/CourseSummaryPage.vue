@@ -52,11 +52,13 @@
           <template v-else>
             <div class="course-active status-item">
               <KLabeledIcon
+                id="course-visibility-label"
                 class="status-icon"
                 icon="unlistedchannel"
                 :label="visibleToLearnersLabel$()"
               />
               <KSwitch
+                ariaLabelledBy="course-visibility-label"
                 :value="courseSession.active"
                 :disabled="contentMissing"
                 @change="toggleCourseActive"
@@ -158,7 +160,7 @@
                 <KButton
                   primary
                   :text="unitStatusMessages.buttonLabel"
-                  :class="$computedClass(testButtonStyles)"
+                  :class="{ 'test-active-button': activeTest }"
                   :style="activeUnitButtonStyles"
                   @click="onUnitButtonClick"
                 />
@@ -375,7 +377,6 @@
   import { coreStrings } from 'kolibri/uiText/commonCoreStrings';
   import AccordionContainer from 'kolibri-common/components/accordion/AccordionContainer';
   import AccordionItem from 'kolibri-common/components/accordion/AccordionItem';
-  import { themeTokens } from 'kolibri-design-system/lib/styles/theme';
   import useKResponsiveWindow from 'kolibri-design-system/lib/composables/useKResponsiveWindow';
   import ContentNodeResource from 'kolibri-common/apiResources/ContentNodeResource';
   import useSnackbar from 'kolibri/composables/useSnackbar';
@@ -390,7 +391,7 @@
   import useCourseSession from '../../composables/useCourseSession';
   import useClassSummary from '../../composables/useClassSummary.js';
   import useCourseNotificationPolling from '../../composables/useCourseNotificationPolling';
-  import { UnitPhase } from '../../constants/courseConstants';
+  import { TestType, UnitPhase } from '../../constants/courseConstants';
   import UnitReportResource from '../../apiResources/unitReport';
   import { deriveUnitReportInfo } from '../../utils/scoreBucketing';
   import { overrideRoute } from '../../utils';
@@ -836,7 +837,7 @@
               submitText: startPreTest$(),
               cancelText: cancelAction$(),
               submit: () => {
-                activateTest('pre');
+                activateTest(TestType.PRE);
                 activeModal.value = null;
               },
               cancel: () => (activeModal.value = null),
@@ -862,7 +863,7 @@
               submitText: startPostTest$(),
               cancelText: cancelAction$(),
               submit: () => {
-                activateTest('post');
+                activateTest(TestType.POST);
                 activeModal.value = null;
               },
               cancel: () => (activeModal.value = null),
@@ -883,16 +884,6 @@
             break;
         }
       }
-
-      const testButtonStyles = computed(() => {
-        const color = activeTest.value ? themeTokens().error : '';
-        return {
-          background: color,
-          ':hover': {
-            background: color,
-          },
-        };
-      });
 
       const hasResults = unit =>
         (unitReportInfo.value[unit.id]?.activeTestStatus ?? 'not_activated') !== 'not_activated';
@@ -991,7 +982,6 @@
         courseSession,
         completedUnits,
         upcomingUnits,
-        testButtonStyles,
         activeUnitStyles,
         activeUnitTitleStyles,
         activeUnitButtonStyles,
@@ -1197,6 +1187,12 @@
 
   .objective-accordion-item {
     font-size: 14px;
+  }
+
+  /* KButton's own styles use !important (plain aphrodite), so this needs it to win. */
+  .test-active-button,
+  .test-active-button:hover {
+    background-color: var(--tokens-error) !important;
   }
 
 </style>

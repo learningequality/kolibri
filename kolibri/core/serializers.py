@@ -12,6 +12,7 @@ from rest_framework.serializers import as_serializer_error
 from rest_framework.serializers import CharField
 from rest_framework.serializers import DateTimeField
 from rest_framework.serializers import get_error_detail
+from rest_framework.serializers import ListField
 from rest_framework.serializers import ModelSerializer
 from rest_framework.serializers import set_value
 from rest_framework.serializers import UUIDField as UUIDFieldBase
@@ -24,11 +25,16 @@ logger = logging.getLogger(__name__)
 
 class DateTimeTzField(DateTimeField):
     def to_internal_value(self, data):
-        data = super().to_internal_value(data)
-        tz = timezone.get_current_timezone()
-        if not data.tzinfo:
-            data = timezone.make_aware(data, pytz.utc)
-        return data.astimezone(tz)
+        # DRF catches OverflowError only for aware values, and pytz's
+        # fixed-offset zones localize without computing UTC.
+        try:
+            data = super().to_internal_value(data)
+            tz = timezone.get_current_timezone()
+            if not data.tzinfo:
+                data = timezone.make_aware(data, pytz.utc)
+            return data.astimezone(pytz.utc).astimezone(tz)
+        except OverflowError:
+            self.fail("overflow")
 
 
 class SplitTextField(CharField):
@@ -40,6 +46,15 @@ class SplitTextField(CharField):
 
     def to_representation(self, value):
         return value.split(",") if value else []
+
+
+class UniqueListField(ListField):
+    """
+    A ListField that drops repeated values, keeping the order first sent.
+    """
+
+    def to_internal_value(self, data):
+        return list(dict.fromkeys(super().to_internal_value(data)))
 
 
 serializer_field_mapping = {DjangoDateTimeTzField: DateTimeTzField}

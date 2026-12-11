@@ -2,9 +2,15 @@
 Tests for `kolibri.utils.cli` module.
 """
 
+import errno
 import logging
 import os
+import sqlite3
+import subprocess
+import sys
 import tempfile
+from contextlib import closing
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -15,11 +21,50 @@ from kolibri.utils import cli
 from kolibri.utils import conf
 from kolibri.utils import options
 from kolibri.utils import server
+from kolibri.utils.main import version_file
+from kolibri.utils.tests.helpers import fake_port_binds
+from kolibri.utils.tests.helpers import pinned_http_port
+from kolibri.utils.tests.helpers import running_pid_file
 
 logger = logging.getLogger(__name__)
 
 
 LOG_LOGGER = []
+
+SEED_LOCAL_HOSTNAME = """\
+import sys
+from django.core.management import call_command
+from django.db import router
+from kolibri.utils.main import initialize
+initialize(skip_update=True)
+from kolibri.core.discovery.models import LocalHostname
+call_command("migrate", "discovery", database=router.db_for_write(LocalHostname))
+LocalHostname.objects.create(hostname=sys.argv[1])
+"""
+
+STATUS_OF_RUNNING_SERVER = """\
+import os
+from unittest.mock import Mock
+from unittest.mock import patch
+from kolibri.utils import cli
+from kolibri.utils import server
+with open(server.PID_FILE, "w") as f:
+    f.write(f"{os.getpid()}\\n8765\\n\\n{server.STATUS_RUNNING}\\n")
+with patch("requests.get", return_value=Mock(status_code=200)):
+    cli.main(["status"], prog_name="kolibri")
+"""
+
+STATUS_AS_ANOTHER_DEBIAN_USER = """\
+from unittest.mock import mock_open
+from unittest.mock import patch
+from kolibri.utils import cli
+with patch(
+    "kolibri.utils.debian_check.open", mock_open(read_data="kolibri\\n"), create=True
+), patch("getpass.getuser", return_value="admin"), patch(
+    "kolibri.utils.debian_check.input", return_value="n"
+):
+    cli.main(["status"], prog_name="kolibri")
+"""
 
 
 def log_logger(logger_instance, LEVEL, msg, args, **kwargs):
@@ -308,3 +353,216 @@ def test_plugin_create_invalid_mode_errors(scaffold_mock, tmp_path):
         )
     assert excinfo.value.code != 0
     assert not scaffold_mock.called
+
+
+@pytest.fixture
+def options_ini(monkeypatch):
+    monkeypatch.delenv("KOLIBRI_HTTP_PORT", raising=False)
+    monkeypatch.delenv("KOLIBRI_LISTEN_PORT", raising=False)
+    binds = fake_port_binds(monkeypatch)
+    path = os.path.join(conf.KOLIBRI_HOME, "options.ini")
+    original = None
+    if os.path.exists(path):
+        with open(path) as f:
+            original = f.read()
+    with open(path, "w") as f:
+        f.write("\n")
+    yield SimpleNamespace(path=path, binds=binds)
+    if original is None:
+        os.remove(path)
+    else:
+        with open(path, "w") as f:
+            f.write(original)
+
+
+def _run_setup(*args):
+    with pytest.raises(SystemExit) as excinfo:
+        cli.main(["configure", "setup", "--skip-update", *args], prog_name="kolibri")
+    return excinfo.value.code
+
+
+@pytest.fixture
+def data_version():
+    path = version_file()
+    original = None
+    if os.path.exists(path):
+        with open(path) as f:
+            original = f.read()
+        os.remove(path)
+
+    def write(version):
+        with open(path, "w") as f:
+            f.write(version)
+
+    yield write
+    if original is None:
+        if os.path.exists(path):
+            os.remove(path)
+    else:
+        write(original)
+
+
+def test_configure_setup_fresh_pins_port_80(options_ini, data_version, monkeypatch):
+    initialize = cli.initialize
+
+    def initialize_and_record_version(**kwargs):
+        initialize(**kwargs)
+        data_version(kolibri.__version__)
+
+    monkeypatch.setattr(cli, "initialize", initialize_and_record_version)
+    assert _run_setup() == 0
+    assert pinned_http_port(options_ini.path) == "80"
+
+
+def test_configure_setup_upgrade_does_not_elect(options_ini, data_version):
+    data_version(kolibri.__version__)
+    assert _run_setup() == 0
+    assert options_ini.binds.bound == []
+    assert pinned_http_port(options_ini.path) is None
+
+
+def test_configure_setup_upgrade_preferred_port_pins_it(options_ini, data_version):
+    data_version(kolibri.__version__)
+    assert _run_setup("--preferred-port", "8000") == 0
+    assert pinned_http_port(options_ini.path) == "8000"
+
+
+def test_configure_setup_preferred_port_overwrites_pinned_port(
+    options_ini, data_version
+):
+    data_version(kolibri.__version__)
+    with open(options_ini.path, "w") as f:
+        f.write("[Deployment]\nHTTP_PORT = 8080\n")
+    assert _run_setup("--preferred-port", "80") == 0
+    assert pinned_http_port(options_ini.path) == "80"
+
+
+def test_configure_setup_preferred_port_keeps_port_kolibri_serves_on(
+    options_ini, data_version
+):
+    data_version(kolibri.__version__)
+    with open(options_ini.path, "w") as f:
+        f.write("[Deployment]\nHTTP_PORT = 8080\n")
+    options_ini.binds.errors[80] = errno.EADDRINUSE
+    with running_pid_file(80):
+        assert _run_setup("--preferred-port", "80") == 0
+    assert pinned_http_port(options_ini.path) == "80"
+
+
+def test_configure_setup_fresh_keeps_pinned_port(options_ini, data_version):
+    with open(options_ini.path, "w") as f:
+        f.write("[Deployment]\nHTTP_PORT = 9000\n")
+    assert _run_setup() == 0
+    assert options_ini.binds.bound == []
+    assert pinned_http_port(options_ini.path) == "9000"
+
+
+def _run_in_home(home, *args, **extra_env):
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith("KOLIBRI_DATABASE_")
+    }
+    return subprocess.run(
+        [sys.executable, *args],
+        env={
+            **env,
+            "KOLIBRI_HOME": str(home),
+            "KOLIBRI_LISTEN_ADDRESS": "127.0.0.1",
+            **extra_env,
+        },
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        universal_newlines=True,
+        timeout=300,
+    )
+
+
+def _listed_urls(output):
+    return [line.strip() for line in output.splitlines() if line.startswith("\t")]
+
+
+def test_status_of_running_server_lists_ip_and_local_hostname_urls(tmp_path):
+    seed = _run_in_home(tmp_path, "-c", SEED_LOCAL_HOSTNAME, "tonyslaptop.local")
+    assert seed.returncode == 0, seed.stdout
+    (tmp_path / ".data_version").write_text(kolibri.__version__)
+
+    result = _run_in_home(
+        tmp_path,
+        "-c",
+        STATUS_OF_RUNNING_SERVER,
+        KOLIBRI_LISTEN_ADDRESS="192.168.50.10",
+    )
+
+    assert result.returncode == server.STATUS_RUNNING, result.stdout
+    assert "OK, running (0)" in result.stdout
+    assert _listed_urls(result.stdout) == [
+        "http://192.168.50.10:8765/",
+        "http://tonyslaptop.local:8765/",
+    ]
+
+
+def test_status_of_running_server_from_an_older_version(tmp_path):
+    (tmp_path / ".data_version").write_text("0.19.5")
+
+    result = _run_in_home(tmp_path, "-c", STATUS_OF_RUNNING_SERVER)
+
+    assert result.returncode == server.STATUS_RUNNING, result.stdout
+    assert "OK, running (0)" in result.stdout
+    assert _listed_urls(result.stdout) == ["http://127.0.0.1:8765/"]
+
+
+def test_status_of_stopped_server_after_version_change_updates_nothing(tmp_path):
+    version_file = tmp_path / ".data_version"
+    version_file.write_text("0.19.5")
+
+    result = _run_in_home(tmp_path, "-m", "kolibri", "status")
+
+    assert result.returncode == server.STATUS_STOPPED, result.stdout
+    assert "Stopped (1)" in result.stdout
+    assert version_file.read_text() == "0.19.5"
+    with closing(sqlite3.connect(str(tmp_path / "db.sqlite3"))) as db:
+        tables = db.execute(
+            "SELECT name FROM sqlite_master WHERE name = 'django_migrations'"
+        ).fetchall()
+    assert tables == []
+
+
+def test_status_on_fresh_home_creates_no_databases(tmp_path):
+    result = _run_in_home(tmp_path, "-m", "kolibri", "status")
+
+    assert result.returncode == server.STATUS_STOPPED, result.stdout
+    assert "Stopped (1)" in result.stdout
+    assert list(tmp_path.rglob("*.sqlite3")) == []
+
+
+def test_status_on_fresh_home_warns_another_debian_user(tmp_path):
+    result = _run_in_home(
+        tmp_path,
+        "-c",
+        STATUS_AS_ANOTHER_DEBIAN_USER,
+        KOLIBRI_INSTALLATION_TYPE="apt",
+    )
+
+    assert result.returncode == 0, result.stdout
+    assert (
+        "You are running this command as the user 'admin', but Kolibri was "
+        "originally installed to run as the user 'kolibri'" in result.stdout
+    )
+    assert "Stopped (1)" not in result.stdout
+    assert not tmp_path.exists()
+
+
+def test_status_rejects_skip_update():
+    with pytest.raises(SystemExit) as excinfo:
+        cli.main(["status", "--skip-update"], prog_name="kolibri")
+    assert excinfo.value.code == 2
+
+
+def test_status_invalid_settings_error_names_the_option(capsys):
+    with pytest.raises(SystemExit) as excinfo:
+        cli.main(["status", "--settings", "bogus.module"], prog_name="kolibri")
+    assert excinfo.value.code == 2
+    assert (
+        "settings must be a valid python module import path" in capsys.readouterr().err
+    )

@@ -6,12 +6,16 @@ import contextlib
 import os
 import sys
 import threading
+from subprocess import CalledProcessError
 from unittest import mock
 from unittest import TestCase
 from urllib.parse import urlparse
 
 import ifaddr
 import pytest
+from django.db import connections
+from django.db import DatabaseError
+from django.db import router
 from django.test import TestCase as DjangoTestCase
 
 from kolibri.core.discovery.models import LocalHostname
@@ -19,6 +23,7 @@ from kolibri.core.tasks.worker import WorkerSupervisor
 from kolibri.utils import server
 from kolibri.utils.conf import OPTIONS
 from kolibri.utils.constants import installation_types
+from kolibri.utils.tests.helpers import running_pid_file
 
 
 class TestServerInstallation:
@@ -32,7 +37,7 @@ class TestServerInstallation:
             install_type = server.installation_type()
             assert install_type == "devserver"
 
-    @mock.patch("sys.argv", ["/usr/bin/kolibri", "start"])
+    @mock.patch("sys.argv", ["/usr/lib/kolibri/kolibri", "start"])
     @mock.patch("os.environ", {"KOLIBRI_INSTALLER_VERSION": "1.0"})
     def test_dpkg(self):
         with mock.patch("kolibri.utils.server.check_output", return_value=""):
@@ -41,7 +46,7 @@ class TestServerInstallation:
                 installation_types.DEB
             ].format("1.0")
 
-    @mock.patch("sys.argv", ["/usr/bin/kolibri", "start"])
+    @mock.patch("sys.argv", ["/usr/lib/kolibri/kolibri", "start"])
     def test_dpkg_version(self):
         DPKG_OUTPUT = """
         Package: kolibri
@@ -60,7 +65,7 @@ class TestServerInstallation:
                 installation_types.DEB
             ].format("0.15.0~beta2-0ubuntu1")
 
-    @mock.patch("sys.argv", ["/usr/bin/kolibri", "start"])
+    @mock.patch("sys.argv", ["/usr/lib/kolibri/kolibri", "start"])
     @mock.patch("os.environ", {"KOLIBRI_INSTALLER_VERSION": "1.0"})
     def test_apt(apt):
         with mock.patch("kolibri.utils.server.check_output", return_value="any repo"):
@@ -68,6 +73,35 @@ class TestServerInstallation:
             assert install_type == installation_types.install_type_map[
                 installation_types.DEB
             ].format("1.0")
+
+    @mock.patch("sys.argv", ["/usr/lib/kolibri/kolibri", "start"])
+    @mock.patch("sys.path", ["/usr/lib/python3/dist-packages"])
+    def test_deb_launcher_without_dpkg_package_is_whl(self):
+        with mock.patch(
+            "kolibri.utils.server.check_output",
+            side_effect=FileNotFoundError,
+        ):
+            install_type = server.installation_type()
+        assert (
+            install_type == installation_types.install_type_map[installation_types.WHL]
+        )
+
+    @mock.patch("sys.argv", ["uwsgi"])
+    @mock.patch("sys.path", ["/usr/lib/python3/dist-packages"])
+    def test_uwsgi_without_dpkg_package_is_whl(self):
+        def dpkg_status(args, **kwargs):
+            if args == ["dpkg", "-s", "kolibri"]:
+                raise CalledProcessError(1, args)
+            return ""
+
+        with mock.patch(
+            "kolibri.utils.server.check_output",
+            side_effect=dpkg_status,
+        ):
+            install_type = server.installation_type()
+        assert (
+            install_type == installation_types.install_type_map[installation_types.WHL]
+        )
 
     @mock.patch("sys.argv", ["/usr/local/bin/kolibri", "start"])
     def test_whl(self):
@@ -130,6 +164,19 @@ class TestProcessHookWiring:
 
         hook.MagicBusPluginClass.assert_called_once_with(bus)
         plugin.subscribe.assert_called_once_with()
+
+
+class TestSignalStop:
+    def test_running_server_exits(self, tmp_path):
+        bus = mock.MagicMock()
+        with mock.patch.object(
+            server, "PROCESS_CONTROL_FLAG", str(tmp_path / "process_control.flag")
+        ):
+            plugin = server.ProcessControlPlugin(bus)
+            plugin.thread = mock.MagicMock()
+            assert server.signal_stop()
+            plugin.run()
+        bus.transition.assert_called_once_with("EXITED")
 
 
 class TestPIDPluginSetPidFile:
@@ -244,6 +291,18 @@ class TestZeroConfPlugin:
 
         zeroconf_plugin.STOP()
 
+    @pytest.mark.django_db(databases="__all__", transaction=True)
+    @mock.patch(
+        "kolibri.core.discovery.utils.network.broadcast.NetworkDiscoveryBackend"
+    )
+    def test_broadcasts_advertised_port(self, mock_backend):
+        zeroconf_plugin = server.ZeroConfPlugin(mock.MagicMock(name="bus"), 8080)
+        with mock.patch.dict(OPTIONS["Deployment"], {"ADVERTISED_HTTP_PORT": 9000}):
+            zeroconf_plugin.SERVING(8080)
+            zeroconf_plugin.RUN()
+        (instance,), _kwargs = mock_backend.call_args
+        assert instance.port == 9000
+
     @mock.patch(
         "kolibri.core.discovery.utils.network.broadcast.NetworkDiscoveryBackend"
     )
@@ -285,8 +344,34 @@ class TestGetLocalHostnames:
             "tonyslaptop.local",
         }
 
+    def test_no_hostnames_when_table_missing(self):
+        connection = connections[router.db_for_read(LocalHostname)]
+        with connection.schema_editor() as editor:
+            editor.delete_model(LocalHostname)
+        try:
+            assert server.get_local_hostnames() == []
+        finally:
+            with connection.schema_editor() as editor:
+                editor.create_model(LocalHostname)
 
-class GetUrlsTestCase(TestCase):
+    def test_other_database_errors_propagate(self):
+        connection = connections[router.db_for_read(LocalHostname)]
+        table = connection.ops.quote_name(LocalHostname._meta.db_table)
+        with connection.schema_editor() as editor:
+            editor.delete_model(LocalHostname)
+            editor.execute(f"CREATE TABLE {table} (id integer)")
+        try:
+            with pytest.raises(DatabaseError):
+                server.get_local_hostnames()
+        finally:
+            with connection.schema_editor() as editor:
+                editor.execute(f"DROP TABLE {table}")
+                editor.create_model(LocalHostname)
+
+
+class GetUrlsTestCase(DjangoTestCase):
+    databases = "__all__"
+
     @mock.patch.object(server, "get_local_hostnames")
     @mock.patch.object(server, "_get_local_ips")
     def test_get_urls__includes_local_hostnames(self, mock_ips, mock_hostnames):
@@ -298,6 +383,36 @@ class GetUrlsTestCase(TestCase):
         self.assertIn("http://10.0.0.5:1234/", urls)
         self.assertIn("http://kolibri.local:1234/", urls)
         self.assertIn("http://tonyslaptop.local:1234/", urls)
+
+    def test_get_urls__port_80_omitted(self):
+        LocalHostname.objects.create(hostname="kolibri.local")
+        with mock.patch.dict(OPTIONS["Deployment"], {"LISTEN_ADDRESS": "10.0.0.5"}):
+            _status, urls = server.get_urls(listen_port=80)
+        self.assertEqual(["http://10.0.0.5/", "http://kolibri.local/"], urls)
+
+    def test_get_urls__advertised_port(self):
+        with running_pid_file(8080), mock.patch.dict(
+            OPTIONS["Deployment"],
+            {"LISTEN_ADDRESS": "10.0.0.5", "ADVERTISED_HTTP_PORT": 80},
+        ):
+            _status, urls = server.get_urls()
+        self.assertEqual(["http://10.0.0.5/"], urls)
+
+    def test_get_urls__listen_port_uses_advertised_port(self):
+        with mock.patch.dict(
+            OPTIONS["Deployment"],
+            {"LISTEN_ADDRESS": "10.0.0.5", "ADVERTISED_HTTP_PORT": 80},
+        ):
+            _status, urls = server.get_urls(listen_port=8080)
+        self.assertEqual(["http://10.0.0.5/"], urls)
+
+    def test_get_urls__not_advertised_keeps_listen_port(self):
+        with mock.patch.dict(
+            OPTIONS["Deployment"],
+            {"LISTEN_ADDRESS": "10.0.0.5", "ADVERTISED_HTTP_PORT": 80},
+        ):
+            _status, urls = server.get_urls(listen_port=8081, advertise=False)
+        self.assertEqual(["http://10.0.0.5:8081/"], urls)
 
     @mock.patch.object(server, "get_local_hostnames")
     @mock.patch.object(server, "_get_local_ips")
@@ -838,3 +953,11 @@ class TestAppInstallationTypes:
         }
         with mock.patch("os.environ", environ):
             assert server.installation_type() == "Flatpak - 1.2.3"
+
+    def test_docker_ignores_installer_version(self):
+        environ = {
+            "KOLIBRI_INSTALLATION_TYPE": installation_types.DOCKER,
+            "KOLIBRI_INSTALLER_VERSION": "1.2.3",
+        }
+        with mock.patch("os.environ", environ):
+            assert server.installation_type() == "docker"

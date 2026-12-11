@@ -91,7 +91,7 @@ function showQuestionDetailView(params) {
             // No learnerId was passed in, so we should trigger a url redirect
             // to the first attempt.
             if (!learnerId) {
-              return learners[0].id;
+              return learners[0]?.id;
             }
           });
       });

@@ -29,6 +29,8 @@ import zeroconf
 from cheroot.wsgi import Server as BaseServer
 from django.conf import settings
 from django.core.management import call_command
+from django.db import connections
+from django.db import router
 from magicbus import ProcessBus
 from magicbus.plugins import SimplePlugin
 from magicbus.plugins.servers import ServerPlugin as BaseServerPlugin
@@ -303,7 +305,7 @@ class ZeroConfPlugin(Monitor):
         )
         from kolibri.core.discovery.utils.network.search import NetworkLocationListener  # noqa: PLC0415
 
-        instance = build_broadcast_instance(self.port)
+        instance = build_broadcast_instance(_advertised_port(self.port))
 
         if self.backend is None:
             # the transport resolved via `NetworkDiscoveryHook` owns interface
@@ -345,6 +347,9 @@ def get_local_hostnames():
     # The CLI imports this module before Django setup.
     from kolibri.core.discovery.models import LocalHostname  # noqa: PLC0415
 
+    connection = connections[router.db_for_read(LocalHostname)]
+    if LocalHostname._meta.db_table not in connection.introspection.table_names():
+        return []
     return list(LocalHostname.objects.values_list("hostname", flat=True))
 
 
@@ -933,13 +938,21 @@ def start(port=0, zip_port=0, serve_http=True, background=False):
     bus.run()
 
 
-def signal_restart():
+def _signal_process(command):
     try:
         with open(PROCESS_CONTROL_FLAG, "w") as f:
-            f.write(RESTART)
+            f.write(command)
     except OSError:
         return False
     return True
+
+
+def signal_restart():
+    return _signal_process(RESTART)
+
+
+def signal_stop():
+    return _signal_process(STOP)
 
 
 def restart():
@@ -1243,30 +1256,37 @@ def get_outgoing_interface_address():
         s.close()
 
 
-def get_urls(listen_port=None):
+def _advertised_port(bind_port):
+    return conf.OPTIONS["Deployment"]["ADVERTISED_HTTP_PORT"] or bind_port
+
+
+def _urls_on_port(hosts, port):
+    port_suffix = "" if port == 80 else f":{port}"
+    return [f"http://{host}{port_suffix}/" for host in hosts]
+
+
+def get_urls(listen_port=None, include_bound_port=False, advertise=True):
     """
     :param listen_port: if set, will not try to determine the listen port from
                         other running instances.
     """
     try:
-        if listen_port:
-            port = listen_port
-        else:
-            __, __, port = get_status()
-        urls = []
-        if port:
-            try:
-                listen_ips = _get_listen_ips()
-                list_hostnames = any(map(_is_lan_reachable, listen_ips))
-            except RuntimeError:
-                logger.error("Error retrieving network interface list!")
-                listen_ips = []
-                list_hostnames = True
-            for ip in listen_ips:
-                urls.append(f"http://{ip}:{port}/")
-            if list_hostnames:
-                for hostname in get_local_hostnames():
-                    urls.append(f"http://{hostname}:{port}/")
+        port = listen_port or get_status()[2]
+        if not port:
+            return STATUS_RUNNING, []
+        try:
+            hosts = _get_listen_ips()
+            list_hostnames = any(map(_is_lan_reachable, hosts))
+        except RuntimeError:
+            logger.error("Error retrieving network interface list!")
+            hosts = []
+            list_hostnames = True
+        if list_hostnames:
+            hosts += get_local_hostnames()
+        url_port = _advertised_port(port) if advertise else port
+        urls = _urls_on_port(hosts, url_port)
+        if include_bound_port and url_port != port:
+            urls += _urls_on_port(hosts, port)
         return STATUS_RUNNING, urls
     except NotRunning as e:
         return e.status_code, []
@@ -1323,16 +1343,14 @@ def installation_type(cmd_line=None):  # noqa:C901
 
     def is_debian_package():
         # find out if this is from the debian package
-        install_type = installation_types.DEB
         try:
             check_output(["dpkg", "-s", "kolibri"])
         except (
             CalledProcessError,
             FileNotFoundError,
         ):  # kolibri package not installed!
-            if sys.path[-1] != "/usr/lib/python3/dist-packages":
-                install_type = installation_types.WHL
-        return install_type
+            return installation_types.WHL
+        return installation_types.DEB
 
     def is_kolibri_server():
         # running under uwsgi, finding out if we are using kolibri-server
@@ -1354,11 +1372,11 @@ def installation_type(cmd_line=None):  # noqa:C901
             launcher = cmd_line[0]
             if launcher.endswith(".pex"):
                 install_type = installation_types.PEX
-            elif launcher == "/usr/bin/kolibri":
+            elif launcher == "/usr/lib/kolibri/kolibri":
                 install_type = is_debian_package()
             elif launcher == "uwsgi":
-                package = is_debian_package()
-                if package != "whl":
+                install_type = is_debian_package()
+                if install_type == installation_types.DEB:
                     install_type = is_kolibri_server()
             elif "start" in cmd_line:
                 install_type = installation_types.WHL

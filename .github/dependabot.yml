@@ -43,3 +43,20 @@ updates:
       github:
         patterns:
           - "actions/*"
+  # Maintain dependencies for Android (Gradle)
+  - package-ecosystem: "gradle"
+    directory: "/platforms/android"
+    schedule:
+      interval: "monthly"
+      time: "00:00"
+    cooldown:
+      default-days: 7
+    groups:
+      androidx:
+        patterns:
+          - "androidx.*"
+      test-tooling:
+        patterns:
+          - "junit:junit"
+          - "org.robolectric:*"
+          - "org.mockito:mockito-core"

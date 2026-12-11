@@ -80,11 +80,11 @@ base = [
     "requests==2.27.1",
     "cheroot==10.0.1",
     "magicbus==4.1.2",
-    "le-utils==0.2.18",
+    "le-utils==0.2.20",
     "jsonfield==3.1.0",
     "morango==0.8.15",
     "tzlocal==4.2",
-    "pytz==2026.3.post1",
+    "pytz==2026.6",
     "python-dateutil==2.9.0.post0",
     "semver==2.13.0",
     "django-redis-cache==3.0.1",
@@ -112,7 +112,8 @@ test = [
     "pytest-env==0.6.2",
     "pytest-pythonpath==0.7.2; python_version < '3.14'",
     "attrs==19.2.0",
-    "parameterized==0.8.1",
+    "parameterized==0.8.1; python_version < '3.7'",
+    "parameterized==0.9.0; python_version >= '3.7'",
     # Morango falls back to pure-Python RSA without this.
     "cryptography>=40",
 ]
@@ -133,7 +134,7 @@ docs = [
     "sphinx-autobuild; python_version >= '3.9'",
     "myst-parser; python_version >= '3.9'",
     "sphinx-notfound-page; python_version >= '3.9'",
-    "sphinx-llm[gen]==0.4.1; python_version >= '3.9'",
+    "sphinx-llm[gen]==1.1.0; python_version >= '3.9'",
 ]
 load-test = [
     {include-group = "base"},

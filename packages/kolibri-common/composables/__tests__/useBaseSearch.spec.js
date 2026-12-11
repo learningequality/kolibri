@@ -39,6 +39,14 @@ function prep(query = {}, descendant = null, filters = null) {
   };
 }
 
+function pendingResponse() {
+  let resolve;
+  const promise = new Promise(r => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
+
 // injectBaseSearch's helpers are provide-only, so drive them from a child of
 // a component that called useBaseSearch, with a router that updates the route.
 function mountSearch(options = {}) {
@@ -364,6 +372,185 @@ describe(`useBaseSearch`, () => {
       expect(get(more)).toEqual(expectedMore);
     });
   });
+  describe('searchLevel', () => {
+    it('gives the level a search response reports', async () => {
+      const { search, searchLevel } = prep({ keywords: 'fractions' });
+      ContentNodeResource.list.mockResolvedValue({ search_level: 'lm' });
+      search();
+      await nextTick();
+      expect(get(searchLevel)).toBe('lm');
+    });
+
+    it('defaults a search response with no level to keyword', async () => {
+      const { search, searchLevel } = prep({ categories: 'test1' });
+      ContentNodeResource.list.mockResolvedValue({});
+      search();
+      await nextTick();
+      expect(get(searchLevel)).toBe('keyword');
+    });
+
+    it('is null while a replacement search loads', async () => {
+      const { search, searchLevel, mockRoute } = prep({ keywords: 'fractions' });
+      ContentNodeResource.list.mockResolvedValue({ search_level: 'lm' });
+      search();
+      await nextTick();
+      expect(get(searchLevel)).toBe('lm');
+      ContentNodeResource.list.mockReturnValue(new Promise(() => {}));
+      mockRoute.query = { keywords: 'decimals' };
+      await nextTick();
+      expect(get(searchLevel)).toBeNull();
+    });
+
+    it.each([null, ref({ tree_id: 1, lft: 1, rght: 4 })])(
+      'is null without a search (%p)',
+      async descendant => {
+        const { search, searchLevel } = prep({}, descendant);
+        ContentNodeResource.list.mockResolvedValue({ search_level: 'keyword' });
+        search();
+        await nextTick();
+        expect(get(searchLevel)).toBeNull();
+      },
+    );
+
+    it('is null once the search is cleared', async () => {
+      const { search, searchLevel, mockRoute } = prep({ keywords: 'fractions' });
+      ContentNodeResource.list.mockResolvedValue({ search_level: 'lm' });
+      search();
+      await nextTick();
+      mockRoute.query = {};
+      await nextTick();
+      expect(get(searchLevel)).toBeNull();
+    });
+  });
+
+  describe('responses to a replaced search', () => {
+    it('discards an older search response that resolves after a newer search starts', async () => {
+      const { search, searchLevel, results, searchLoading, mockRoute } = prep({
+        keywords: 'fractions',
+      });
+      const older = pendingResponse();
+      const newer = pendingResponse();
+      ContentNodeResource.list.mockReturnValueOnce(older.promise);
+      search();
+      ContentNodeResource.list.mockReturnValueOnce(newer.promise);
+      mockRoute.query = { keywords: 'decimals' };
+      await nextTick();
+      older.resolve({ results: [{ id: 'fractions' }], search_level: 'lm', labels: {} });
+      await nextTick();
+      expect(get(searchLevel)).toBeNull();
+      expect(get(results)).toEqual([]);
+      expect(get(searchLoading)).toBe(true);
+      newer.resolve({ results: [{ id: 'decimals' }], search_level: 'vector', labels: {} });
+      await nextTick();
+      expect(get(searchLevel)).toBe('vector');
+      expect(get(results)).toEqual([{ id: 'decimals' }]);
+    });
+
+    it('discards a search response that resolves after the search is cleared', async () => {
+      const { search, searchLevel, results, searchLoading, mockRoute } = prep({
+        keywords: 'fractions',
+      });
+      const older = pendingResponse();
+      ContentNodeResource.list.mockReturnValueOnce(older.promise);
+      search();
+      mockRoute.query = {};
+      await nextTick();
+      older.resolve({ results: [{ id: 'fractions' }], search_level: 'lm', labels: {} });
+      await nextTick();
+      expect(get(searchLevel)).toBeNull();
+      expect(get(results)).toEqual([]);
+      expect(get(searchLoading)).toBe(false);
+    });
+
+    it('discards an older labels response that resolves after a newer one', async () => {
+      const descendant = ref({ tree_id: 1, lft: 1, rght: 4 });
+      const { search, labels } = prep({}, descendant);
+      const older = pendingResponse();
+      const newer = pendingResponse();
+      const newerLabels = { available: ['newer'], languages: [] };
+      ContentNodeResource.list.mockReturnValueOnce(older.promise);
+      search();
+      ContentNodeResource.list.mockReturnValueOnce(newer.promise);
+      search();
+      newer.resolve({ labels: newerLabels });
+      await nextTick();
+      older.resolve({ labels: { available: ['older'], languages: [] } });
+      await nextTick();
+      expect(get(labels)).toEqual(newerLabels);
+    });
+
+    it('discards a page of more results that resolves after a newer search starts', async () => {
+      const { search, searchMore, results, more, moreLoading, mockRoute } = prep({
+        keywords: 'fractions',
+      });
+      ContentNodeResource.list.mockResolvedValueOnce({
+        results: [{ id: 'fractions1', content_id: 'fractions1' }],
+        more: { cursor: 'fractions' },
+        labels: {},
+      });
+      search();
+      await nextTick();
+      const morePage = pendingResponse();
+      ContentNodeResource.list.mockReturnValueOnce(morePage.promise);
+      searchMore();
+      const newerResults = [{ id: 'decimals1', content_id: 'decimals1' }];
+      ContentNodeResource.list.mockResolvedValueOnce({
+        results: newerResults,
+        more: null,
+        labels: {},
+      });
+      mockRoute.query = { keywords: 'decimals' };
+      await nextTick();
+      morePage.resolve({
+        results: [{ id: 'fractions2', content_id: 'fractions2' }],
+        more: { cursor: 'fractions2' },
+        labels: {},
+      });
+      await nextTick();
+      expect(get(results)).toEqual(newerResults);
+      expect(get(more)).toBeNull();
+      expect(get(moreLoading)).toBe(false);
+    });
+
+    it('lets the newer search load more while a replaced page is still pending', async () => {
+      const { search, searchMore, results, moreLoading, mockRoute } = prep({
+        keywords: 'fractions',
+      });
+      ContentNodeResource.list.mockResolvedValueOnce({
+        results: [{ id: 'fractions1', content_id: 'fractions1' }],
+        more: { cursor: 'fractions' },
+        labels: {},
+      });
+      search();
+      await nextTick();
+      const stalePage = pendingResponse();
+      ContentNodeResource.list.mockReturnValueOnce(stalePage.promise);
+      searchMore();
+      const decimals1 = { id: 'decimals1', content_id: 'decimals1' };
+      ContentNodeResource.list.mockResolvedValueOnce({
+        results: [decimals1],
+        more: { cursor: 'decimals' },
+        labels: {},
+      });
+      mockRoute.query = { keywords: 'decimals' };
+      await nextTick();
+      await nextTick();
+      expect(get(moreLoading)).toBe(false);
+      const newerPage = pendingResponse();
+      ContentNodeResource.list.mockReturnValueOnce(newerPage.promise);
+      searchMore();
+      expect(ContentNodeResource.list).toHaveBeenLastCalledWith({ cursor: 'decimals' });
+      stalePage.resolve({ results: [], more: null, labels: {} });
+      await nextTick();
+      expect(get(moreLoading)).toBe(true);
+      const decimals2 = { id: 'decimals2', content_id: 'decimals2' };
+      newerPage.resolve({ results: [decimals2], more: null, labels: {} });
+      await nextTick();
+      expect(get(results)).toEqual([decimals1, decimals2]);
+      expect(get(moreLoading)).toBe(false);
+    });
+  });
+
   describe('searchMore method', () => {
     it('should not call anything when not displaying search terms', () => {
       const { searchMore } = prep();

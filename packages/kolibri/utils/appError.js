@@ -1,11 +1,13 @@
 import { ref } from 'vue';
-import { set } from '@vueuse/core';
+import { get, set } from '@vueuse/core';
 import heartbeat from 'kolibri/heartbeat';
 import logger from 'kolibri-logging';
-import { DisconnectionErrorCodes } from 'kolibri/constants';
 import sanitizeError from 'kolibri/utils/sanitizeError';
+import useConnection from '../internal/useConnection';
 
 const logging = logger.getLogger(__filename);
+
+const { connected } = useConnection();
 
 export const error = ref(null);
 
@@ -27,10 +29,11 @@ export function clearError() {
 
 /**
  * Handle an API error by setting the global error state.
- * For disconnection errors, delegates to the heartbeat reconnection overlay instead.
+ * While the heartbeat has the server disconnected, delegates to the reconnection overlay instead.
  * @param {object} options - Options object.
  * @param {Error|object|string} options.error - The error object or string.
  * @param {boolean} [options.reloadOnReconnect=false] - Whether to reload on reconnection.
+ * A reload once requested stays pending; later calls that omit this option do not clear it.
  * @param {boolean} [options.shouldThrow=true] - Whether to re-throw the error after handling.
  * Defaults to true to preserve the original throw-after-set semantics.
  * @throws {Error|object|string} Re-throws options.error unless shouldThrow is false or the
@@ -41,10 +44,12 @@ export function handleApiError({ error: err, reloadOnReconnect = false, shouldTh
   if (typeof err === 'object' && !(err instanceof Error)) {
     errorString = JSON.stringify(sanitizeError(err), null, 2);
   } else if (err.response) {
-    if (DisconnectionErrorCodes.includes(err.response.status)) {
+    if (!get(connected)) {
       // Do not log errors for disconnections, as it disrupts the user experience
       // and should already be being handled by our disconnection overlay.
-      heartbeat.setReloadOnReconnect(reloadOnReconnect);
+      if (reloadOnReconnect) {
+        heartbeat.setReloadOnReconnect(true);
+      }
       return;
     }
     // Reassign object properties here as Axios error objects have built in

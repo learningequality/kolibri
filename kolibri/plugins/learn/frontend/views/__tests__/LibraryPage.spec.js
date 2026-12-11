@@ -7,6 +7,7 @@ import KCircularLoader from 'kolibri-design-system/lib/loaders/KCircularLoader';
 import useKResponsiveWindow from 'kolibri-design-system/lib/composables/useKResponsiveWindow';
 import ContentNodeResource from 'kolibri-common/apiResources/ContentNodeResource';
 import { coreString, coreStrings } from 'kolibri/uiText/commonCoreStrings';
+import { handleApiError } from 'kolibri/utils/appError';
 // eslint-disable-next-line import-x/named
 import useUser, { useUserMock } from 'kolibri/composables/useUser';
 /* eslint-disable import-x/named */
@@ -23,6 +24,8 @@ import OtherLibraries from '../LibraryPage/OtherLibraries';
 import usePinnedDevices, { usePinnedDevicesMock } from '../../composables/usePinnedDevices';
 import useDevices, { useDevicesMock } from '../../composables/useDevices';
 /* eslint-enable import-x/named */
+
+jest.mock('kolibri/utils/appError');
 
 const localVue = createLocalVue();
 localVue.use(Vuex);
@@ -429,6 +432,23 @@ describe('LibraryPage', () => {
       expect(headings).toHaveLength(1);
       expect(headings[0]).toHaveTextContent(learnStrings.learnLabel$());
       expect(headings[0]).toHaveClass('visuallyhidden');
+    });
+  });
+
+  describe('when fetching channels fails', () => {
+    it('clears the loader and reports the error', async () => {
+      const error = new Error('Channel list failed');
+      useChannels.mockImplementation(() =>
+        useChannelsMock({ fetchChannels: jest.fn(() => Promise.reject(error)) }),
+      );
+      const wrapper = await makeWrapper();
+      await flushPromises();
+      expect(wrapper.findComponent(KCircularLoader).exists()).toBeFalsy();
+      expect(handleApiError).toHaveBeenCalledWith({
+        error,
+        reloadOnReconnect: true,
+        shouldThrow: false,
+      });
     });
   });
 });

@@ -2,6 +2,7 @@
 Tests for `kolibri.utils.options` module.
 """
 
+import codecs
 import copy
 import logging
 import os
@@ -10,6 +11,7 @@ import tempfile
 from unittest import mock
 
 import pytest
+from configobj import ConfigObj
 
 from kolibri.utils import options
 
@@ -162,6 +164,75 @@ def test_improper_settings_display_errors_and_exit(caplog):
         with pytest.raises(SystemExit):
             options.read_options_file(ini_filename=tmp_ini_path)
         assert 'value "maybe" is unacceptable' in caplog.messages[-2]
+
+
+@pytest.mark.parametrize(
+    "contents,expected_error",
+    [
+        (b"garbage line\n", "Invalid line ('garbage line')"),
+        (
+            b"[Paths]\nCONTENT_DIR = /a\nCONTENT_DIR = /b\n",
+            "Duplicate keyword name at line 3",
+        ),
+        (
+            b"[Paths]\nCONTENT_DIR = /a\n[Paths]\nCONTENT_DIR = /b\n",
+            "Duplicate section name at line 3",
+        ),
+        ("[Deployment]\nPROJECT = café\n".encode("cp1252"), "not UTF-8 encoded"),
+        ("[Deployment]\nPROJECT = café\n".encode("utf-16"), "not UTF-8 encoded"),
+        (
+            codecs.BOM_UTF16_BE + "[Deployment]\nPROJECT = café\n".encode("utf-16-be"),
+            "not UTF-8 encoded",
+        ),
+        ("[Deployment]\nPROJECT = cafe\n".encode("utf-16-le"), "Invalid line"),
+    ],
+    ids=[
+        "stray-line",
+        "duplicate-key",
+        "duplicate-section",
+        "windows-1252",
+        "utf-16-bom",
+        "utf-16-be-bom",
+        "utf-16-no-bom",
+    ],
+)
+def test_unparseable_options_file_display_errors_and_exit(
+    contents, expected_error, caplog
+):
+    _, tmp_ini_path = tempfile.mkstemp(prefix="options", suffix=".ini")
+    with open(tmp_ini_path, "wb") as f:
+        f.write(contents)
+    with mock.patch.dict(
+        os.environ, {"KOLIBRI_HOME": os.environ["KOLIBRI_HOME"]}, clear=True
+    ):
+        with pytest.raises(SystemExit):
+            options.read_options_file(ini_filename=tmp_ini_path)
+    errors = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
+    assert any(tmp_ini_path in e and expected_error in e for e in errors)
+    assert caplog.records[-1].levelno == logging.CRITICAL
+
+
+def test_options_file_with_utf8_bom_is_read():
+    _, tmp_ini_path = tempfile.mkstemp(prefix="options", suffix=".ini")
+    with open(tmp_ini_path, "wb") as f:
+        f.write(codecs.BOM_UTF8 + "[Deployment]\nPROJECT = café\n".encode("utf-8"))
+    with mock.patch.dict(
+        os.environ, {"KOLIBRI_HOME": os.environ["KOLIBRI_HOME"]}, clear=True
+    ):
+        OPTIONS = options.read_options_file(ini_filename=tmp_ini_path)
+    assert OPTIONS["Deployment"]["PROJECT"] == "café"
+
+
+def test_invalid_option_spec_is_not_reported_as_an_encoding_error(monkeypatch):
+    spec = copy.deepcopy(options.option_spec)
+    spec["Plugin"] = {"X": {"default": "a"}}
+    monkeypatch.setattr(options, "option_spec", spec)
+    _, tmp_ini_path = tempfile.mkstemp(prefix="options", suffix=".ini")
+    with mock.patch.dict(
+        os.environ, {"KOLIBRI_HOME": os.environ["KOLIBRI_HOME"]}, clear=True
+    ):
+        with pytest.raises(KeyError):
+            options.read_options_file(ini_filename=tmp_ini_path)
 
 
 def test_validator_args_enforce_bounds(monkeypatch, caplog):
@@ -330,6 +401,119 @@ def test_option_writing():
         OPTIONS = options.read_options_file(ini_filename=tmp_ini_path)
         assert OPTIONS["Paths"]["CONTENT_DIR"] == _NEW_CONTENT_DIR
         assert OPTIONS["Deployment"]["HTTP_PORT"] == _HTTP_PORT_GOOD
+
+
+def test_option_writing_non_ascii_value():
+    """
+    Checks that a value with non-ASCII characters can be written to a dummy options.ini file, and then read back.
+    """
+    if sys.platform == "win32":
+        _NEW_CONTENT_DIR = "C:\\contenido_educación"
+    else:
+        _NEW_CONTENT_DIR = "/contenido_educación"
+
+    _, tmp_ini_path = tempfile.mkstemp(prefix="options", suffix=".ini")
+
+    with mock.patch.dict(
+        os.environ, {"KOLIBRI_HOME": os.environ["KOLIBRI_HOME"]}, clear=True
+    ):
+        options.update_options_file(
+            "Paths",
+            "CONTENT_DIR",
+            _NEW_CONTENT_DIR,
+            ini_filename=tmp_ini_path,
+        )
+
+        OPTIONS = options.read_options_file(ini_filename=tmp_ini_path)
+        assert OPTIONS["Paths"]["CONTENT_DIR"] == _NEW_CONTENT_DIR
+
+
+@pytest.mark.parametrize(
+    "ini_content,expected",
+    [
+        ("\n", {"HTTP_PORT": "8080"}),
+        (
+            "[Deployment]\nLISTEN_ADDRESS = 10.0.0.5\n",
+            {"LISTEN_ADDRESS": "10.0.0.5", "HTTP_PORT": "8080"},
+        ),
+    ],
+)
+def test_option_writing_ignores_envvar_overrides(ini_content, expected):
+    _, tmp_ini_path = tempfile.mkstemp(prefix="options", suffix=".ini")
+    with open(tmp_ini_path, "w") as f:
+        f.write(ini_content)
+
+    with mock.patch.dict(
+        os.environ,
+        {
+            "KOLIBRI_HOME": os.environ["KOLIBRI_HOME"],
+            "KOLIBRI_LISTEN_ADDRESS": "127.0.0.1",
+        },
+        clear=True,
+    ):
+        options.update_options_file(
+            "Deployment", "HTTP_PORT", 8080, ini_filename=tmp_ini_path
+        )
+
+    assert ConfigObj(tmp_ini_path)["Deployment"] == expected
+
+
+def test_option_writing_replaces_deprecated_alias():
+    _, tmp_ini_path = tempfile.mkstemp(prefix="options", suffix=".ini")
+    with open(tmp_ini_path, "w") as f:
+        f.write("[Cache]\nCACHE_REDIS_MIN_DB = 3\n")
+
+    with mock.patch.dict(
+        os.environ, {"KOLIBRI_HOME": os.environ["KOLIBRI_HOME"]}, clear=True
+    ):
+        options.update_options_file(
+            "Cache", "CACHE_REDIS_DB", 5, ini_filename=tmp_ini_path
+        )
+        OPTIONS = options.read_options_file(ini_filename=tmp_ini_path)
+
+    assert ConfigObj(tmp_ini_path)["Cache"] == {"CACHE_REDIS_DB": "5"}
+    assert OPTIONS["Cache"]["CACHE_REDIS_DB"] == 5
+
+
+def test_option_writing_tolerates_invalid_value_overridden_by_envvar():
+    _, tmp_ini_path = tempfile.mkstemp(prefix="options", suffix=".ini")
+    with open(tmp_ini_path, "w") as f:
+        f.write("[Deployment]\nHTTP_PORT = notaport\n")
+
+    with mock.patch.dict(
+        os.environ,
+        {"KOLIBRI_HOME": os.environ["KOLIBRI_HOME"], "KOLIBRI_HTTP_PORT": "8080"},
+        clear=True,
+    ):
+        options.update_options_file(
+            "Deployment", "LISTEN_ADDRESS", "10.0.0.5", ini_filename=tmp_ini_path
+        )
+
+    assert ConfigObj(tmp_ini_path)["Deployment"] == {
+        "HTTP_PORT": "notaport",
+        "LISTEN_ADDRESS": "10.0.0.5",
+    }
+
+
+def test_option_writing_keeps_unknown_options():
+    _, tmp_ini_path = tempfile.mkstemp(prefix="options", suffix=".ini")
+    with open(tmp_ini_path, "w") as f:
+        f.write(
+            "[Deployment]\nURL_PATH_PREFIX = /\nMISSPELT = 1\n\n"
+            "[OpenSearch]\nHOST = search.local\n"
+        )
+
+    with mock.patch.dict(
+        os.environ, {"KOLIBRI_HOME": os.environ["KOLIBRI_HOME"]}, clear=True
+    ):
+        options.update_options_file(
+            "Deployment", "HTTP_PORT", 8000, ini_filename=tmp_ini_path
+        )
+
+    assert ConfigObj(tmp_ini_path) == {
+        "Deployment": {"URL_PATH_PREFIX": "/", "MISSPELT": "1", "HTTP_PORT": "8000"},
+        "OpenSearch": {"HOST": "search.local"},
+    }
 
 
 def test_path_expansion():

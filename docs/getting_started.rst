@@ -302,6 +302,8 @@ Where `<app_key>` will be a 32-digit hex string. The ``auth_token`` identifies t
 To tweak the behaviour, the plugin that controls the app integrations can be edited in `integration_testing/development_plugin`.
 
 
+The viewer sandbox at ``/viewer_sandbox/`` previews editable Perseus fixtures from ``integration_testing/viewer_sandbox/frontend/__fixtures__/``. Run ``pnpm devserver`` to build its frontend bundle and enable the plugin.
+
 Editor configuration
 --------------------
 
@@ -514,10 +516,10 @@ After making changes to the code and committing them locally, push your working 
 
   git push origin my-awesome-changes
 
-Go to Kolibri's `GitHub page <https://github.com/learningequality/kolibri>`__, and create a the new pull request.
+Go to Kolibri's `GitHub page <https://github.com/learningequality/kolibri>`__, and create a new pull request.
 
 .. note::
-  Please fill in all the applicable sections in the PR template and DELETE unecessary headings
+  Please fill in all the applicable sections in the PR template and DELETE unnecessary headings
 
 Another member of the team will review your code, and either ask for updates on your part or merge your PR to Kolibri codebase. Until the PR is merged you can push new commits to your branch and add updates to it.
 

@@ -6,7 +6,7 @@
     "dependencies": {
         "@vueuse/core": "catalog:",
         "date-fns": "^1.28.2",
-        "fuse.js": "^7.1.0",
+        "fuse.js": "^7.5.0",
         "kolibri": "workspace:*",
         "kolibri-app": "workspace:*",
         "kolibri-common": "workspace:*",

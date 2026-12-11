@@ -3,6 +3,7 @@ To run this test, type this in command line <kolibri manage test -- kolibri.core
 """
 
 import datetime
+import re
 import time
 import unittest
 import uuid
@@ -12,8 +13,10 @@ from typing import ClassVar
 from unittest import mock
 
 import pytz
+from django.apps import apps
 from django.conf import settings
 from django.core.cache import cache
+from django.db import connection
 from django.test import LiveServerTestCase
 from django.test import override_settings
 from django.test import TestCase
@@ -29,13 +32,19 @@ from kolibri.core.auth.models import Classroom
 from kolibri.core.auth.models import Facility
 from kolibri.core.auth.models import FacilityUser
 from kolibri.core.auth.models import LearnerGroup
+from kolibri.core.auth.test.helpers import create_superuser
 from kolibri.core.auth.test.helpers import KolibriAPITestCase as APITestCase
 from kolibri.core.auth.test.helpers import provision_device
 from kolibri.core.bookmarks.models import Bookmark
 from kolibri.core.content import models as content
 from kolibri.core.content.test.helpers import CHANNEL_METADATA_FIELDS
 from kolibri.core.content.test.helpers import ChannelBuilder
+from kolibri.core.content.utils.annotation import calculate_included_languages
 from kolibri.core.content.utils.paths import get_v2_channel_lookup_url
+from kolibri.core.content.utils.search import get_available_metadata_labels
+from kolibri.core.content.viewsets.channel_metadata import ChannelMetadataFilter
+from kolibri.core.content.viewsets.contentnode.base import ContentNodeViewset
+from kolibri.core.content.viewsets.contentnode.filters import ContentNodeFilter
 from kolibri.core.content.viewsets.contentnode.tree import NUM_CHILDREN
 from kolibri.core.device.models import ContentCacheKey
 from kolibri.core.device.models import DevicePermissions
@@ -47,12 +56,29 @@ from kolibri.core.discovery.utils.network.errors import NetworkLocationResponseF
 from kolibri.core.discovery.utils.network.errors import NetworkLocationResponseTimeout
 from kolibri.core.lessons.models import Lesson
 from kolibri.core.lessons.models import LessonAssignment
+from kolibri.core.logger.models import AttemptLog
 from kolibri.core.logger.models import ContentSessionLog
 from kolibri.core.logger.models import ContentSummaryLog
+from kolibri.core.logger.models import MasteryLog
+from kolibri.core.upgrade import run_upgrades
+from kolibri.core.utils.cache import process_cache
+from kolibri.core.utils.test.helpers import encode_cursor
 from kolibri.utils.tests.helpers import override_option
 from kolibri.utils.time_utils import local_now
 
 DUMMY_PASSWORD = "password"
+
+
+def follow_more(test, url, max_pages, **params):
+    ids = []
+    for _ in range(max_pages):
+        response = test.client.get(url, data=params)
+        test.assertEqual(response.status_code, 200)
+        ids.extend(node["id"] for node in response.data["results"])
+        params = response.data["more"]
+        if params is None:
+            return ids
+    raise test.failureException(f"more did not end within {max_pages} pages")
 
 
 class ContentNodeTestBase:
@@ -239,6 +265,55 @@ def infer_learning_activity(kind):
     return []
 
 
+class PeerBaseLanguageLabelsTestCase(TestCase):
+    def test_backfills_older_peer_labels(self):
+        labels = {
+            "languages": [
+                {"id": "es-MX", "lang_name": "Spanish (Mexico)"},
+                {"id": "es-419", "lang_name": "Spanish (Latin America)"},
+                {"id": "fuv", "lang_name": "Nigerian Fulfulde"},
+                {"id": "qaa-ZZ", "lang_name": "Later name"},
+                {"id": "qaa-AA", "lang_name": "First name"},
+                {"id": "qab"},
+            ]
+        }
+        data = ContentNodeViewset().update_data(
+            {"more": None, "results": [], "labels": labels}, "http://peer"
+        )
+        self.assertEqual(
+            data["labels"].get("base_languages"),
+            [
+                {"id": "es", "lang_name": "Español"},
+                {"id": "ff", "lang_name": "Fulfulde, Pulaar, Pular"},
+                {"id": "qaa", "lang_name": "First name"},
+                {"id": "qab", "lang_name": "qab"},
+            ],
+        )
+
+    def test_preserves_peer_base_language_labels(self):
+        labels = {
+            "languages": [{"id": "es-MX", "lang_name": "Spanish (Mexico)"}],
+            "base_languages": [{"id": "ff", "lang_name": "Fulfulde, Pulaar, Pular"}],
+        }
+        data = ContentNodeViewset().update_data(
+            {"more": None, "results": [], "labels": labels}, "http://peer"
+        )
+        self.assertEqual(
+            data["labels"]["base_languages"],
+            [{"id": "ff", "lang_name": "Fulfulde, Pulaar, Pular"}],
+        )
+
+    def test_bare_list_passes_through(self):
+        self.assertEqual(ContentNodeViewset().update_data([], "http://peer"), [])
+
+    def test_backfills_null_peer_languages_as_empty(self):
+        data = ContentNodeViewset().update_data(
+            {"more": None, "results": [], "labels": {"languages": None}},
+            "http://peer",
+        )
+        self.assertEqual(data["labels"], {"languages": None, "base_languages": []})
+
+
 class ContentNodeAPIBase:
     fixtures: ClassVar[list] = ["content_test.json"]
     the_channel_id = "6199dde695db4ee4ab392222d5af1e5c"
@@ -401,6 +476,47 @@ class ContentNodeAPIBase:
         response = self._get(reverse("kolibri:core:contentnode-list"))
         self.assertEqual(len(response.data), expected_output)
         self._assert_nodes(response.data, nodes)
+
+    def _assert_paginated_search_levels(self, get, url):
+        for params in (
+            {"search": "fractions"},
+            {"question": "fractions"},
+            {"keywords": "fractions"},
+        ):
+            with self.subTest(params=params):
+                response = get(url, data={"max_results": 5, **params})
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.data.get("search_level"), "keyword")
+        for params in (
+            {},
+            {"search": ""},
+            {"search": "   "},
+            {"search": "!?,"},
+        ):
+            with self.subTest(params=params):
+                response = get(url, data={"max_results": 5, **params})
+                self.assertEqual(response.status_code, 200)
+                self.assertNotIn("search_level", response.data)
+
+    def test_contentnode_paginated_search_levels(self):
+        self._assert_paginated_search_levels(
+            self._get, reverse("kolibri:core:contentnode-list")
+        )
+
+    def test_contentnode_base_language_labels(self):
+        spanish = content.Language.objects.create(id="es-MX", lang_code="es")
+        french = content.Language.objects.create(id="fr", lang_code="fr")
+        content.ContentNode.objects.filter(title="c1").update(lang=spanish)
+        content.ContentNode.objects.filter(title="c2c2").update(lang=french)
+        response = self._get(
+            reverse("kolibri:core:contentnode-list"),
+            data={"search": "c1", "max_results": 5},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.data["labels"]["base_languages"],
+            [{"id": "es", "lang_name": "Español"}],
+        )
 
     def test_contentnode_channel_metadata_label_absent_in_internal_api(self):
         response = self._get(
@@ -662,35 +778,61 @@ class ContentNodeAPIBase:
         self.assertEqual(max_depth, 3)
 
 
-class ContentNodeAPITestCase(ContentNodeAPIBase, APITestCase):
-    """
-    Testcase for content API methods
-    """
+class ContentNodeGranularAPITestCase(APITestCase):
+    fixtures: ClassVar[list] = ["content_test.json"]
 
     databases = "__all__"
 
     maxDiff = None
 
-    def test_prerequisite_for_filter(self):
-        c1_id = content.ContentNode.objects.get(title="c1").id
-        response = self.client.get(
-            reverse("kolibri:core:contentnode-list"), data={"prerequisite_for": c1_id}
+    @classmethod
+    def setUpTestData(cls):
+        provision_device()
+        cls.facility = Facility.objects.create(name="facility")
+        cls.admin = FacilityUser.objects.create(username="admin", facility=cls.facility)
+        cls.admin.set_password(DUMMY_PASSWORD)
+        cls.admin.save()
+        cls.facility.add_admin(cls.admin)
+        cls.content_manager = FacilityUser.objects.create(
+            username="content_manager", facility=cls.facility
         )
-        self.assertEqual(response.data[0]["title"], "root")
+        cls.content_manager.set_password(DUMMY_PASSWORD)
+        cls.content_manager.save()
+        DevicePermissions.objects.create(
+            user=cls.content_manager, can_manage_content=True
+        )
 
-    def test_has_prerequisite_filter(self):
+    def setUp(self):
+        self.client.login(
+            username=self.content_manager.username, password=DUMMY_PASSWORD
+        )
+
+    def _granular_url(self):
         root_id = content.ContentNode.objects.get(title="root").id
-        response = self.client.get(
-            reverse("kolibri:core:contentnode-list"), data={"has_prerequisite": root_id}
+        return reverse(
+            "kolibri:core:contentnode_granular-detail", kwargs={"pk": root_id}
         )
-        self.assertEqual(response.data[0]["title"], "c1")
 
-    def test_related_filter(self):
-        c1_id = content.ContentNode.objects.get(title="c1").id
-        response = self.client.get(
-            reverse("kolibri:core:contentnode-list"), data={"related": c1_id}
-        )
-        self.assertEqual(response.data[0]["title"], "c2")
+    @mock.patch(
+        "kolibri.core.content.viewsets.contentnode.granular.get_channel_stats_from_studio"
+    )
+    def test_contentnode_granular_anonymous_forbidden(self, stats_mock):
+        stats_mock.return_value = {}
+        self.client.logout()
+        response = self.client.get(self._granular_url())
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        stats_mock.assert_not_called()
+
+    @mock.patch(
+        "kolibri.core.content.viewsets.contentnode.granular.get_channel_stats_from_studio"
+    )
+    def test_contentnode_granular_facility_admin_forbidden(self, stats_mock):
+        stats_mock.return_value = {}
+        self.client.logout()
+        self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
+        response = self.client.get(self._granular_url())
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        stats_mock.assert_not_called()
 
     @mock.patch(
         "kolibri.core.content.viewsets.contentnode.granular.get_channel_stats_from_studio"
@@ -1031,6 +1173,239 @@ class ContentNodeAPITestCase(ContentNodeAPIBase, APITestCase):
             {"importing_from_peer_id": "4d17b9f3d5a34c8f9e9ad1d9a4d4b4d1"},
         )
         self.assertEqual(response.status_code, 400)
+
+
+class ContentNodeAPITestCase(ContentNodeAPIBase, APITestCase):
+    """
+    Testcase for content API methods
+    """
+
+    databases = "__all__"
+
+    maxDiff = None
+
+    def test_revalidates_cached_search_after_base_language_upgrade(self):
+        language = content.Language.objects.create(id="es-MX", lang_code="es")
+        content.ContentNode.objects.filter(title="c1").update(lang=language)
+        url = reverse("kolibri:core:contentnode-list")
+        params = {"search": "c1", "max_results": 5}
+        before = self.client.get(url, params)
+        self.assertEqual(before.status_code, 200)
+        etag = before["ETag"]
+        self.assertEqual(
+            self.client.get(url, params, HTTP_IF_NONE_MATCH=etag).status_code, 304
+        )
+
+        run_upgrades("0.20.0", "0.21.0", app_configs=[apps.get_app_config("content")])
+
+        after = self.client.get(url, params, HTTP_IF_NONE_MATCH=etag)
+        self.assertEqual(after.status_code, 200)
+        self.assertNotEqual(after["ETag"], etag)
+        self.assertEqual(
+            after.data["labels"]["base_languages"],
+            [{"id": "es", "lang_name": "Español"}],
+        )
+
+    def test_base_language_proxy_uses_local_import_flags_for_returned_nodes(self):
+        root = content.ContentNode.objects.get(title="root")
+        spanish = content.Language.objects.create(id="es-MX", lang_code="es")
+        french = content.Language.objects.create(id="fr", lang_code="fr")
+        spanish_resource = content.ContentNode.objects.get(title="c1")
+        french_resource = content.ContentNode.objects.get(title="c2c2")
+        content.ContentNode.objects.filter(pk=root.pk).update(admin_imported=True)
+        content.ContentNode.objects.filter(pk=spanish_resource.pk).update(
+            lang=spanish, admin_imported=True
+        )
+        content.ContentNode.objects.filter(pk=french_resource.pk).update(
+            lang=french, admin_imported=True
+        )
+        tree_kwargs = {"pk": root.pk}
+        peer_tree = self.client.get(
+            reverse("kolibri:core:publiccontentnode_tree-detail", kwargs=tree_kwargs),
+            {"base_languages": "es"},
+        ).json()
+        peer_list = self.client.get(
+            reverse("kolibri:core:publiccontentnode-list"),
+            {"ids": f"{root.pk},{french_resource.pk}", "max_results": 5},
+        ).json()
+        content.ContentNode.objects.filter(pk=spanish_resource.pk).update(
+            available=False
+        )
+
+        with mock.patch.object(NetworkClient, "build_for_address") as build_client:
+            peer_client = build_client.return_value
+            peer_response = peer_client.get.return_value
+            peer_response.status_code = 200
+            peer_response.headers = {}
+            params = {"base_languages": "es", "baseurl": "http://peer"}
+
+            peer_response.json.return_value = peer_tree
+            tree = self.client.get(
+                reverse("kolibri:core:contentnode_tree-detail", kwargs=tree_kwargs),
+                params,
+            )
+            with self.subTest(endpoint="tree"):
+                self.assertEqual(tree.status_code, 200)
+                children = tree.data["children"]["results"]
+                self.assertEqual(
+                    {
+                        node["id"]: node["admin_imported"]
+                        for node in [tree.data, *children]
+                    },
+                    {root.pk: True, spanish_resource.pk: False},
+                )
+
+            peer_response.json.return_value = peer_list
+            result = self.client.get(
+                reverse("kolibri:core:contentnode-list"), {**params, "max_results": 5}
+            )
+            with self.subTest(endpoint="list"):
+                self.assertEqual(result.status_code, 200)
+                self.assertEqual(
+                    {
+                        node["id"]: node["admin_imported"]
+                        for node in result.data["results"]
+                    },
+                    {root.pk: True, french_resource.pk: True},
+                )
+
+    def test_proxied_tree_uses_local_import_flags_when_root_not_local(self):
+        root = content.ContentNode.objects.get(title="root")
+        child = content.ContentNode.objects.get(title="c1")
+        content.ContentNode.objects.filter(pk=child.pk).update(admin_imported=True)
+        tree_kwargs = {"pk": root.pk}
+        peer_tree = self.client.get(
+            reverse("kolibri:core:publiccontentnode_tree-detail", kwargs=tree_kwargs)
+        ).json()
+        content.ContentNode.objects.filter(pk=root.pk).update(available=False)
+
+        with mock.patch.object(NetworkClient, "build_for_address") as build_client:
+            peer_client = build_client.return_value
+            peer_response = peer_client.get.return_value
+            peer_response.status_code = 200
+            peer_response.headers = {}
+            peer_response.json.return_value = peer_tree
+            tree = self.client.get(
+                reverse("kolibri:core:contentnode_tree-detail", kwargs=tree_kwargs),
+                {"baseurl": "http://peer"},
+            )
+
+        self.assertEqual(tree.status_code, 200)
+        admin_imported = {
+            node["id"]: node["admin_imported"]
+            for node in tree.data["children"]["results"]
+        }
+        self.assertIs(admin_imported[child.pk], True)
+
+    def test_prerequisite_for_filter(self):
+        c1_id = content.ContentNode.objects.get(title="c1").id
+        response = self.client.get(
+            reverse("kolibri:core:contentnode-list"), data={"prerequisite_for": c1_id}
+        )
+        self.assertEqual(response.data[0]["title"], "root")
+
+    def test_has_prerequisite_filter(self):
+        root_id = content.ContentNode.objects.get(title="root").id
+        response = self.client.get(
+            reverse("kolibri:core:contentnode-list"), data={"has_prerequisite": root_id}
+        )
+        self.assertEqual(response.data[0]["title"], "c1")
+
+    def test_contentnode_random(self):
+        response = self.client.get(
+            reverse("kolibri:core:contentnode-random"), data={"max_results": 2}
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data), 2)
+
+    def test_contentnode_random_non_integer_max_results(self):
+        response = self.client.get(
+            reverse("kolibri:core:contentnode-random"), data={"max_results": "abc"}
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data[0]["metadata"]["field"], "max_results")
+
+    def test_contentnode_random_negative_max_results(self):
+        response = self.client.get(
+            reverse("kolibri:core:contentnode-random"), data={"max_results": -1}
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data[0]["metadata"]["field"], "max_results")
+
+    def test_contentnode_random_max_results_above_limit(self):
+        response = self.client.get(
+            reverse("kolibri:core:contentnode-random"), data={"max_results": 101}
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data[0]["metadata"]["field"], "max_results")
+
+    def test_contentnode_random_huge_max_results(self):
+        response = self.client.get(
+            reverse("kolibri:core:contentnode-random"),
+            data={"max_results": "99999999999999999999"},
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data[0]["metadata"]["field"], "max_results")
+
+    def test_contentnode_random_default_max_results(self):
+        response = self.client.get(reverse("kolibri:core:contentnode-random"))
+        self.assertEqual(response.status_code, 200)
+
+    def test_contentnode_list_invalid_max_results(self):
+        for max_results in ("99999999999999999999", "101", "0", "abc", "-1"):
+            with self.subTest(max_results=max_results):
+                response = self.client.get(
+                    reverse("kolibri:core:contentnode-list"),
+                    data={"max_results": max_results},
+                )
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.data[0]["metadata"]["field"], "max_results")
+
+    def test_contentnode_list_max_results_at_maximum(self):
+        response = self.client.get(
+            reverse("kolibri:core:contentnode-list"), data={"max_results": 100}
+        )
+        self.assertEqual(response.status_code, 200)
+
+    def test_contentnode_list_invalid_cursor_position(self):
+        for position in ("abc", "", "99999999999999999999", "2147483648", "-1"):
+            with self.subTest(position=position):
+                response = self.client.get(
+                    reverse("kolibri:core:contentnode-list"),
+                    data={"max_results": 2, "cursor": encode_cursor(p=position)},
+                )
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.data[0]["metadata"]["field"], "cursor")
+
+    def test_contentnode_list_invalid_cursor_without_max_results(self):
+        response = self.client.get(
+            reverse("kolibri:core:contentnode-list"),
+            data={"cursor": encode_cursor(p="abc")},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIsInstance(response.data, list)
+
+    def test_contentnode_list_follows_more_to_last_page(self):
+        expected_ids = set(
+            content.ContentNode.objects.filter(available=True).values_list(
+                "id", flat=True
+            )
+        )
+        seen_ids = follow_more(
+            self,
+            reverse("kolibri:core:contentnode-list"),
+            len(expected_ids) + 1,
+            max_results=3,
+        )
+        self.assertEqual(len(seen_ids), len(set(seen_ids)))
+        self.assertSetEqual(set(seen_ids), expected_ids)
+
+    def test_related_filter(self):
+        c1_id = content.ContentNode.objects.get(title="c1").id
+        response = self.client.get(
+            reverse("kolibri:core:contentnode-list"), data={"related": c1_id}
+        )
+        self.assertEqual(response.data[0]["title"], "c2")
 
     def test_contentnode_retrieve(self):
         c1_id = content.ContentNode.objects.get(title="c1").id
@@ -1532,6 +1907,337 @@ class ContentNodeAPITestCase(ContentNodeAPIBase, APITestCase):
         returned_ids = {ch["id"] for ch in with_filter_response.data}
         self.assertIn(quiz_channel_id, returned_ids)
 
+    def test_base_languages_partial_index(self):
+        table = content.ContentNode._meta.db_table
+        index = "contentnode_tree_lang_lft_idx"
+        with connection.cursor() as cursor:
+            constraints = connection.introspection.get_constraints(cursor, table)
+            self.assertEqual(
+                constraints[index]["columns"], ["tree_id", "lang_id", "lft"]
+            )
+            if connection.vendor == "postgresql":
+                cursor.execute(
+                    "SELECT indexdef FROM pg_indexes "
+                    "WHERE schemaname = current_schema() AND tablename = %s AND indexname = %s",
+                    [table, index],
+                )
+            else:
+                cursor.execute(
+                    "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = %s",
+                    [index],
+                )
+            (definition,) = cursor.fetchone()
+        self.assertRegex(definition, r' WHERE \(?"?available"?\)?$')
+
+    @unittest.skipUnless(connection.vendor == "sqlite", "SQLite query plans")
+    def test_base_languages_topic_index_seek(self):
+        queryset = ContentNodeFilter(
+            {"base_languages": "es"}, queryset=content.ContentNode.objects.all()
+        ).qs
+        self.assertIn(
+            "USING INDEX contentnode_tree_lang_lft_idx "
+            "(tree_id=? AND lang_id=? AND lft>? AND lft<?)",
+            queryset.explain(),
+        )
+
+    @unittest.skipUnless(connection.vendor == "sqlite", "SQLite query plans")
+    def test_base_languages_channel_index_seek(self):
+        queryset = ChannelMetadataFilter(
+            {"base_languages": "es", "include_coach_content": "false"},
+            queryset=content.ChannelMetadata.objects.all(),
+        ).qs
+        self.assertIn(
+            "USING INDEX contentnode_tree_lang_lft_idx (tree_id=? AND lang_id=?)",
+            queryset.explain(),
+        )
+
+    @unittest.skipUnless(connection.vendor == "sqlite", "SQLite query plans")
+    def test_contains_quiz_channel_modality_index_seek(self):
+        for include_coach_content in ("true", "false"):
+            with self.subTest(include_coach_content=include_coach_content):
+                queryset = ChannelMetadataFilter(
+                    {
+                        "contains_quiz": "true",
+                        "include_coach_content": include_coach_content,
+                    },
+                    queryset=content.ChannelMetadata.objects.all(),
+                ).qs
+                self.assertIn(
+                    "USING INDEX content_con_modalit_b33128_idx (modality=?)",
+                    queryset.explain(),
+                )
+
+    def _node_query_plan_accesses(self, url, params):
+        table = content.ContentNode._meta.db_table
+        cache.clear()
+        process_cache.clear()
+        queries = []
+
+        def capture(execute, sql, params, many, context):
+            if sql.startswith("SELECT") and f'"{table}"' in sql:
+                queries.append((sql, params))
+            return execute(sql, params, many, context)
+
+        with connection.execute_wrapper(capture):
+            response = self.client.get(url, params)
+        self.assertEqual(response.status_code, 200)
+
+        accesses = Counter()
+        with connection.cursor() as cursor:
+            for sql, params in queries:
+                if sql.startswith('SELECT "content_language".'):
+                    accesses["language_labels"] += 1
+                aliases = {table}
+                aliases.update(
+                    re.findall(rf'(?:FROM|JOIN) "{table}" ([A-Z]+[0-9]+)\b', sql)
+                )
+                cursor.execute("EXPLAIN QUERY PLAN " + sql, params)
+                for _, _, _, detail in cursor.fetchall():
+                    match = re.match(r"(SCAN|SEARCH) (?:TABLE )?(\w+)", detail)
+                    if match and match[2] in aliases:
+                        accesses[match[1]] += 1
+        return accesses
+
+    @unittest.skipUnless(connection.vendor == "sqlite", "SQLite query plans")
+    def test_base_languages_endpoint_query_plans(self):
+        language, _ = content.Language.objects.get_or_create(
+            id="es-MX", defaults={"lang_code": "es"}
+        )
+        channel_id = uuid.uuid4().hex
+        root = content.ContentNode.objects.create(
+            id=uuid.uuid4().hex,
+            content_id=uuid.uuid4().hex,
+            channel_id=channel_id,
+            kind=content_kinds.TOPIC,
+            available=True,
+        )
+        content.ContentNode.objects.create(
+            id=uuid.uuid4().hex,
+            content_id=uuid.uuid4().hex,
+            channel_id=channel_id,
+            parent=root,
+            kind=content_kinds.VIDEO,
+            lang=language,
+            available=True,
+        )
+        content.ChannelMetadata.objects.create(id=channel_id, root=root, public=True)
+
+        for prefix in ("", "public"):
+            for endpoint, kwargs, params in (
+                ("contentnode-list", {}, {}),
+                ("contentnode-list", {}, {"max_results": 5}),
+                ("contentnode_tree-detail", {"pk": root.id}, {}),
+                ("channel-list", {}, {}),
+            ):
+                url = reverse(f"kolibri:core:{prefix}{endpoint}", kwargs=kwargs)
+                with self.subTest(endpoint=url, params=params):
+                    baseline = self._node_query_plan_accesses(url, params)
+                    filtered = self._node_query_plan_accesses(
+                        url, {**params, "base_languages": "es"}
+                    )
+                    self.assertLessEqual(filtered["SCAN"], baseline["SCAN"])
+                    if params:
+                        self.assertGreater(baseline["language_labels"], 0)
+                        self.assertEqual(
+                            filtered["language_labels"], baseline["language_labels"]
+                        )
+
+    def test_base_languages_endpoints(self):
+        languages = {
+            "es": "es",
+            "es-ES": "es",
+            "es-MX": "es",
+            "es-419": "es",
+            "en": "en",
+            "fr": "fr",
+            "ful": "ful",
+            "fuv": "fuv",
+            "nya": "nya",
+            "swa": "swa",
+            "yor": "yor",
+        }
+        for language_id, code in languages.items():
+            content.Language.objects.get_or_create(
+                id=language_id, defaults={"lang_code": code}
+            )
+
+        def make_node(channel_id, kind, language_id, parent=None, available=True):
+            return content.ContentNode.objects.create(
+                id=uuid.uuid4().hex,
+                channel_id=channel_id,
+                content_id=uuid.uuid4().hex,
+                title=language_id or "No language",
+                kind=kind,
+                lang_id=language_id,
+                parent=parent,
+                available=available,
+            )
+
+        channel_id = uuid.uuid4().hex
+        root = make_node(channel_id, content_kinds.TOPIC, "en")
+        channel = content.ChannelMetadata.objects.create(
+            id=channel_id, name="Language variants", root=root, public=True
+        )
+        resources = {
+            language_id: make_node(channel_id, content_kinds.VIDEO, language_id, root)
+            for language_id in (*languages, None)
+        }
+        other_id = uuid.uuid4().hex
+        other_root = make_node(other_id, content_kinds.TOPIC, "en")
+        content.ChannelMetadata.objects.create(
+            id=other_id, name="English resources", root=other_root, public=True
+        )
+        make_node(other_id, content_kinds.VIDEO, "en", other_root)
+        unavailable = make_node(channel_id, content_kinds.TOPIC, None, root)
+        unavailable_resource = make_node(
+            channel_id, content_kinds.VIDEO, "es", unavailable, available=False
+        )
+
+        spanish = ("es", "es-ES", "es-MX", "es-419")
+        for prefix in ("", "public"):
+            nodes_url = reverse(f"kolibri:core:{prefix}contentnode-list")
+            for codes, expected in (
+                ("es", spanish),
+                ("es,fr", (*spanish, "fr")),
+                ("ff", ("ful", "fuv")),
+                ("ny", ("nya",)),
+                ("sw", ("swa",)),
+                ("yo", ("yor",)),
+            ):
+                with self.subTest(endpoint=nodes_url, codes=codes):
+                    response = self.client.get(
+                        nodes_url,
+                        {
+                            "base_languages": codes,
+                            "channels": f"{channel_id},{other_id}",
+                        },
+                    )
+                    self.assertEqual(response.status_code, 200)
+                    self.assertCountEqual(
+                        [node["id"] for node in response.data],
+                        [root.id, *(resources[code].id for code in expected)],
+                    )
+            response = self.client.get(
+                nodes_url,
+                {
+                    "base_languages": "es",
+                    "channels": channel_id,
+                    "no_available_filtering": "true",
+                },
+            )
+            self.assertEqual(response.status_code, 200)
+            self.assertCountEqual(
+                [node["id"] for node in response.data],
+                [
+                    root.id,
+                    unavailable_resource.id,
+                    *(resources[code].id for code in spanish),
+                ],
+            )
+
+            response = self.client.get(
+                nodes_url, {"languages": "es", "channels": channel_id}
+            )
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(
+                [node["id"] for node in response.data], [resources["es"].id]
+            )
+
+            tree_url = reverse(
+                f"kolibri:core:{prefix}contentnode_tree-detail", kwargs={"pk": root.id}
+            )
+            with self.subTest(endpoint=tree_url):
+                response = self.client.get(tree_url, {"base_languages": "fr"})
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.data["id"], root.id)
+                self.assertEqual(
+                    [child["id"] for child in response.data["children"]["results"]],
+                    [resources["fr"].id],
+                )
+                response = self.client.get(tree_url, {"base_languages": "de"})
+                self.assertEqual(response.status_code, 404)
+
+            channels_url = reverse(f"kolibri:core:{prefix}channel-list")
+            with self.subTest(endpoint=channels_url):
+                response = self.client.get(channels_url, {"base_languages": "es,fr"})
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual([item["id"] for item in response.data], [channel.id])
+
+    def _assert_channel_listed_only_when_its_tree_matches(
+        self, tagged_title, tagged_fields, listed_by_coach, counted_in_channel=True
+    ):
+        cache.clear()
+        process_cache.clear()
+        root = content.ContentNode.objects.get(title="root")
+        spanish = content.Language.objects.create(id="es-MX", lang_code="es")
+        english = content.Language.objects.create(id="en", lang_code="en")
+        root.get_descendants().exclude(kind=content_kinds.TOPIC).update(lang=english)
+        content.ContentNode.objects.filter(title=tagged_title).update(
+            lang=spanish, **tagged_fields
+        )
+        channel = content.ChannelMetadata.objects.get(pk=root.channel_id)
+        calculate_included_languages(channel)
+        if counted_in_channel:
+            self.assertIn(spanish, channel.included_languages.all())
+        for prefix in ("", "public"):
+            for include_coach_content, listed in listed_by_coach.items():
+                params = {
+                    "base_languages": "es",
+                    "include_coach_content": include_coach_content,
+                }
+                with self.subTest(prefix=prefix, params=params):
+                    channels = self.client.get(
+                        reverse(f"kolibri:core:{prefix}channel-list"), params
+                    )
+                    self.assertEqual(channels.status_code, 200)
+                    self.assertEqual(
+                        channel.pk in [item["id"] for item in channels.data],
+                        listed,
+                    )
+                    tree = self.client.get(
+                        reverse(
+                            f"kolibri:core:{prefix}contentnode_tree-detail",
+                            kwargs={"pk": root.pk},
+                        ),
+                        params,
+                    )
+                    self.assertEqual(tree.status_code, 200 if listed else 404)
+
+    def test_base_language_channel_unlisted_when_only_topic_tagged(self):
+        self._assert_channel_listed_only_when_its_tree_matches(
+            "root",
+            {},
+            {"true": False, "false": False},
+        )
+
+    def test_base_language_channel_unlisted_for_learners_when_only_coach_content(self):
+        self._assert_channel_listed_only_when_its_tree_matches(
+            "c1",
+            {"coach_content": True},
+            {"true": True, "false": False},
+        )
+
+    def test_base_language_channel_unlisted_when_only_unavailable(self):
+        self._assert_channel_listed_only_when_its_tree_matches(
+            "c1",
+            {"available": False},
+            {"true": False, "false": False},
+            counted_in_channel=False,
+        )
+
+    def test_proxied_list_rejects_invalid_params_before_contacting_peer(self):
+        with mock.patch.object(
+            NetworkClient,
+            "build_for_address",
+            side_effect=NetworkLocationConnectionFailure,
+        ) as build_client:
+            response = self.client.get(
+                reverse("kolibri:core:contentnode-list"),
+                {"channels": "invalid", "baseurl": "http://example.com/"},
+            )
+        self.assertEqual(response.status_code, 400)
+        build_client.assert_not_called()
+
     def test_contentnode_contains_quiz_filter(self):
         quiz_channel_id = uuid.uuid4().hex
         quiz_root = content.ContentNode.objects.create(
@@ -1572,6 +2278,94 @@ class ContentNodeAPITestCase(ContentNodeAPIBase, APITestCase):
         )
         returned_ids = {n["id"] for n in response.data}
         self.assertIn(quiz_node.id, returned_ids)
+
+    def test_contentnode_contains_quiz_filter_excludes_coach_only_quizzes(self):
+        quiz_channel_id = uuid.uuid4().hex
+        quiz_root = content.ContentNode.objects.create(
+            pk=uuid.uuid4().hex,
+            channel_id=quiz_channel_id,
+            content_id=uuid.uuid4().hex,
+            kind=content_kinds.TOPIC,
+            title="quiz root",
+            available=True,
+        )
+        content.ContentNode.objects.create(
+            id=uuid.uuid4().hex,
+            content_id=uuid.uuid4().hex,
+            channel_id=quiz_channel_id,
+            title="coach quiz",
+            parent_id=quiz_root.id,
+            kind=content_kinds.EXERCISE,
+            coach_content=True,
+            available=True,
+            modality=modalities.QUIZ,
+        )
+
+        for include_coach_content, expected_ids in (
+            ("true", {quiz_root.id}),
+            ("false", set()),
+        ):
+            with self.subTest(include_coach_content=include_coach_content):
+                response = self.client.get(
+                    reverse("kolibri:core:contentnode-list"),
+                    data={
+                        "contains_quiz": True,
+                        "channels": quiz_channel_id,
+                        "kind": content_kinds.TOPIC,
+                        "include_coach_content": include_coach_content,
+                    },
+                )
+                self.assertEqual({n["id"] for n in response.data}, expected_ids)
+
+    def test_channelmetadata_contains_quiz_filter_excludes_coach_only_quizzes(self):
+        quiz_root = content.ContentNode.objects.create(
+            pk=uuid.uuid4().hex,
+            channel_id=uuid.uuid4().hex,
+            content_id=uuid.uuid4().hex,
+            kind=content_kinds.TOPIC,
+            title="quiz root",
+            available=True,
+        )
+        channel = content.ChannelMetadata.objects.create(
+            id=quiz_root.channel_id,
+            name="coach quiz channel",
+            root=quiz_root,
+            public=True,
+        )
+        content.ContentNode.objects.create(
+            id=uuid.uuid4().hex,
+            content_id=uuid.uuid4().hex,
+            channel_id=quiz_root.channel_id,
+            title="coach quiz",
+            parent=quiz_root,
+            kind=content_kinds.EXERCISE,
+            coach_content=True,
+            available=True,
+            modality=modalities.QUIZ,
+        )
+
+        for prefix in ("", "public"):
+            for include_coach_content, listed in (("true", True), ("false", False)):
+                params = {
+                    "contains_quiz": "true",
+                    "include_coach_content": include_coach_content,
+                }
+                with self.subTest(prefix=prefix, params=params):
+                    channels = self.client.get(
+                        reverse(f"kolibri:core:{prefix}channel-list"), params
+                    )
+                    self.assertEqual(channels.status_code, 200)
+                    self.assertEqual(
+                        channel.pk in [item["id"] for item in channels.data], listed
+                    )
+                    tree = self.client.get(
+                        reverse(
+                            f"kolibri:core:{prefix}contentnode_tree-detail",
+                            kwargs={"pk": quiz_root.pk},
+                        ),
+                        params,
+                    )
+                    self.assertEqual(tree.status_code, 200 if listed else 404)
 
     def test_channelmetadata_contains_quiz_filter_false(self):
         quiz_channel_id = uuid.uuid4().hex
@@ -1853,6 +2647,64 @@ class ContentNodeAPITestCase(ContentNodeAPIBase, APITestCase):
             },
         )
 
+    def _get_contentnode_question_counts(self, attempts):
+        facility, _root, _c1, _c2, c2c1, _c2c3 = self._setup_contentnode_progress()
+        summarylog = ContentSummaryLog.objects.get(content_id=c2c1.content_id)
+        sessionlog = ContentSessionLog.objects.create(
+            user=summarylog.user,
+            content_id=c2c1.content_id,
+            channel_id=self.the_channel_id,
+            kind=content_kinds.EXERCISE,
+            start_timestamp=summarylog.start_timestamp,
+        )
+        try_log = MasteryLog.objects.create(
+            user=summarylog.user,
+            summarylog=summarylog,
+            start_timestamp=summarylog.start_timestamp,
+            end_timestamp=summarylog.start_timestamp + datetime.timedelta(hours=1),
+            mastery_level=-1,
+        )
+        for attempt_index, (item, correct) in enumerate(attempts):
+            end_timestamp = try_log.start_timestamp + datetime.timedelta(
+                minutes=attempt_index
+            )
+            AttemptLog.objects.create(
+                masterylog=try_log,
+                sessionlog=sessionlog,
+                user=summarylog.user,
+                item=item,
+                start_timestamp=end_timestamp,
+                end_timestamp=end_timestamp,
+                completion_timestamp=end_timestamp,
+                correct=correct,
+            )
+        self.client.login(username="learner", password="pass", facility=facility)
+        response = self.client.get(reverse("kolibri:core:contentnodeprogress-list"))
+        progress = next(
+            log for log in response.data if log["content_id"] == c2c1.content_id
+        )
+        return (
+            progress["num_question_answered"],
+            progress["num_question_answered_correctly"],
+        )
+
+    def test_contentnode_progress_counts_each_item_once(self):
+        self.assertEqual(
+            (3, 2),
+            self._get_contentnode_question_counts(
+                [("a", 1), ("a", 0), ("b", 1), ("c", 1), ("c", 1)]
+            ),
+        )
+
+    def test_contentnode_progress_adds_partial_credit(self):
+        self.assertEqual(
+            (2, 1.5),
+            self._get_contentnode_question_counts([("a", 0.5), ("b", 1)]),
+        )
+
+    def test_contentnode_progress_try_without_attempts_counts_zero(self):
+        self.assertEqual((0, 0), self._get_contentnode_question_counts([]))
+
     def test_filtering_coach_content_anon(self):
         response = self.client.get(
             reverse("kolibri:core:contentnode-list"),
@@ -1949,6 +2801,17 @@ class ContentNodeAPITestCase(ContentNodeAPIBase, APITestCase):
         )
         self.assertEqual(len(response.data), len(unfiltered.data))
 
+    def test_contentnode_list_resource_types_param_is_ignored(self):
+        # resource_types has no metadata bitmasks, so it is not a filter.
+        unfiltered = self.client.get(reverse("kolibri:core:contentnode-list"))
+        self.assertGreater(len(unfiltered.data), 0)
+        response = self.client.get(
+            reverse("kolibri:core:contentnode-list"),
+            data={"resource_types": "OqyPqhxW"},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data), len(unfiltered.data))
+
     def test_publiccontentnode_list(self):
         # The public payload is the internal one minus admin_imported, which is
         # device-local state a peer has no business seeing.
@@ -1993,6 +2856,64 @@ class ContentNodeAPITestCase(ContentNodeAPIBase, APITestCase):
         )
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.data["error"], "Invalid UUID format.")
+
+    def test_publiccontentnode_paginated_search_levels(self):
+        self._assert_paginated_search_levels(
+            self.client.get, reverse("kolibri:core:publiccontentnode-list")
+        )
+
+    def test_paginated_empty_search_ignores_later_search_params(self):
+        for endpoint in ("contentnode-list", "publiccontentnode-list"):
+            with self.subTest(endpoint=endpoint):
+                response = self.client.get(
+                    reverse(f"kolibri:core:{endpoint}"),
+                    data={"max_results": 5, "search": "", "question": "fractions"},
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertNotIn("search_level", response.data)
+
+    def test_paginated_search_preserves_results_and_more(self):
+        language = content.Language.objects.create(
+            id="sw", lang_code="sw", lang_name="Swahili"
+        )
+        language_label = {"id": language.id, "lang_name": language.lang_name}
+        for endpoint in ("contentnode-list", "publiccontentnode-list"):
+            with self.subTest(endpoint=endpoint):
+                url = reverse(f"kolibri:core:{endpoint}")
+                unpaginated = self.client.get(url, data={"search": "c2"})
+                self.assertEqual(unpaginated.status_code, 200)
+                matching_nodes = content.ContentNode.objects.filter(
+                    id__in=[node["id"] for node in unpaginated.data]
+                ).order_by("lft", "id")
+                expected_ids = list(matching_nodes.values_list("id", flat=True))
+                self.assertGreater(len(expected_ids), 2)
+                matching_nodes.filter(id=expected_ids[2]).update(lang=language)
+                expected_labels = get_available_metadata_labels(
+                    matching_nodes, endpoint == "publiccontentnode-list"
+                )
+                params = {"search": "c2", "max_results": 2}
+                for offset in range(0, len(expected_ids), 2):
+                    response = self.client.get(url, data=params)
+                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual(
+                        set(response.data),
+                        {"more", "results", "labels", "search_level"},
+                    )
+                    self.assertEqual(response.data["search_level"], "keyword")
+                    if offset == 0:
+                        self.assertIn(
+                            language_label, response.data["labels"]["languages"]
+                        )
+                    self.assertEqual(response.data["labels"], expected_labels)
+                    self.assertEqual(
+                        [node["id"] for node in response.data["results"]],
+                        expected_ids[offset : offset + 2],
+                    )
+                    params = response.data["more"]
+                    if offset + 2 < len(expected_ids):
+                        self.assertIsNotNone(params)
+                    else:
+                        self.assertIsNone(params)
 
     def test_publiccontentnode_list_search(self):
         # The search filter lives on BaseContentNodeMixin so the public endpoint
@@ -2184,6 +3105,101 @@ class ContentNodeAPITestCase(ContentNodeAPIBase, APITestCase):
         )
         self.assertEqual(response.headers["Cache-Control"], "max-age=0")
 
+    def _create_resumable_logs(self):
+        facility = Facility.objects.create(name="MyFac")
+        user = FacilityUser.objects.create(username="user", facility=facility)
+        user.set_password(DUMMY_PASSWORD)
+        user.save()
+        content_ids = list(
+            content.ContentNode.objects.filter(available=True)
+            .exclude(kind=content_kinds.TOPIC)
+            .order_by("content_id")
+            .values_list("content_id", flat=True)
+            .distinct()[:3]
+        )
+        now = local_now()
+        for index, content_id in enumerate(content_ids):
+            ContentSummaryLog.objects.create(
+                channel_id=self.the_channel_id,
+                content_id=content_id,
+                user_id=user.id,
+                start_timestamp=now,
+                end_timestamp=now - datetime.timedelta(minutes=index),
+                kind="audio",
+                progress=0.5,
+            )
+        self.client.login(username=user.username, password=DUMMY_PASSWORD)
+        return set(
+            content.ContentNode.objects.filter(
+                available=True, content_id__in=content_ids
+            ).values_list("id", flat=True)
+        )
+
+    RESUME_PARAMS: ClassVar[dict] = {
+        "resume": True,
+        "ordering": "-last_interacted",
+        "max_results": 1,
+    }
+
+    def test_resume_follows_more_to_last_page(self):
+        with timezone.override(pytz.utc):
+            expected_ids = self._create_resumable_logs()
+            seen_ids = follow_more(
+                self,
+                reverse("kolibri:core:usercontentnode-list"),
+                len(expected_ids) + 1,
+                **self.RESUME_PARAMS,
+            )
+        self.assertEqual(len(seen_ids), len(set(seen_ids)))
+        self.assertSetEqual(set(seen_ids), expected_ids)
+
+    def test_resume_follows_more_to_last_page_outside_utc(self):
+        with timezone.override(pytz.timezone("Africa/Nairobi")):
+            expected_ids = self._create_resumable_logs()
+            seen_ids = follow_more(
+                self,
+                reverse("kolibri:core:usercontentnode-list"),
+                len(expected_ids) + 1,
+                **self.RESUME_PARAMS,
+            )
+        self.assertEqual(len(seen_ids), len(set(seen_ids)))
+        self.assertSetEqual(set(seen_ids), expected_ids)
+
+    def test_resume_invalid_cursor_position(self):
+        self._create_resumable_logs()
+        for position in ("abc", "", "5", "None", "0001-01-01 00:00:00+14:00"):
+            with self.subTest(position=position):
+                response = self.client.get(
+                    reverse("kolibri:core:usercontentnode-list"),
+                    data={**self.RESUME_PARAMS, "cursor": encode_cursor(p=position)},
+                )
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.data[0]["metadata"]["field"], "cursor")
+
+    def test_resume_out_of_range_cursor_position_outside_utc(self):
+        self._create_resumable_logs()
+        for zone, position in (
+            ("Africa/Nairobi", "0001-01-01 00:00:00"),
+            ("Africa/Nairobi", "0001-01-01T00:00:00"),
+            ("Asia/Kolkata", "0001-01-01 00:00:00"),
+            ("America/Los_Angeles", "9999-12-31 23:59:59"),
+            ("Etc/GMT-3", "0001-01-01 00:00:00"),
+            ("Etc/GMT+12", "9999-12-31 23:59:59"),
+        ):
+            for url_name in ("usercontentnode-list", "contentnodeprogress-list"):
+                with self.subTest(
+                    zone=zone, position=position, url_name=url_name
+                ), timezone.override(pytz.timezone(zone)):
+                    response = self.client.get(
+                        reverse(f"kolibri:core:{url_name}"),
+                        data={
+                            **self.RESUME_PARAMS,
+                            "cursor": encode_cursor(p=position),
+                        },
+                    )
+                    self.assertEqual(response.status_code, 400)
+                    self.assertEqual(response.data[0]["metadata"]["field"], "cursor")
+
     def test_next_steps_prereq(self):
         facility = Facility.objects.create(name="MyFac")
         user = FacilityUser.objects.create(username="user", facility=facility)
@@ -2327,11 +3343,25 @@ class ContentNodeAPITestCase(ContentNodeAPIBase, APITestCase):
         self.client.login(username=user.username, password=DUMMY_PASSWORD)
         sibling = node.get_next_sibling()
         expected_content_ids = (sibling.content_id,)
-        response = self.client.get(
-            reverse("kolibri:core:usercontentnode-list"), data={"next_steps": True}
+        spanish, _ = content.Language.objects.get_or_create(
+            id="es", defaults={"lang_code": "es"}
         )
-        response_content_ids = {node["content_id"] for node in response.json()}
-        self.assertSetEqual(set(expected_content_ids), response_content_ids)
+        content.ContentNode.objects.filter(pk=node.pk).update(lang=spanish)
+        content.ContentNode.objects.filter(pk=sibling.pk).update(
+            lang=spanish, kind=content_kinds.EXERCISE, modality=modalities.QUIZ
+        )
+        for params in ({}, {"base_languages": "es"}, {"contains_quiz": "true"}):
+            with self.subTest(params=params):
+                response = self.client.get(
+                    reverse("kolibri:core:usercontentnode-list"),
+                    data={"next_steps": True, **params},
+                )
+                self.assertEqual(response.status_code, 200)
+                if "contains_quiz" not in params:
+                    response_content_ids = {
+                        node["content_id"] for node in response.json()
+                    }
+                    self.assertSetEqual(set(expected_content_ids), response_content_ids)
 
     def test_next_steps_sibling_in_progress(self):
         facility = Facility.objects.create(name="MyFac")
@@ -2914,6 +3944,24 @@ class ContentNodeBookmarksAPITestCase(APITestCase):
         self.assertEqual(set(result["bookmark"]), {"id", "contentnode_id", "created"})
         self.assertEqual(result["bookmark"]["id"], self.bookmark.id)
 
+    def test_bookmarks_list_limit_above_maximum(self):
+        self.client.login(username="learner", password=DUMMY_PASSWORD)
+        for limit in ("99999999999999999999", "101"):
+            with self.subTest(limit=limit):
+                response = self.client.get(
+                    reverse("kolibri:core:contentnode_bookmarks-list"),
+                    data={"limit": limit},
+                )
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.data[0]["metadata"]["field"], "limit")
+
+    def test_bookmarks_list_limit_at_maximum(self):
+        self.client.login(username="learner", password=DUMMY_PASSWORD)
+        response = self.client.get(
+            reverse("kolibri:core:contentnode_bookmarks-list"), data={"limit": 100}
+        )
+        self.assertEqual(response.status_code, 200)
+
 
 class V2ChannelLookupUrlTestCase(TestCase):
     def test_returns_v2_channel_url_with_identifier(self):
@@ -3346,6 +4394,82 @@ class KolibriStudioAPITestCase(APITestCase):
 
     def tearDown(self):
         cache.clear()
+
+
+@override_settings(
+    CACHES={
+        **settings.CACHES,
+        "default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"},
+    }
+)
+class RemoteChannelCacheTestCase(APITestCase):
+    databases = "__all__"
+
+    @classmethod
+    def setUpTestData(cls):
+        DeviceSettings.objects.create(is_provisioned=True)
+        cls.facility = Facility.objects.create(name="facility")
+        cls.superuser = create_superuser(cls.facility)
+        cls.content_manager = cls._create_user("content_manager")
+        DevicePermissions.objects.create(
+            user=cls.content_manager, can_manage_content=True
+        )
+        cls.learner = cls._create_user("learner")
+
+    @classmethod
+    def _create_user(cls, username):
+        user = FacilityUser(username=username, facility=cls.facility)
+        user.set_password(DUMMY_PASSWORD)
+        user.save()
+        return user
+
+    def setUp(self):
+        cache.clear()
+
+    def _login(self, user):
+        self.assertTrue(
+            self.client.login(username=user.username, password=DUMMY_PASSWORD)
+        )
+
+    def _assert_cached_response_needs_permission(self, url):
+        self._login(self.content_manager)
+        self.assertEqual(self.client.get(url, format="json").status_code, 200)
+
+        self.client.logout()
+        self.assertEqual(self.client.get(url, format="json").status_code, 403)
+
+        self._login(self.learner)
+        self.assertEqual(self.client.get(url, format="json").status_code, 403)
+
+    @mock_patch_decorator
+    def test_cached_list_needs_permission(self):
+        self._assert_cached_response_needs_permission(
+            reverse("kolibri:core:remotechannel-list") + "?keyword=yy"
+        )
+
+    @mock_patch_decorator
+    def test_cached_retrieve_needs_permission(self):
+        self._assert_cached_response_needs_permission(
+            reverse("kolibri:core:remotechannel-detail", kwargs={"pk": "abc"})
+        )
+
+    def test_list_cache_shared_between_content_managers(self):
+        url = reverse("kolibri:core:remotechannel-list") + "?keyword=yy"
+        studio_response = mock.Mock()
+        studio_response.json.return_value = [{"id": 1, "name": "studio"}]
+        with mock.patch.object(
+            NetworkClient, "get", return_value=studio_response
+        ) as mock_get:
+            self._login(self.superuser)
+            superuser_response = self.client.get(url, format="json")
+            self.client.logout()
+
+            self._login(self.content_manager)
+            content_manager_response = self.client.get(url, format="json")
+
+        self.assertEqual(superuser_response.status_code, 200)
+        self.assertEqual(content_manager_response.status_code, 200)
+        self.assertEqual(mock_get.call_count, 1)
 
 
 class ProxyContentMetadataTestCase(ContentNodeAPIBase, LiveServerTestCase):

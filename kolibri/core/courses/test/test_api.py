@@ -1,8 +1,11 @@
 import uuid
 
+from django.db import IntegrityError
+from django.db.models.signals import pre_save
 from django.urls import reverse
 from django.utils import timezone
 from le_utils.constants import content_kinds
+from le_utils.constants import exercises
 from le_utils.constants import modalities
 from rest_framework import status
 
@@ -30,6 +33,10 @@ from ..models import UnitPhase
 from ..models import UnitTestAssignment
 
 DUMMY_PASSWORD = "password"
+
+
+def raise_integrity_error(sender, **kwargs):
+    raise IntegrityError
 
 
 class CourseSessionAPITestCase(APITestCase):
@@ -190,6 +197,120 @@ class CourseSessionAPITestCase(APITestCase):
             ContentDownloadRequest.objects.filter(
                 contentnode_id=self.course.id,
                 source_id=course_session_id,
+            ).exists()
+        )
+
+    def test_failed_course_session_create_leaves_no_course_session(self):
+        self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
+        pre_save.connect(raise_integrity_error, sender=models.CourseSessionAssignment)
+        self.addCleanup(
+            pre_save.disconnect,
+            raise_integrity_error,
+            sender=models.CourseSessionAssignment,
+        )
+        before = models.CourseSession.objects.count()
+
+        with self.assertRaises(IntegrityError):
+            self.post_course_session_assigned_to(self.classroom)
+
+        self.assertEqual(models.CourseSession.objects.count(), before)
+
+    def test_create_course_session_saves_repeated_group_once(self):
+        self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
+        group = LearnerGroup.objects.create(name="Group", parent=self.classroom)
+
+        response = self.client.post(
+            reverse("kolibri:core:coursesession-list"),
+            {
+                "active": True,
+                "collection": self.classroom.id,
+                "course": self.course.id,
+                "assignments": [group.id, group.id],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201)
+        assignment = models.CourseSessionAssignment.objects.get(
+            course_session_id=response.data["id"]
+        )
+        self.assertEqual(assignment.collection_id, group.id)
+
+    def post_course_session_assigned_to(self, collection):
+        return self.client.post(
+            reverse("kolibri:core:coursesession-list"),
+            {
+                "collection": self.classroom.id,
+                "course": self.course.id,
+                "assignments": [collection.id],
+            },
+            format="json",
+        )
+
+    def test_classroom_coach_course_session_create_with_own_group_assignment(self):
+        self.client.login(username=self.coach.username, password=DUMMY_PASSWORD)
+        group = LearnerGroup.objects.create(name="group", parent=self.classroom)
+        response = self.post_course_session_assigned_to(group)
+        self.assertEqual(response.status_code, 201)
+        self.assertTrue(
+            models.CourseSessionAssignment.objects.filter(
+                course_session_id=response.data["id"], collection=group
+            ).exists()
+        )
+
+    def test_classroom_coach_course_session_create_with_other_classroom_assignment(
+        self,
+    ):
+        self.client.login(username=self.coach.username, password=DUMMY_PASSWORD)
+        other_classroom = Classroom.objects.create(name="Other", parent=self.facility)
+        response = self.post_course_session_assigned_to(other_classroom)
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(
+            models.CourseSessionAssignment.objects.filter(
+                collection=other_classroom
+            ).exists()
+        )
+
+    def test_classroom_coach_course_session_create_with_other_classroom_group_assignment(
+        self,
+    ):
+        self.client.login(username=self.coach.username, password=DUMMY_PASSWORD)
+        other_classroom = Classroom.objects.create(name="Other", parent=self.facility)
+        group = LearnerGroup.objects.create(name="group", parent=other_classroom)
+        response = self.post_course_session_assigned_to(group)
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(
+            models.CourseSessionAssignment.objects.filter(collection=group).exists()
+        )
+
+    def test_classroom_coach_course_session_update_with_other_classroom_assignment(
+        self,
+    ):
+        self.client.login(username=self.coach.username, password=DUMMY_PASSWORD)
+        other_classroom = Classroom.objects.create(name="Other", parent=self.facility)
+        response = self.client.patch(
+            reverse(
+                "kolibri:core:coursesession-detail",
+                kwargs={"pk": self.courseSession.id},
+            ),
+            {"assignments": [other_classroom.id]},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(
+            models.CourseSessionAssignment.objects.filter(
+                collection=other_classroom
+            ).exists()
+        )
+
+    def test_logged_in_admin_course_session_create_with_adhoc_group_assignment(self):
+        self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
+        adhoc_group = AdHocGroup.objects.create(name="adhoc", parent=self.classroom)
+        response = self.post_course_session_assigned_to(adhoc_group)
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(
+            models.CourseSessionAssignment.objects.filter(
+                collection=adhoc_group
             ).exists()
         )
 
@@ -421,6 +542,54 @@ class CourseSessionAPITestCase(APITestCase):
         self.assertEqual(response.status_code, 400)
         with self.assertRaises(AdHocGroup.DoesNotExist):
             AdHocGroup.objects.get(parent=self.classroom)
+
+    def patch_new_course_session(self, update):
+        course_session_id = self.client.post(
+            reverse("kolibri:core:coursesession-list"),
+            {
+                "active": True,
+                "collection": self.classroom.id,
+                "course": self.course.id,
+            },
+            format="json",
+        ).data["id"]
+        return course_session_id, self.client.patch(
+            reverse(
+                "kolibri:core:coursesession-detail", kwargs={"pk": course_session_id}
+            ),
+            update,
+            format="json",
+        )
+
+    def test_update_naming_other_collection_rejects_learner_outside_own_collection(
+        self,
+    ):
+        other_classroom = Classroom.objects.create(name="Other", parent=self.facility)
+        outside_learner = FacilityUser.objects.create(
+            username="outside", facility=self.facility
+        )
+        other_classroom.add_member(outside_learner)
+        self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
+        _, response = self.patch_new_course_session(
+            {"collection": other_classroom.id, "learner_ids": [outside_learner.id]}
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(AdHocGroup.objects.exists())
+
+    def test_update_naming_other_collection_assigns_learner_in_own_collection(self):
+        other_classroom = Classroom.objects.create(name="Other", parent=self.facility)
+        self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
+        course_session_id, response = self.patch_new_course_session(
+            {
+                "collection": other_classroom.id,
+                "learner_ids": [self.classroom_learner.id],
+            }
+        )
+        self.assertEqual(response.status_code, 200)
+        course_session = models.CourseSession.objects.get(id=course_session_id)
+        self.assertEqual(course_session.collection, self.classroom)
+        adhoc_group = course_session.assignments.get().collection
+        self.assertEqual(list(adhoc_group.get_members()), [self.classroom_learner])
 
     def test_logged_in_user_course_session_no_create(self):
         # user without admin nor coach rights
@@ -945,7 +1114,9 @@ class CourseSessionProgressAPITestCase(APITestCase):
             closed=closed,
         )
 
-    def _make_learner_log(self, user, content_id, complete):
+    def _make_learner_log(
+        self, user, content_id, complete, mastery_type=exercises.PRE_POST_TEST
+    ):
         sl = ContentSummaryLog.objects.create(
             user=user,
             content_id=content_id,
@@ -958,6 +1129,7 @@ class CourseSessionProgressAPITestCase(APITestCase):
             summarylog=sl,
             complete=complete,
             mastery_level=-1,
+            mastery_criterion={"type": mastery_type},
             start_timestamp=timezone.now(),
         )
 
@@ -989,6 +1161,20 @@ class CourseSessionProgressAPITestCase(APITestCase):
         self.assertEqual(progress["started"], 1)
         self.assertEqual(progress["notStarted"], 0)
         self.assertEqual(progress["total"], 2)
+
+    def test_log_without_pre_post_test_criterion_not_counted(self):
+        self._create_test_assignment(TestType.Pre, closed=False)
+        synthetic_cid = get_synthetic_content_id(
+            str(self.course_session.id), str(self.unit.id), TestType.Pre
+        )
+        self._make_learner_log(
+            self.learner1, synthetic_cid, True, mastery_type=exercises.QUIZ
+        )
+
+        progress = self._get_session_data()["test_learner_progress"]
+        self.assertEqual(progress["completed"], 0)
+        self.assertEqual(progress["started"], 0)
+        self.assertEqual(progress["notStarted"], 2)
 
     def test_post_test_active_returns_correct_progress(self):
         self._create_test_assignment(TestType.Pre, closed=True)
@@ -1084,6 +1270,7 @@ class CourseSessionProgressAPITestCase(APITestCase):
             summarylog=sl,
             complete=False,
             mastery_level=-1,
+            mastery_criterion={"type": exercises.PRE_POST_TEST},
             start_timestamp=timezone.now(),
         )
         MasteryLog.objects.create(
@@ -1091,6 +1278,7 @@ class CourseSessionProgressAPITestCase(APITestCase):
             summarylog=sl,
             complete=True,
             mastery_level=-2,
+            mastery_criterion={"type": exercises.PRE_POST_TEST},
             start_timestamp=timezone.now(),
         )
         # learner2: not started
