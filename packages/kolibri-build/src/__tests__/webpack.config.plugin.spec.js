@@ -214,6 +214,21 @@ describe('webpackConfigPlugin', function () {
     });
   });
 
+  describe('hot builds', function () {
+    it('should give each bundle its own hot update global', function () {
+      const other = { ...data, name: 'kolibri.plugin.test.other_plugin' };
+      const { hotUpdateGlobal } = webpackConfigPlugin(data, { hot: true }).output;
+      expect(hotUpdateGlobal).toEqual(expect.any(String));
+      expect(webpackConfigPlugin(other, { hot: true }).output.hotUpdateGlobal).not.toEqual(
+        hotUpdateGlobal,
+      );
+    });
+
+    it('should leave the hot update global to webpack in non-hot builds', function () {
+      expect(webpackConfigPlugin(data).output).not.toHaveProperty('hotUpdateGlobal');
+    });
+  });
+
   describe('plugin bundles', function () {
     it('should declare the core externals', function () {
       expect(webpackConfigPlugin(data).externals).toEqual({ vue: 'kolibriCoreAppGlobal.lib.vue' });
