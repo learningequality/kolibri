@@ -64,4 +64,74 @@ describe('client', () => {
       expect(get(reloadOnReconnect)).toBe(true);
     });
   });
+
+  describe('a reload requested during a disconnection', () => {
+    // jsdom cannot navigate, so a window.location.reload() call surfaces as a
+    // 'Not implemented: navigation' console error. Count those to assert on reloads.
+    let consoleErrorSpy;
+    const reloadCount = () =>
+      consoleErrorSpy.mock.calls.filter(call =>
+        String(call[0] && call[0].message ? call[0].message : call[0]).startsWith(
+          'Not implemented: navigation',
+        ),
+      ).length;
+
+    // xhr-mock tries handlers in registration order, so a single session
+    // handler whose behavior is flipped mid-test stands in for the server
+    // going down and coming back.
+    let sessionUnreachable;
+
+    beforeEach(() => {
+      consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => {}); // eslint-disable-line no-console
+      sessionUnreachable = false;
+      mock.put('/session', (req, res) => {
+        if (sessionUnreachable) {
+          return Promise.reject(new Error());
+        }
+        return res
+          .status(200)
+          .body(JSON.stringify({ user_id: 'test_user_id', id: 'test_id' }))
+          .header('Content-Type', 'application/json');
+      });
+      // Let startPolling below run its first session check.
+      heartbeat._enabled = false;
+    });
+
+    afterEach(() => {
+      consoleErrorSpy.mockRestore();
+    });
+
+    async function disconnectAndHandle(...reloadFlags) {
+      sessionUnreachable = true;
+      await heartbeat.startPolling();
+      expect(get(connected)).toBe(false);
+      for (const reloadFlag of reloadFlags) {
+        const options = { shouldThrow: false };
+        if (reloadFlag !== undefined) {
+          options.reloadOnReconnect = reloadFlag;
+        }
+        await client({ url: '/api/thing' }).catch(err =>
+          handleApiError({ ...options, error: err }),
+        );
+      }
+    }
+
+    it('stays pending when a later handleApiError call passes no reloadOnReconnect', async () => {
+      await disconnectAndHandle(true, undefined);
+      expect(get(reloadOnReconnect)).toBe(true);
+      sessionUnreachable = false;
+      await heartbeat.pollSessionEndPoint();
+      expect(get(connected)).toBe(true);
+      expect(reloadCount()).toBe(1);
+    });
+
+    it('is set when a later handleApiError call passes reloadOnReconnect true', async () => {
+      await disconnectAndHandle(undefined, true);
+      expect(get(reloadOnReconnect)).toBe(true);
+      sessionUnreachable = false;
+      await heartbeat.pollSessionEndPoint();
+      expect(get(connected)).toBe(true);
+      expect(reloadCount()).toBe(1);
+    });
+  });
 });
