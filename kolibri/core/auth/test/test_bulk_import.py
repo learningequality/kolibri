@@ -20,6 +20,7 @@ from kolibri.core.utils.csv import open_csv_for_writing
 from ..management.commands import bulkimportusers as b
 from ..management.commands.bulkexportusers import labels
 from .helpers import create_dummy_facility_data
+from .helpers import enable_picture_password
 
 CLASSROOMS = 2
 
@@ -682,3 +683,83 @@ class ImportTestCase(TestCase):
         self.assertIsNone(imported_user.date_deleted)
         self.assertEqual(imported_user.username, "testuser")
         self.assertTrue(imported_user.check_password("newpassword"))
+
+    def _import_picture_password_rows(self, rows):
+        _, csv_filename = tempfile.mkstemp(suffix=".csv")
+        self.create_csv(csv_filename, rows)
+        call_command("bulkimportusers", csv_filename, facility=self.facility.id)
+
+    def _picture_password(self, username):
+        return FacilityUser.all_objects.get(
+            username=username, facility=self.facility
+        ).picture_password
+
+    def test_import_assigns_picture_passwords_to_new_learners(self):
+        enable_picture_password(self.facility)
+
+        self._import_picture_password_rows(
+            [
+                ["", "learner1", "pw", "L1", "LEARNER", "", "", "", "Class A", ""],
+                ["", "learner2", "pw", "L2", "LEARNER", "", "", "", "", ""],
+            ]
+        )
+
+        learner1_password = self._picture_password("learner1")
+        learner2_password = self._picture_password("learner2")
+        self.assertIsNotNone(learner1_password)
+        self.assertIsNotNone(learner2_password)
+        self.assertNotEqual(learner1_password, learner2_password)
+
+    def test_import_does_not_assign_picture_passwords_to_coaches_or_admins(self):
+        enable_picture_password(self.facility)
+
+        self._import_picture_password_rows(
+            [
+                ["", "fcoach", "pw", "FC", "FACILITY_COACH", "", "", "", "", ""],
+                ["", "ccoach", "pw", "CC", "CLASS_COACH", "", "", "", "", "Class A"],
+                ["", "admin1", "pw", "AD", "ADMIN", "", "", "", "", ""],
+            ]
+        )
+
+        for username in ("fcoach", "ccoach", "admin1"):
+            self.assertIsNone(self._picture_password(username), username)
+
+    def test_import_does_not_assign_picture_passwords_when_disabled(self):
+        self._import_picture_password_rows(
+            [["", "learner1", "pw", "L1", "LEARNER", "", "", "", "", ""]]
+        )
+
+        self.assertIsNone(self._picture_password("learner1"))
+
+    def test_import_assigns_picture_password_to_restored_learner_without_one(self):
+        enable_picture_password(self.facility)
+        user = FacilityUser.objects.create(
+            username="restored", password=make_password("pw"), facility=self.facility
+        )
+        user.date_deleted = timezone.now()
+        user.picture_password = None
+        user.save()
+
+        self._import_picture_password_rows(
+            [[str(user.id), "restored", "*", "R", "LEARNER", "", "", "", "", ""]]
+        )
+
+        self.assertIsNone(FacilityUser.objects.get(id=user.id).date_deleted)
+        self.assertIsNotNone(self._picture_password("restored"))
+
+    def test_dry_run_does_not_assign_picture_passwords(self):
+        enable_picture_password(self.facility)
+        user = FacilityUser.objects.create(
+            username="existing", password=make_password("pw"), facility=self.facility
+        )
+
+        _, csv_filename = tempfile.mkstemp(suffix=".csv")
+        self.create_csv(
+            csv_filename,
+            [[str(user.id), "existing", "*", "E", "LEARNER", "", "", "", "", ""]],
+        )
+        call_command(
+            "bulkimportusers", csv_filename, facility=self.facility.id, dryrun=True
+        )
+
+        self.assertIsNone(self._picture_password("existing"))

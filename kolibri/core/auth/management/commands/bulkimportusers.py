@@ -21,6 +21,7 @@ from kolibri.core.auth.models import Classroom
 from kolibri.core.auth.models import Facility
 from kolibri.core.auth.models import FacilityUser
 from kolibri.core.auth.models import Membership
+from kolibri.core.auth.utils.picture_passwords import assign_picture_password_if_enabled
 from kolibri.core.tasks.management.commands.base import AsyncCommand
 from kolibri.core.tasks.utils import get_current_job
 from kolibri.core.utils.csv import open_csv_for_reading
@@ -804,6 +805,16 @@ class Command(AsyncCommand):
                     user = self.get_user(username, users)
                     self.default_facility.add_role(user, role)
 
+    def assign_picture_passwords(self, users):
+        # Runs after roles are assigned: adding a role clears a picture password.
+        learners = FacilityUser.objects.filter(
+            id__in=[user.id for user in users],
+            picture_password__isnull=True,
+            roles__isnull=True,
+        ).exclude(devicepermissions__is_superuser=True)
+        for learner in learners:
+            assign_picture_password_if_enabled(learner, self.default_facility)
+
     def exit_if_error(self):
         if self.overall_error:
             classes_report = {"created": 0, "updated": 0, "cleared": 0}
@@ -973,6 +984,7 @@ class Command(AsyncCommand):
                     classes, users_data, db_new_classes + db_update_classes
                 )
                 self.remove_memberships(keeping_users, classes[0], classes[1])
+                self.assign_picture_passwords(db_users + keeping_users)
             classes_report = {
                 "created": len(db_new_classes),
                 "updated": len(db_update_classes),
