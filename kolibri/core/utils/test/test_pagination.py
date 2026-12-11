@@ -1,3 +1,6 @@
+import datetime
+
+import pytz
 from django.core.exceptions import ImproperlyConfigured
 from django.test import TestCase
 from django.test.client import RequestFactory
@@ -5,6 +8,7 @@ from rest_framework import serializers
 
 from kolibri.core.api import ReadOnlyValuesViewset
 from kolibri.core.test.test_app.models import Author
+from kolibri.core.test.test_app.models import DateTimeTzModel
 from kolibri.core.utils.pagination import ValuesViewsetCursorPagination
 from kolibri.core.utils.pagination import ValuesViewsetLimitOffsetPagination
 from kolibri.core.utils.pagination import ValuesViewsetPageNumberPagination
@@ -131,3 +135,74 @@ class CursorPositionTestCase(TestCase):
         self.assertIsNone(response.data["more"])
         self.assertEqual(len(seen_ids), len(set(seen_ids)))
         self.assertSetEqual(set(seen_ids), expected_ids)
+
+
+class DateTimeTzModelSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = DateTimeTzModel
+        fields = ("id", "timestamp")
+
+
+class DateTimeTzDescCursorPagination(ValuesViewsetCursorPagination):
+    page_size = 1
+    ordering = ("-timestamp",)
+
+
+class DateTimeTzAscCursorPagination(ValuesViewsetCursorPagination):
+    page_size = 1
+    ordering = ("timestamp",)
+
+
+def datetimetz_viewset(pagination):
+    class DateTimeTzViewSet(ReadOnlyValuesViewset):
+        serializer_class = DateTimeTzModelSerializer
+        queryset = DateTimeTzModel.objects.all()
+        pagination_class = pagination
+
+    return DateTimeTzViewSet.as_view({"get": "list"})
+
+
+class DateTimeTzCursorPaginationTestCase(TestCase):
+    def _follow_all(self, pagination, expected_ids):
+        view = datetimetz_viewset(pagination)
+        response = view(RequestFactory().get(""))
+        seen_ids = []
+        for _ in range(len(expected_ids) + 1):
+            self.assertEqual(response.status_code, 200)
+            seen_ids.extend(item["id"] for item in response.data["results"])
+            if response.data["more"] is None:
+                break
+            response = view(RequestFactory().get("", response.data["more"]))
+        self.assertIsNone(response.data["more"])
+        self.assertEqual(len(seen_ids), len(set(seen_ids)))
+        self.assertSetEqual(set(seen_ids), expected_ids)
+
+    def test_follows_more_across_non_utc_and_mixed_timezones(self):
+        zones = ("Africa/Nairobi", "UTC", "Zulu")
+        created = [
+            DateTimeTzModel.objects.create(
+                timestamp=datetime.datetime(
+                    2026, 3, 5, 9 + i, 0, 0, tzinfo=pytz.utc
+                ).astimezone(pytz.timezone(zone))
+            )
+            for i, zone in enumerate(zones)
+        ]
+        expected_ids = {obj.id for obj in created}
+        self._follow_all(DateTimeTzDescCursorPagination, expected_ids)
+        self._follow_all(DateTimeTzAscCursorPagination, expected_ids)
+
+    def test_invalid_timezonestamp_cursor_returns_400(self):
+        view = datetimetz_viewset(DateTimeTzDescCursorPagination)
+        for bad_position in (
+            "abc(UTC)",
+            "2026-03-05 09:00:00.000000(Invalid/Zone)",
+            "(UTC)",
+            "2026-03-05 09:00:00.000000(UTC)(Zulu)",
+            "0001-01-01 00:00:00.000000(America/Los_Angeles)",
+        ):
+            with self.subTest(bad_position=bad_position):
+                response = view(
+                    RequestFactory().get("", {"cursor": encode_cursor(p=bad_position)})
+                )
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.data[0]["metadata"]["field"], "cursor")

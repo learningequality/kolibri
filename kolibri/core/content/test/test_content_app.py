@@ -3165,6 +3165,125 @@ class ContentNodeAPITestCase(ContentNodeAPIBase, APITestCase):
         self.assertEqual(len(seen_ids), len(set(seen_ids)))
         self.assertSetEqual(set(seen_ids), expected_ids)
 
+    def _create_resumable_logs_with_timestamps(self, timestamps):
+        facility = Facility.objects.create(name="MyFac")
+        user = FacilityUser.objects.create(username="user_tz", facility=facility)
+        user.set_password(DUMMY_PASSWORD)
+        user.save()
+        content_ids = list(
+            content.ContentNode.objects.filter(available=True)
+            .exclude(kind=content_kinds.TOPIC)
+            .order_by("content_id")
+            .values_list("content_id", flat=True)
+            .distinct()[: len(timestamps)]
+        )
+        for content_id, end_timestamp in zip(content_ids, timestamps):
+            ContentSummaryLog.objects.create(
+                channel_id=self.the_channel_id,
+                content_id=content_id,
+                user_id=user.id,
+                start_timestamp=end_timestamp,
+                end_timestamp=end_timestamp,
+                kind="audio",
+                progress=0.5,
+            )
+        self.client.login(username=user.username, password=DUMMY_PASSWORD)
+        return set(
+            content.ContentNode.objects.filter(
+                available=True, content_id__in=content_ids
+            ).values_list("id", flat=True)
+        )
+
+    def test_resume_follows_more_africa_nairobi_descending(self):
+        tz = pytz.timezone("Africa/Nairobi")
+        base = datetime.datetime(2026, 3, 5, 9, 0, 0, tzinfo=pytz.utc).astimezone(tz)
+        expected_ids = self._create_resumable_logs_with_timestamps(
+            [base - datetime.timedelta(hours=i) for i in range(3)]
+        )
+        seen_ids = follow_more(
+            self,
+            reverse("kolibri:core:usercontentnode-list"),
+            len(expected_ids) + 1,
+            resume=True,
+            ordering="-last_interacted",
+            max_results=2,
+        )
+        self.assertEqual(len(seen_ids), len(set(seen_ids)))
+        self.assertSetEqual(set(seen_ids), expected_ids)
+
+    def test_resume_follows_more_zulu_ascending(self):
+        tz = pytz.timezone("Zulu")
+        base = datetime.datetime(2026, 3, 5, 9, 0, 0, tzinfo=pytz.utc).astimezone(tz)
+        expected_ids = self._create_resumable_logs_with_timestamps(
+            [base + datetime.timedelta(hours=i) for i in range(3)]
+        )
+        seen_ids = follow_more(
+            self,
+            reverse("kolibri:core:usercontentnode-list"),
+            len(expected_ids) + 1,
+            resume=True,
+            ordering="last_interacted",
+            max_results=2,
+        )
+        self.assertEqual(len(seen_ids), len(set(seen_ids)))
+        self.assertSetEqual(set(seen_ids), expected_ids)
+
+    def test_resume_follows_more_mixed_timezones(self):
+        zones = ("Africa/Nairobi", "UTC", "Zulu")
+        timestamps = [
+            datetime.datetime(2026, 3, 5, 9 + i, 0, 0, tzinfo=pytz.utc).astimezone(
+                pytz.timezone(zone)
+            )
+            for i, zone in enumerate(zones)
+        ]
+        expected_ids = self._create_resumable_logs_with_timestamps(timestamps)
+        for ordering in ("-last_interacted", "last_interacted"):
+            for max_results in (1, 2):
+                with self.subTest(ordering=ordering, max_results=max_results):
+                    seen_ids = follow_more(
+                        self,
+                        reverse("kolibri:core:usercontentnode-list"),
+                        len(expected_ids) + 1,
+                        resume=True,
+                        ordering=ordering,
+                        max_results=max_results,
+                    )
+                    self.assertEqual(len(seen_ids), len(set(seen_ids)))
+                    self.assertSetEqual(set(seen_ids), expected_ids)
+
+    def test_resume_follows_more_shared_boundary_timestamp(self):
+        tz = pytz.timezone("Africa/Nairobi")
+        t1 = datetime.datetime(2026, 3, 5, 9, 0, 0, tzinfo=pytz.utc).astimezone(tz)
+        t2 = datetime.datetime(2026, 3, 5, 8, 0, 0, tzinfo=pytz.utc).astimezone(tz)
+        for timestamps, max_results in (
+            ([t1, t1, t2], 1),
+            ([t1, t2, t2], 2),
+        ):
+            with self.subTest(max_results=max_results):
+                expected_ids = self._create_resumable_logs_with_timestamps(timestamps)
+                seen_ids = follow_more(
+                    self,
+                    reverse("kolibri:core:usercontentnode-list"),
+                    len(expected_ids) + 1,
+                    resume=True,
+                    ordering="-last_interacted",
+                    max_results=max_results,
+                )
+                self.assertEqual(len(seen_ids), len(set(seen_ids)))
+                self.assertSetEqual(set(seen_ids), expected_ids)
+
+    def test_resume_follows_more_local_now_written_in_africa_nairobi(self):
+        with timezone.override(pytz.timezone("Africa/Nairobi")):
+            expected_ids = self._create_resumable_logs()
+        seen_ids = follow_more(
+            self,
+            reverse("kolibri:core:usercontentnode-list"),
+            len(expected_ids) + 1,
+            **self.RESUME_PARAMS,
+        )
+        self.assertEqual(len(seen_ids), len(set(seen_ids)))
+        self.assertSetEqual(set(seen_ids), expected_ids)
+
     def test_resume_invalid_cursor_position(self):
         self._create_resumable_logs()
         for position in ("abc", "", "5", "None", "0001-01-01 00:00:00+14:00"):

@@ -1,4 +1,6 @@
+import datetime
 import hashlib
+import re
 from base64 import b64encode
 from collections import OrderedDict
 from urllib.parse import urlencode
@@ -25,6 +27,9 @@ from rest_framework.serializers import ModelField
 from rest_framework.serializers import Serializer
 from rest_framework.utils.field_mapping import ClassLookupDict
 
+from kolibri.core.fields import create_timezonestamp
+from kolibri.core.fields import DateTimeTzField as DjangoDateTimeTzField
+from kolibri.core.fields import parse_timezonestamp
 from kolibri.core.serializers import KolibriModelSerializer
 
 
@@ -273,12 +278,16 @@ def _cursor_position_field_kwargs(field_class, model_field):
     return {}
 
 
-def _cursor_position_field(queryset, order):
+def _cursor_position_model_field(queryset, order):
     name = order.lstrip("-")
     if name in queryset.query.annotations:
-        model_field = queryset.query.annotations[name].output_field
-    else:
-        model_field = queryset.model._meta.get_field(name)
+        return queryset.query.annotations[name].output_field
+    return queryset.model._meta.get_field(name)
+
+
+def _cursor_position_field(queryset, order):
+    name = order.lstrip("-")
+    model_field = _cursor_position_model_field(queryset, order)
     field_class = ClassLookupDict(KolibriModelSerializer.serializer_field_mapping)[
         model_field
     ]
@@ -290,16 +299,54 @@ def _cursor_position_field(queryset, order):
     return field_class(**_cursor_position_field_kwargs(field_class, model_field))
 
 
+_TIMEZONESTAMP_CURSOR_RE = re.compile(r"^[^()]+\([^()]+\)$")
+
+
+def _validate_cursor_position(model_field, position_field, position):
+    if isinstance(model_field, DjangoDateTimeTzField):
+        if _TIMEZONESTAMP_CURSOR_RE.match(position):
+            try:
+                parsed = parse_timezonestamp(position)
+            except (
+                AttributeError,
+                KeyError,
+                OverflowError,
+                TypeError,
+                ValueError,
+            ) as e:
+                raise ValidationError(position_field.error_messages["invalid"]) from e
+            return create_timezonestamp(parsed)
+        return create_timezonestamp(position_field.run_validation(position))
+    return position_field.run_validation(position)
+
+
 class ValuesViewsetCursorPagination(CursorPagination):
     max_page_size = 100
 
+    def _get_position_from_instance(self, instance, ordering):
+        if getattr(self, "queryset", None) is not None:
+            model_field = _cursor_position_model_field(self.queryset, ordering[0])
+            if isinstance(model_field, DjangoDateTimeTzField):
+                field_name = ordering[0].lstrip("-")
+                attr = (
+                    instance[field_name]
+                    if isinstance(instance, dict)
+                    else getattr(instance, field_name)
+                )
+                if isinstance(attr, datetime.datetime):
+                    return create_timezonestamp(attr)
+        return super()._get_position_from_instance(instance, ordering)
+
     def decode_cursor(self, request):
+        model_field = _cursor_position_model_field(self.queryset, self.ordering[0])
         position_field = _cursor_position_field(self.queryset, self.ordering[0])
         cursor = super().decode_cursor(request)
         if cursor is None or cursor.position is None:
             return cursor
         try:
-            position = position_field.run_validation(cursor.position)
+            position = _validate_cursor_position(
+                model_field, position_field, cursor.position
+            )
         except ValidationError as e:
             raise ValidationError({self.cursor_query_param: e.detail}) from e
         return cursor._replace(position=position)
