@@ -524,45 +524,25 @@ Another member of the team will review your code, and either ask for updates on 
 Learn more about our :ref:`dev_workflow` and :ref:`release_process`
 
 
-Running Kolibri with Docker
----------------------------
+Building a pex file
+-------------------
 
-You can build and run the official Kolibri container image using Docker (or Podman) without setting up the full Python and JavaScript environments on your host machine.
+.. note::
+  The easiest way to obtain a `pex <https://pex.readthedocs.io/en/latest/whatispex.html>`__
+  file is to submit a GitHub pull request. The
+  `pr_build_kolibri.yml <https://github.com/learningequality/kolibri/blob/develop/.github/workflows/pr_build_kolibri.yml>`__
+  GitHub Actions workflow builds the assets, and a bot comment on the pull request links to them.
 
-For full details on supported environment variables, ports, and volume mounts, see `docker/README.md <https://github.com/learningequality/kolibri/blob/develop/docker/README.md>`__, *docker/Makefile*, and the ``docker-*`` targets in the root *Makefile*.
-
-
-Building the Docker image
-~~~~~~~~~~~~~~~~~~~~~~~~~
-
-To build the Kolibri Docker image locally from the root directory:
+If you want to build a pex from the Kolibri code in your current local source files without relying on the GitHub Actions integration, you can run:
 
 .. code-block:: bash
 
-  # Build using the latest released version
-  make docker-build
+  make pex
 
-  # Or build for a specific version
-  make docker-build-0.19.3
-
-
-Running the container
-~~~~~~~~~~~~~~~~~~~~~
-
-From the repository root, run the locally built image (ports ``8080`` and ``8081`` are exposed and ``/tmp/kolibri-test`` is mounted to ``/kolibri``):
-
-.. code-block:: bash
-
-  # Run the latest build
-  make -C docker run
-
-  # Or run a specific versioned build
-  make -C docker run KOLIBRI_VERSION=0.19.3
-
-Then access Kolibri at ``http://localhost:8080``. See `docker/README.md <https://github.com/learningequality/kolibri/blob/develop/docker/README.md>`__ for running with custom volume mounts, ports, or environment variables.
+The pex file will be generated in the ``dist/`` directory.
 
 
 PostgreSQL for local development
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+--------------------------------
 
 If you want to test against PostgreSQL during local development, use ``make test-with-postgres`` or ``make start-foreground-with-postgres`` (defined in the root *Makefile*). These targets start an ephemeral PostgreSQL container using *docker-compose.yml*, configure ``KOLIBRI_DATABASE_*`` to connect to it, and remove the container on exit (a clean exit also removes the volume, while an interrupted or failed run leaves the volume until you run ``docker compose down -v``).
