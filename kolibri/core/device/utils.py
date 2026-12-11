@@ -100,7 +100,18 @@ def allow_learner_unassigned_resource_access():
 
 
 def allow_peer_unlisted_channel_import():
-    return get_device_setting("allow_peer_unlisted_channel_import")
+    # Cycle: device.models imports this module.
+    from .models import DeviceSettings  # noqa: PLC0415
+
+    field = "allow_peer_unlisted_channel_import"
+    # Another process can bump the ETag while this process still has old settings.
+    try:
+        allowed = DeviceSettings.objects.values_list(field, flat=True).first()
+    except (OperationalError, ProgrammingError):
+        allowed = None
+    if allowed is None:
+        return DeviceSettings._meta.get_field(field).get_default()
+    return allowed
 
 
 def allow_other_browsers_to_connect():

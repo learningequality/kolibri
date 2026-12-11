@@ -8,6 +8,7 @@ from django.utils.decorators import method_decorator
 from django.utils.encoding import force_bytes
 from django.utils.encoding import iri_to_uri
 from django.utils.http import http_date
+from django.views.decorators.cache import cache_control
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import etag
 from le_utils.constants import modalities
@@ -16,8 +17,6 @@ from rest_framework import status
 from kolibri.core.auth.middleware import session_exempt
 from kolibri.core.content.models import ContentNode
 from kolibri.core.device.models import ContentCacheKey
-
-REMOTE_ETAG_CACHE_KEY = "remote_content_etag_{}"
 
 REMOTE_URL_PARAM = "baseurl"
 
@@ -40,12 +39,12 @@ def get_course_ids():
     return updated_data
 
 
-def metadata_cache(view_func, cache_key_func=get_cache_key):
+def metadata_cache(view_func):
     """
     Decorator to apply an Etag sensitive page cache
     """
 
-    @etag(cache_key_func)
+    @etag(get_cache_key)
     def wrapper_func(*args, **kwargs):
         try:
             request = args[0]
@@ -55,25 +54,16 @@ def metadata_cache(view_func, cache_key_func=get_cache_key):
         # Prevent the Django caching middleware from caching
         # this response, as we want to cache it ourselves
         request._cache_update_cache = False
-        key_prefix = cache_key_func(request)
+        key_prefix = get_cache_key()
         url_key = hashlib.md5(
             force_bytes(iri_to_uri(request.build_absolute_uri()))
         ).hexdigest()
-        response = None
-        if key_prefix is not None:
-            cache_key = f"{key_prefix}:{url_key}"
-            response = cache.get(cache_key)
+        cache_key = f"{key_prefix}:{url_key}"
+        response = cache.get(cache_key)
         if response is None:
             response = view_func(*args, **kwargs)
             if response.status_code == status.HTTP_200_OK:
-                if key_prefix is None:
-                    key_prefix = cache_key_func(request)
-                if (
-                    key_prefix is not None
-                    and hasattr(response, "render")
-                    and callable(response.render)
-                ):
-                    cache_key = f"{key_prefix}:{url_key}"
+                if hasattr(response, "render") and callable(response.render):
                     response.add_post_render_callback(
                         lambda r: cache.set(cache_key, r, timeout=3600)
                     )
@@ -85,16 +75,18 @@ def metadata_cache(view_func, cache_key_func=get_cache_key):
     return wrapper_func
 
 
-def get_remote_cache_key(request, *args, **kwargs):
-    if REMOTE_URL_PARAM in request.GET:
-        return cache.get(REMOTE_ETAG_CACHE_KEY.format(request.GET[REMOTE_URL_PARAM]))
-    return get_cache_key(*args, **kwargs)
-
-
 def remote_metadata_cache(view_func):
-    return session_exempt(
-        metadata_cache(view_func, cache_key_func=get_remote_cache_key)
-    )
+    cached_view = metadata_cache(view_func)
+    uncached_view = cache_control(max_age=0, no_cache=True, private=True)(view_func)
+
+    @session_exempt
+    def wrapped_view(request, *args, **kwargs):
+        if REMOTE_URL_PARAM in request.GET:
+            # Only the source peer can validate the ETag after its settings change.
+            return uncached_view(request, *args, **kwargs)
+        return cached_view(request, *args, **kwargs)
+
+    return wrapped_view
 
 
 def no_cache_on_method(view_func):
