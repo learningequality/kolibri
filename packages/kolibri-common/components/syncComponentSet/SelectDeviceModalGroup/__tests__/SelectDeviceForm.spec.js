@@ -1,6 +1,6 @@
-import { shallowMount } from '@vue/test-utils';
+import { render, screen, fireEvent, waitFor } from '@testing-library/vue';
 import SelectDeviceForm from '../SelectDeviceForm';
-import { fetchDevices, updateConnectionStatus } from '../api';
+import { fetchDevices, deleteDevice, updateConnectionStatus } from '../api';
 import { ConnectionStatus, LocationTypes } from '../constants';
 
 jest.mock('../api.js', () => ({
@@ -51,30 +51,36 @@ const devices = [
   },
 ];
 
-const staticDevices = devices.map(a => ({ ...a, location_type: LocationTypes.STATIC }));
-const dynamicDevices = devices.map(a => ({ ...a, location_type: LocationTypes.DYNAMIC }));
+const staticDevices = devices.map(device => ({
+  ...device,
+  location_type: LocationTypes.STATIC,
+}));
 
-function makeWrapper() {
-  const wrapper = shallowMount(SelectDeviceForm);
-  // prettier-ignore
-  const els = {
-    KModal: () => wrapper.findComponent({ name: 'KModal' }),
-    newDeviceButton: () => wrapper.find('a.new-device-button'),
-    uiAlert: () => wrapper.find({ name: 'ui-alert' }),
-    radioButtons: () => wrapper.findAllComponents({ name: 'KRadioButton' }),
-    horizontalLine: () => wrapper.findAll('hr'),
-  };
-  return { wrapper, els };
+const dynamicDevices = devices.map(device => ({
+  ...device,
+  location_type: LocationTypes.DYNAMIC,
+}));
+
+function renderComponent() {
+  return render(SelectDeviceForm);
 }
 
 describe('SelectDeviceForm', () => {
-  let devices = [];
+  let fetchedDevices = [];
+
   beforeEach(() => {
-    devices = staticDevices.concat(dynamicDevices);
+    fetchedDevices = staticDevices.concat(dynamicDevices);
+
     fetchDevices.mockReset();
-    fetchDevices.mockResolvedValue(devices);
+    fetchDevices.mockResolvedValue(fetchedDevices);
+
+    deleteDevice.mockReset();
+    deleteDevice.mockResolvedValue();
+
+    updateConnectionStatus.mockReset();
     updateConnectionStatus.mockImplementation(device => {
-      const updatedDevice = devices.find(d => d.id === device.id);
+      const updatedDevice = fetchedDevices.find(d => d.id === device.id);
+
       if (!updatedDevice) {
         return Promise.resolve({
           ...device,
@@ -82,77 +88,117 @@ describe('SelectDeviceForm', () => {
           connection_status: ConnectionStatus.Unknown,
         });
       }
+
       return Promise.resolve(device);
     });
   });
 
-  it('shows one device for each one fetched', async () => {
-    const { els, wrapper } = makeWrapper();
-    await wrapper.vm.$nextTick();
-    await wrapper.vm.$nextTick();
-    await wrapper.vm.$nextTick();
-    expect(wrapper.vm.hasFetched).toBe(true);
-    expect(els.radioButtons()).toHaveLength(6);
-    const server1 = els.radioButtons().at(0);
-    expect(server1.props().label).toEqual('Available Server');
-    expect(server1.props().description).toEqual('http://localhost:8000');
-    expect(wrapper.vm.submitDisabled).toEqual(false);
+  it('shows a radio button for each fetched device', async () => {
+    renderComponent();
+
+    await waitFor(() => {
+      expect(screen.getAllByRole('radio')).toHaveLength(6);
+    });
+
+    expect(
+      screen.getAllByRole('radio', { name: /Available Server/ })[0],
+    ).toBeInTheDocument();
+
+    expect(screen.getAllByText('http://localhost:8000')).toHaveLength(2);
+
+    expect(
+      screen.getByRole('button', { name: 'Continue' }),
+    ).toBeEnabled();
   });
 
-  it('if there are no devices, it shows an empty message', async () => {
+  it('shows an empty message if there are no devices', async () => {
     fetchDevices.mockResolvedValue([]);
-    const { els, wrapper } = makeWrapper();
-    await wrapper.vm.$nextTick();
-    await wrapper.vm.$nextTick();
-    await wrapper.vm.$nextTick();
-    expect(els.radioButtons()).toHaveLength(0);
-    expect(wrapper.text()).toContain('There are no devices yet');
-    expect(els.KModal().props().submitDisabled).toEqual(true);
+
+    renderComponent();
+
+    expect(
+      await screen.findByText('There are no devices yet'),
+    ).toBeInTheDocument();
+
+    expect(screen.queryAllByRole('radio')).toHaveLength(0);
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
   });
 
-  it('if an device is (un)available, it is (dis)enabled', async () => {
-    const { els, wrapper } = makeWrapper();
-    function radioButtonNIsDisabled(n) {
-      return els.radioButtons().at(n).props().disabled;
-    }
+  it('disables unavailable devices and enables available devices', async () => {
+    renderComponent();
 
-    await wrapper.vm.$nextTick();
-    await wrapper.vm.$nextTick();
-    await wrapper.vm.$nextTick();
-    expect(radioButtonNIsDisabled(0)).toEqual(false);
-    expect(radioButtonNIsDisabled(1)).toEqual(true);
-    expect(radioButtonNIsDisabled(2)).toEqual(false);
+    await waitFor(() => {
+      expect(screen.getAllByRole('radio')).toHaveLength(6);
+    });
+
+    expect(
+      screen.getAllByRole('radio', { name: /Available Server/ })[0],
+    ).toBeEnabled();
+
+    expect(
+      screen.getAllByRole('radio', { name: /Unavailable Server/ })[0],
+    ).toBeDisabled();
+
+    expect(
+      screen.getAllByRole('radio', { name: /Content-less Server/ })[0],
+    ).toBeEnabled();
   });
 
-  it('clicking "forget" next to an device triggers a forgetting action', async () => {
-    const { wrapper } = makeWrapper();
-    await wrapper.vm.$nextTick();
-    await wrapper.vm.removeSavedDevice();
-    expect(wrapper.emitted().removed_address).toHaveLength(1);
-  });
+  it('emits a submit event with the selected device after continuing', async () => {
+    const { emitted } = renderComponent();
 
-  it('clicking "continue" emits a "submit" event with the selected location ID', async () => {
-    const { wrapper, els } = makeWrapper();
-    await wrapper.vm.$nextTick();
+    await waitFor(() => {
+      expect(screen.getAllByRole('radio')).toHaveLength(6);
+    });
+
     updateConnectionStatus.mockResolvedValue(staticDevices[0]);
-    els.KModal().vm.$emit('submit');
-    await wrapper.vm.$nextTick();
-    await wrapper.vm.$nextTick();
-    await wrapper.vm.$nextTick();
-    expect(wrapper.emitted().submit[0][0].id).toEqual('1');
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+
+    await waitFor(() => {
+      expect(emitted().submit[0][0].id).toBe('1');
+    });
   });
 
-  it('shows a horizontal line when there are discovered addresses', async () => {
-    const { wrapper, els } = makeWrapper();
-    await wrapper.vm.$nextTick();
-    await wrapper.vm.$nextTick();
-    expect(els.horizontalLine().exists()).toBe(true);
+  it('removes a saved device when its Remove control is clicked', async () => {
+    const { emitted } = renderComponent();
+
+    await waitFor(() => {
+      expect(screen.getAllByRole('radio')).toHaveLength(6);
+    });
+
+    const removeControls = screen.getAllByText('Remove');
+
+    expect(removeControls).toHaveLength(3);
+
+    await fireEvent.click(removeControls[0]);
+
+    await waitFor(() => {
+      expect(deleteDevice).toHaveBeenCalledTimes(1);
+      expect(deleteDevice).toHaveBeenCalledWith('1');
+      expect(emitted().removed_address).toEqual([[]]);
+    });
   });
 
-  it('does not show a horizontal line when there are no discovered addresses', async () => {
+  it('shows a horizontal line when there are discovered devices', async () => {
+    const { container } = renderComponent();
+
+    await waitFor(() => {
+      expect(screen.getAllByRole('radio')).toHaveLength(6);
+    });
+
+    expect(container.querySelector('hr')).toBeInTheDocument();
+  });
+
+  it('does not show a horizontal line when there are no discovered devices', async () => {
     fetchDevices.mockResolvedValue(staticDevices);
-    const { wrapper, els } = makeWrapper();
-    await wrapper.vm.$nextTick();
-    expect(els.horizontalLine().exists()).toBe(false);
+
+    const { container } = renderComponent();
+
+    await waitFor(() => {
+      expect(screen.getAllByRole('radio')).toHaveLength(3);
+    });
+
+    expect(container.querySelector('hr')).not.toBeInTheDocument();
   });
 });

@@ -1,135 +1,94 @@
-import { shallowMount } from '@vue/test-utils';
+import { render, screen } from '@testing-library/vue';
+import { createTranslator } from 'kolibri/utils/i18n';
 import FacilityNameAndSyncStatus from '../index';
+import { now } from 'kolibri/utils/serverClock';
 
-describe(`FacilityNameAndSyncStatus`, () => {
-  it(`smoke test`, () => {
-    const wrapper = shallowMount(FacilityNameAndSyncStatus);
-    expect(wrapper.exists()).toBeTruthy();
+jest.mock('kolibri/utils/serverClock', () => ({
+  now: jest.fn(),
+}));
+
+const { neverSynced$, syncFailed$, lastSync$, $formatRelative } = createTranslator(
+  FacilityNameAndSyncStatus.name,
+  FacilityNameAndSyncStatus.$trs,
+);
+
+const fixedNow = new Date('2022-06-26T13:00:00Z');
+
+function expectLastSyncedAt(datetime) {
+  const relativeTime = $formatRelative(datetime, { now: fixedNow });
+  expect(screen.getByText(lastSync$({ relativeTime }))).toBeInTheDocument();
+}
+
+const createFacility = overrides => ({
+  name: 'Test facility',
+  dataset: { registered: false },
+  last_successful_sync: null,
+  last_failed_sync: null,
+  ...overrides,
+});
+
+const renderComponent = props =>
+  render(FacilityNameAndSyncStatus, {
+    props: {
+      facility: createFacility(),
+      goToRoute: {},
+      ...props,
+    },
   });
 
-  describe(`sync status`, () => {
-    describe(`when a facility has never been synced`, () => {
-      it(`shows the "Never synced" message`, () => {
-        const wrapper = shallowMount(FacilityNameAndSyncStatus, {
-          propsData: {
-            facility: {
-              name: 'Test facility',
-              last_successful_sync: null,
-              last_failed_sync: null,
-            },
-          },
-        });
-        expect(wrapper.html()).toContain('Never synced');
-      });
+describe('FacilityNameAndSyncStatus', () => {
+  beforeEach(() => {
+    now.mockReturnValue(fixedNow);
+  });
 
-      describe(`when the sync task has failed`, () => {
-        let wrapper;
-        beforeEach(() => {
-          wrapper = shallowMount(FacilityNameAndSyncStatus, {
-            propsData: {
-              facility: {
-                name: 'Test facility',
-                last_successful_sync: null,
-                last_failed_sync: null,
-              },
-              syncTaskHasFailed: true,
-            },
-          });
-        });
+  it('shows the facility name and never-synced status when there is no sync history', () => {
+    renderComponent();
 
-        it(`doesn't show the "Never synced" message`, () => {
-          expect(wrapper.html()).not.toContain('Never synced');
-        });
+    expect(screen.getByText('Test facility')).toBeInTheDocument();
+    expect(screen.getByText(neverSynced$())).toBeInTheDocument();
+  });
 
-        it(`shows the "Most recent sync failed" message`, () => {
-          expect(wrapper.html()).toContain('Most recent sync failed');
-        });
-      });
+  it('shows a failed status instead of never-synced when the sync task fails', () => {
+    renderComponent({ syncTaskHasFailed: true });
+
+    expect(screen.getByText(syncFailed$())).toBeInTheDocument();
+    expect(screen.queryByText(neverSynced$())).not.toBeInTheDocument();
+  });
+
+  it('shows a failed status when the most recent sync attempt failed', () => {
+    renderComponent({
+      facility: createFacility({
+        last_successful_sync: '2022-04-21T16:00:00Z',
+        last_failed_sync: '2022-06-25T13:00:00Z',
+      }),
     });
 
-    describe(`when a facility has been synced at least once in the past`, () => {
-      describe(`when the last failed sync is more recent than the last successful sync`, () => {
-        let wrapper;
-        beforeEach(() => {
-          wrapper = shallowMount(FacilityNameAndSyncStatus, {
-            propsData: {
-              facility: {
-                name: 'Test facility',
-                last_successful_sync: '2022-04-21T16:00:00Z',
-                last_failed_sync: '2022-06-25T13:00:00Z',
-              },
-            },
-          });
-        });
+    expect(screen.getByText(syncFailed$())).toBeInTheDocument();
+    expectLastSyncedAt('2022-04-21T16:00:00Z');
+  });
 
-        it(`shows relative time of the last successful sync`, () => {
-          expect(wrapper.html()).toContain(
-            `Last synced: ${wrapper.vm.$formatRelative('2022-04-21T16:00:00Z', {
-              now: wrapper.vm.now,
-            })}`,
-          );
-        });
-
-        it(`shows the "Most recent sync failed" message`, () => {
-          expect(wrapper.html()).toContain('Most recent sync failed');
-        });
-      });
-
-      describe(`when the last failed sync is older than the last successful sync`, () => {
-        let wrapper;
-        beforeEach(() => {
-          wrapper = shallowMount(FacilityNameAndSyncStatus, {
-            propsData: {
-              facility: {
-                name: 'Test facility',
-                last_successful_sync: '2022-06-25T13:00:00Z',
-                last_failed_sync: '2022-04-21T16:00:00Z',
-              },
-            },
-          });
-        });
-
-        it(`shows relative time of the last successful sync`, () => {
-          expect(wrapper.html()).toContain(
-            `Last synced: ${wrapper.vm.$formatRelative('2022-06-25T13:00:00Z', {
-              now: wrapper.vm.now,
-            })}`,
-          );
-        });
-
-        it(`doesn't show the "Most recent sync failed" message`, () => {
-          expect(wrapper.html()).not.toContain('Most recent sync failed');
-        });
-      });
-
-      describe(`when the sync task has failed`, () => {
-        let wrapper;
-        beforeEach(() => {
-          wrapper = shallowMount(FacilityNameAndSyncStatus, {
-            propsData: {
-              facility: {
-                name: 'Test facility',
-                last_successful_sync: '2022-06-25T13:00:00Z',
-                last_failed_sync: '2022-04-21T16:00:00Z',
-              },
-              syncTaskHasFailed: true,
-            },
-          });
-        });
-
-        it(`shows relative time of the last successful sync`, () => {
-          expect(wrapper.html()).toContain(
-            `Last synced: ${wrapper.vm.$formatRelative('2022-06-25T13:00:00Z', {
-              now: wrapper.vm.now,
-            })}`,
-          );
-        });
-
-        // failed sync task information takes precendence over information on the facility object
-        it(`shows the "Most recent sync failed" message`, () => {
-          expect(wrapper.html()).toContain('Most recent sync failed');
-        });
-      });
+  it('does not show a failed status when the last successful sync is more recent', () => {
+    renderComponent({
+      facility: createFacility({
+        last_successful_sync: '2022-06-25T13:00:00Z',
+        last_failed_sync: '2022-04-21T16:00:00Z',
+      }),
     });
+
+    expect(screen.queryByText(syncFailed$())).not.toBeInTheDocument();
+    expectLastSyncedAt('2022-06-25T13:00:00Z');
+  });
+
+  it('shows a failed status when the sync task fails despite a more recent successful sync', () => {
+    renderComponent({
+      facility: createFacility({
+        last_successful_sync: '2022-06-25T13:00:00Z',
+        last_failed_sync: '2022-04-21T16:00:00Z',
+      }),
+      syncTaskHasFailed: true,
+    });
+
+    expect(screen.getByText(syncFailed$())).toBeInTheDocument();
+    expectLastSyncedAt('2022-06-25T13:00:00Z');
   });
 });
