@@ -448,6 +448,17 @@ class NetworkClientTestCase(TestCase):
                 ),
             )
 
+    @mock.patch.object(
+        requests.Session,
+        "request",
+        mock_happy_request("https://url.qqq/api/public/info/api/public/info/"),
+    )
+    def test_connect__preserves_mount_matching_info_endpoint(self):
+        mount = "https://url.qqq/api/public/info/"
+        with NetworkClient(mount) as client:
+            self.assertTrue(client.connect())
+            self.assertEqual(client.base_url, mount)
+
     @mock.patch.object(requests.Session, "request", mock_not_found())
     def test_connect__not_found(self):
         with self.assertRaises(errors.NetworkLocationConnectionFailure):
