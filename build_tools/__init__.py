@@ -2,7 +2,6 @@
 This module is intended to allow easier build time configuration of Kolibri.
 This is currently implemented by allowing additional build configuration options to be configured
 through environment variables.
-All the environment variables should be prefixed with KOLIBRI_BUILD_ in the current environment.
 The following environment variables are supported:
 
 BUILD_TIME_PLUGINS, a txt file containing an explicit list of all Kolibri plugins that should
