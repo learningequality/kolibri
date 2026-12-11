@@ -94,6 +94,7 @@
               v-if="currentTask"
               role="button"
               :disabled="currentTaskRunning"
+              :aria-disabled="currentTaskRunning"
               appearance="basic-link"
               class="spacing"
               @click="removeDeviceModal = true"
