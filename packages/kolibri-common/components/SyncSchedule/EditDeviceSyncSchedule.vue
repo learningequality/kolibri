@@ -92,6 +92,7 @@
           <p>
             <KButton
               v-if="currentTask"
+              role="button"
               :disabled="currentTaskRunning"
               appearance="basic-link"
               class="spacing"

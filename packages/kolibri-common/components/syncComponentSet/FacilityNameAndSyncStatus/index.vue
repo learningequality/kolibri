@@ -24,22 +24,28 @@
     </div>
     <div>
       <span>
-        <template v-if="facility.syncing || isSyncing">
+        <span
+          v-if="facility.syncing || isSyncing"
+          data-testid="sync-status"
+        >
           <KCircularLoader
             class="loader"
             :size="16"
             :delay="false"
           />
           {{ $tr('syncing') }}
-        </template>
-        <template v-else-if="isDeleting">
+        </span>
+        <span
+          v-else-if="isDeleting"
+          data-testid="sync-status"
+        >
           <KCircularLoader
             class="loader"
             :size="16"
             :delay="false"
           />
           {{ getTaskString('removingFacilityStatus') }}
-        </template>
+        </span>
         <template v-else>
           <span
             v-if="syncFailed"

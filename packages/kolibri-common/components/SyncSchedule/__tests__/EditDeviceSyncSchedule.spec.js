@@ -321,7 +321,7 @@ describe('EditDeviceSyncSchedule', () => {
     await waitFor(() => {
       expect(screen.getByTestId('schedule-frequency-select')).toHaveTextContent(everyWeek$());
     });
-    await fireEvent.click(screen.getByText(removeDeviceLabel$()));
+    await fireEvent.click(screen.getByRole('button', { name: removeDeviceLabel$() }));
 
     const dialog = await screen.findByRole('dialog');
     await fireEvent.click(

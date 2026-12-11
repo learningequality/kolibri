@@ -73,7 +73,7 @@ describe('FacilityNameAndSyncStatus', () => {
     const push = jest.spyOn(router, 'push');
     renderComponent({ isSyncing: true, goToRoute }, { routes: router });
 
-    expect(screen.getByText(syncing$())).toBeInTheDocument();
+    expect(screen.getByTestId('sync-status')).toHaveTextContent(syncing$());
     const createSyncButton = screen.getByRole('button', { name: createSync$() });
     expect(createSyncButton).toHaveAttribute('aria-disabled', 'true');
     await fireEvent.click(createSyncButton);
@@ -83,7 +83,7 @@ describe('FacilityNameAndSyncStatus', () => {
   it('shows syncing status when the facility is syncing', () => {
     renderComponent({ facility: createFacility({ syncing: true }) });
 
-    expect(screen.getByText(syncing$())).toBeInTheDocument();
+    expect(screen.getByTestId('sync-status')).toHaveTextContent(syncing$());
     expect(screen.getByRole('button', { name: createSync$() })).toHaveAttribute(
       'aria-disabled',
       'true',
@@ -93,7 +93,9 @@ describe('FacilityNameAndSyncStatus', () => {
   it('shows removing status and disables schedule creation while deleting', () => {
     renderComponent({ isDeleting: true });
 
-    expect(screen.getByText(getTaskString('removingFacilityStatus'))).toBeInTheDocument();
+    expect(screen.getByTestId('sync-status')).toHaveTextContent(
+      getTaskString('removingFacilityStatus'),
+    );
     expect(screen.getByRole('button', { name: createSync$() })).toHaveAttribute(
       'aria-disabled',
       'true',
