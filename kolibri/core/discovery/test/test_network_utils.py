@@ -197,6 +197,43 @@ class NetworkClientTestCase(TestCase):
             with self.assertRaises(errors.NetworkLocationNotFound):
                 NetworkClient.discover_from_address("kolibri.local")
 
+    @mock.patch.object(
+        requests.Session,
+        "request",
+        mock_happy_request("http://kolibri.local:8080/kolibri/"),
+    )
+    def test_discover_from_address__excludes_own_bound_port_with_url_path_prefix(self):
+        LocalHostname.objects.create(hostname="kolibri.local")
+        with running_pid_file(8080), mock.patch.dict(
+            OPTIONS["Deployment"],
+            {
+                "LISTEN_ADDRESS": "10.0.0.5",
+                "ADVERTISED_HTTP_PORT": 80,
+                "URL_PATH_PREFIX": "kolibri/",
+            },
+        ):
+            with self.assertRaises(errors.NetworkLocationNotFound):
+                NetworkClient.discover_from_address("kolibri.local:8080/kolibri/")
+
+    @mock.patch.object(
+        requests.Session,
+        "request",
+        mock_happy_request("http://kolibri.local:8080/another-kolibri/"),
+    )
+    def test_discover_from_address__finds_other_mount_on_own_origin(self):
+        LocalHostname.objects.create(hostname="kolibri.local")
+        url = "http://kolibri.local:8080/another-kolibri/"
+        with running_pid_file(8080), mock.patch.dict(
+            OPTIONS["Deployment"],
+            {
+                "LISTEN_ADDRESS": "10.0.0.5",
+                "ADVERTISED_HTTP_PORT": 80,
+                "URL_PATH_PREFIX": "kolibri/",
+            },
+        ):
+            client = NetworkClient.discover_from_address(url)
+        self.assertEqual(client.base_url, url)
+
     @mock.patch.object(requests.Session, "request", mock_not_found())
     def test_discover_from_address__not_found(self):
         with self.assertRaises(errors.NetworkLocationNotFound):
