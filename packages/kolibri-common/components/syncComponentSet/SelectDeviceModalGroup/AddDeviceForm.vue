@@ -14,6 +14,7 @@
       <KTextbox
         ref="address"
         v-model="address"
+        data-testid="address-field"
         :label="$tr('addressLabel')"
         :placeholder="$tr('addressPlaceholder')"
         :autofocus="true"
@@ -27,6 +28,7 @@
     <div>
       <KTextbox
         v-model="name"
+        data-testid="name-field"
         :label="$tr('nameLabel')"
         :placeholder="$tr('namePlaceholder')"
         :invalid="nameIsInvalid"

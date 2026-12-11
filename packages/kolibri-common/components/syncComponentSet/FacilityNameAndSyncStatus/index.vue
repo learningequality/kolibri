@@ -44,12 +44,14 @@
           <span
             v-if="syncFailed"
             class="sync-message"
+            data-testid="sync-status"
           >
             {{ $tr('syncFailed') }}
           </span>
           <span
             v-else-if="neverSynced"
             class="sync-message"
+            data-testid="sync-status"
           >
             {{ $tr('neverSynced') }}
           </span>
@@ -57,6 +59,7 @@
           <span
             v-if="facility.last_successful_sync"
             class="sync-message"
+            data-testid="last-synced"
           >
             {{ $tr('lastSync', { relativeTime: formattedTime(facility.last_successful_sync) }) }}
           </span>

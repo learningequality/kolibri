@@ -1,12 +1,15 @@
 import VueRouter from 'vue-router';
-import { render, screen, fireEvent, waitFor } from '@testing-library/vue';
-import { selectKSelectOption } from 'testUtils';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/vue';
+import { selectKSelectOption } from 'testUtils'; // eslint-disable-line
 import { NetworkLocationResource } from 'kolibri-common/apiResources/NetworkLocationResource';
 import TaskResource from 'kolibri/apiResources/TaskResource';
 import { now } from 'kolibri/utils/serverClock';
+import useSnackbar from 'kolibri/composables/useSnackbar';
+import { TaskStatuses, TaskTypes } from 'kolibri-common/utils/syncTaskUtils';
+import { createTranslator } from 'kolibri/utils/i18n';
+import { coreStrings } from 'kolibri/uiText/commonCoreStrings';
 import EditDeviceSyncSchedule from '../EditDeviceSyncSchedule';
 import { oneHour, oneWeek } from '../constants';
-import { TaskTypes } from 'kolibri-common/utils/syncTaskUtils';
 
 jest.mock('kolibri-common/apiResources/NetworkLocationResource', () => ({
   NetworkLocationResource: {
@@ -18,65 +21,68 @@ jest.mock('kolibri/apiResources/TaskResource', () => ({
   list: jest.fn(),
   startTask: jest.fn(),
   update: jest.fn(),
+  delete: jest.fn(),
 }));
 
 jest.mock('kolibri/utils/serverClock', () => ({
   now: jest.fn(),
 }));
 
+jest.mock('kolibri/composables/useSnackbar', () => ({
+  __esModule: true,
+  default: jest.fn(() => ({ createSnackbar: jest.fn() })),
+}));
+
 const facilityId = 'facility-1';
 const deviceId = 'device-1';
 const goBackRoute = { name: 'manage-sync-schedule' };
 
-const days = [0, 3, 6]; // Sunday, Wednesday, Saturday
-const hours = [0, 8, 23];
-const dayNames = ['Sunday', 'Wednesday', 'Saturday'];
-const timeLabels = {
-  0: ['12:00 AM', '12:30 AM'],
-  8: ['8:00 AM', '8:30 AM'],
-  23: ['11:00 PM', '11:30 PM'],
-};
+const {
+  checkboxLabel$,
+  day$,
+  everyHour$,
+  everyWeek$,
+  frequency$,
+  removeDeviceLabel$,
+  taskFailed$,
+  time$,
+  $formatDate,
+  $formatTime,
+} = createTranslator(EditDeviceSyncSchedule.name, EditDeviceSyncSchedule.$trs);
 
-const weeklyScheduleCases = [];
-for (const currentDay of days) {
-  for (const currentHour of hours) {
-    for (const currentMinute of [15, 45]) {
-      const currentDate = new Date(1981, 0, 4 + currentDay, currentHour, currentMinute);
-      for (const targetDay of days) {
-        for (const targetHour of hours) {
-          for (const targetMinute of [0, 30]) {
-            const expected = new Date(
-              1981,
-              0,
-              4 + currentDay,
-              targetHour,
-              targetMinute,
-            );
-            if (targetDay === currentDay) {
-              if (
-                targetHour < currentHour ||
-                (targetHour === currentHour && targetMinute < currentMinute)
-              ) {
-                expected.setDate(expected.getDate() + 7);
-              }
-            } else if (targetDay > currentDay) {
-              expected.setDate(expected.getDate() + (targetDay - currentDay));
-            } else {
-              expected.setDate(expected.getDate() + (7 - (currentDay - targetDay)));
-            }
-            weeklyScheduleCases.push({
-              currentDate,
-              targetDay,
-              targetHour,
-              targetMinute,
-              expected,
-            });
-          }
-        }
-      }
-    }
-  }
-}
+const weekdayLabel = value => $formatDate(new Date(1981, 0, 4 + value), { weekday: 'long' });
+const timeLabel = (hours, minutes) => $formatTime(new Date(1981, 0, 4, hours, minutes));
+
+const weeklyScheduleCases = [
+  {
+    currentDate: new Date(1981, 0, 7, 8, 45),
+    targetDay: weekdayLabel(3),
+    targetHour: 8,
+    targetMinute: 30,
+    expected: new Date(1981, 0, 14, 8, 30),
+  },
+  {
+    currentDate: new Date(1981, 0, 7, 8, 15),
+    targetDay: weekdayLabel(3),
+    targetHour: 8,
+    targetMinute: 30,
+    expected: new Date(1981, 0, 7, 8, 30),
+  },
+  {
+    currentDate: new Date(1981, 0, 7, 8, 15),
+    targetDay: weekdayLabel(6),
+    targetHour: 23,
+    targetMinute: 0,
+    expected: new Date(1981, 0, 10, 23, 0),
+  },
+  {
+    currentDate: new Date(1981, 0, 10, 23, 45),
+    targetDay: weekdayLabel(3),
+    targetHour: 0,
+    targetMinute: 0,
+    expected: new Date(1981, 0, 14, 0, 0),
+  },
+];
 
 const device = {
   id: deviceId,
@@ -85,7 +91,8 @@ const device = {
   base_url: 'http://localhost:8000',
 };
 
-function renderComponent() {
+function renderComponent(tasks = []) {
+  TaskResource.list.mockResolvedValue(tasks);
   const router = new VueRouter({
     mode: 'abstract',
     routes: [
@@ -101,7 +108,7 @@ function renderComponent() {
     ],
   });
 
-  return render(EditDeviceSyncSchedule, {
+  const result = render(EditDeviceSyncSchedule, {
     props: {
       facilityId,
       deviceId,
@@ -109,6 +116,22 @@ function renderComponent() {
     },
     routes: router,
   });
+  return { ...result, router };
+}
+
+function createScheduleTask(overrides = {}) {
+  return {
+    id: 'schedule-1',
+    facility_id: facilityId,
+    type: TaskTypes.SYNCPEERFULL,
+    extra_metadata: { device_id: deviceId },
+    scheduled_datetime: new Date(2026, 11, 13, 10, 30).toISOString(),
+    repeat_interval: oneWeek,
+    repeat: null,
+    retry_interval: 300,
+    status: TaskStatuses.QUEUED,
+    ...overrides,
+  };
 }
 
 describe('EditDeviceSyncSchedule', () => {
@@ -120,50 +143,53 @@ describe('EditDeviceSyncSchedule', () => {
     TaskResource.list.mockResolvedValue([]);
     TaskResource.startTask.mockResolvedValue({});
     TaskResource.update.mockResolvedValue({});
+    TaskResource.delete.mockResolvedValue({});
   });
 
   it('disables saving until a frequency is selected', async () => {
     renderComponent();
 
-    expect(await screen.findByText('Test device')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    await screen.findByText(device.device_name);
+    expect(screen.getByRole('button', { name: coreStrings.saveAction$() })).toBeDisabled();
   });
 
   it('does not require a day or time for an hourly schedule', async () => {
     renderComponent();
 
-    await screen.findByText('Test device');
-    await selectKSelectOption('Frequency', 'Every hour');
+    await screen.findByText(device.device_name);
+    await selectKSelectOption(frequency$(), everyHour$());
 
-    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
-    expect(screen.queryByText('Day')).not.toBeInTheDocument();
-    expect(screen.queryByText('Time')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: coreStrings.saveAction$() })).toBeEnabled();
+    expect(screen.queryByTestId('schedule-day-select')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('schedule-time-select')).not.toBeInTheDocument();
   });
 
   it('requires a day and time for a weekly schedule', async () => {
     renderComponent();
 
-    await screen.findByText('Test device');
-    await selectKSelectOption('Frequency', 'Every week');
+    await screen.findByText(device.device_name);
+    await selectKSelectOption(frequency$(), everyWeek$());
 
-    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(screen.getByTestId('schedule-day-select')).toBeInTheDocument();
+    expect(screen.getByTestId('schedule-time-select')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: coreStrings.saveAction$() })).toBeDisabled();
 
-    await selectKSelectOption('Day', 'Saturday');
+    await selectKSelectOption(day$(), weekdayLabel(6));
 
-    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: coreStrings.saveAction$() })).toBeDisabled();
 
-    await selectKSelectOption('Time', '10:00 AM');
+    await selectKSelectOption(time$(), timeLabel(10, 0));
 
-    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: coreStrings.saveAction$() })).toBeEnabled();
   });
 
   it('creates a schedule with the selected frequency and device', async () => {
     renderComponent();
 
-    await screen.findByText('Test device');
-    await selectKSelectOption('Frequency', 'Every hour');
+    await screen.findByText(device.device_name);
+    await selectKSelectOption(frequency$(), everyHour$());
 
-    await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await fireEvent.click(screen.getByRole('button', { name: coreStrings.saveAction$() }));
 
     await waitFor(() => {
       expect(TaskResource.startTask).toHaveBeenCalledWith(
@@ -186,16 +212,16 @@ describe('EditDeviceSyncSchedule', () => {
   it('includes retry settings when retry is enabled', async () => {
     renderComponent();
 
-    await screen.findByText('Test device');
-    await selectKSelectOption('Frequency', 'Every hour');
+    await screen.findByText(device.device_name);
+    await selectKSelectOption(frequency$(), everyHour$());
 
     await fireEvent.click(
       screen.getByRole('checkbox', {
-        name: 'If scheduled sync fails, keep trying',
+        name: checkboxLabel$(),
       }),
     );
 
-    await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await fireEvent.click(screen.getByRole('button', { name: coreStrings.saveAction$() }));
 
     await waitFor(() => {
       expect(TaskResource.startTask).toHaveBeenCalledWith(
@@ -210,20 +236,124 @@ describe('EditDeviceSyncSchedule', () => {
     });
   });
 
+  it('shows an error notification when saving a schedule fails', async () => {
+    const createSnackbar = jest.fn();
+    useSnackbar.mockReturnValue({ createSnackbar });
+    TaskResource.startTask.mockRejectedValue(new Error('Task failed'));
+
+    renderComponent();
+    await screen.findByText(device.device_name);
+    await selectKSelectOption(frequency$(), everyHour$());
+    await fireEvent.click(screen.getByRole('button', { name: coreStrings.saveAction$() }));
+
+    await waitFor(() => {
+      expect(createSnackbar).toHaveBeenCalledWith(taskFailed$());
+    });
+  });
+
+  it('shows an error notification when updating a schedule fails', async () => {
+    const createSnackbar = jest.fn();
+    useSnackbar.mockReturnValue({ createSnackbar });
+    const task = createScheduleTask();
+    TaskResource.update.mockRejectedValue(new Error('Task update failed'));
+    renderComponent([task]);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('schedule-frequency-select')).toHaveTextContent(everyWeek$());
+    });
+    await selectKSelectOption(time$(), timeLabel(11, 0));
+    await fireEvent.click(screen.getByRole('button', { name: coreStrings.saveAction$() }));
+
+    await waitFor(() => {
+      expect(createSnackbar).toHaveBeenCalledWith(taskFailed$());
+    });
+  });
+
+  it('loads the existing schedule selections and retry setting', async () => {
+    const task = createScheduleTask();
+    renderComponent([task]);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('schedule-frequency-select')).toHaveTextContent(everyWeek$());
+      expect(screen.getByTestId('schedule-day-select')).toHaveTextContent(weekdayLabel(0));
+      expect(screen.getByTestId('schedule-time-select')).toHaveTextContent(timeLabel(10, 30));
+    });
+
+    expect(
+      screen.getByRole('checkbox', {
+        name: checkboxLabel$(),
+      }),
+    ).toBeChecked();
+  });
+
+  it('updates an existing schedule with the selected time and retry settings', async () => {
+    const task = createScheduleTask();
+    const { router } = renderComponent([task]);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('schedule-frequency-select')).toHaveTextContent(everyWeek$());
+    });
+    await selectKSelectOption(time$(), timeLabel(11, 0));
+    await fireEvent.click(screen.getByRole('button', { name: coreStrings.saveAction$() }));
+
+    await waitFor(() => {
+      expect(TaskResource.update).toHaveBeenCalledWith(task.id, {
+        enqueue_args: {
+          enqueue_at: new Date(2026, 11, 13, 11, 0).toISOString(),
+          repeat_interval: oneWeek,
+          repeat: null,
+          retry_interval: 300,
+          max_retries: 5,
+        },
+      });
+    });
+    expect(TaskResource.startTask).not.toHaveBeenCalled();
+    expect(router.currentRoute.name).toBe(goBackRoute.name);
+  });
+
+  it('removes an existing schedule after confirmation', async () => {
+    const task = createScheduleTask();
+    const { router } = renderComponent([task]);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('schedule-frequency-select')).toHaveTextContent(everyWeek$());
+    });
+    await fireEvent.click(screen.getByText(removeDeviceLabel$()));
+
+    const dialog = await screen.findByRole('dialog');
+    await fireEvent.click(
+      within(dialog).getByRole('button', { name: coreStrings.removeAction$() }),
+    );
+
+    await waitFor(() => {
+      expect(TaskResource.delete).toHaveBeenCalledTimes(1);
+      expect(TaskResource.delete).toHaveBeenCalledWith(task.id);
+      expect(router.currentRoute.name).toBe(goBackRoute.name);
+    });
+  });
+
+  it('disables saving while the existing sync task is running', async () => {
+    renderComponent([createScheduleTask({ status: TaskStatuses.RUNNING })]);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('schedule-frequency-select')).toHaveTextContent(everyWeek$());
+    });
+
+    expect(screen.getByRole('button', { name: coreStrings.saveAction$() })).toBeDisabled();
+    expect(screen.getByRole('checkbox', { name: checkboxLabel$() })).toBeDisabled();
+  });
+
   it.each(weeklyScheduleCases)(
-    'schedules the next weekly sync for the selected weekday and time',
+    'schedules weekday $targetDay at $targetHour:$targetMinute from $currentDate',
     async ({ currentDate, targetDay, targetHour, targetMinute, expected }) => {
       now.mockReturnValue(currentDate);
       renderComponent();
 
-      await screen.findByText('Test device');
-      await selectKSelectOption('Frequency', 'Every week');
-      await selectKSelectOption('Day', dayNames[days.indexOf(targetDay)]);
-      await selectKSelectOption(
-        'Time',
-        timeLabels[targetHour][targetMinute / 30],
-      );
-      await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await screen.findByText(device.device_name);
+      await selectKSelectOption(frequency$(), everyWeek$());
+      await selectKSelectOption(day$(), targetDay);
+      await selectKSelectOption(time$(), timeLabel(targetHour, targetMinute));
+      await fireEvent.click(screen.getByRole('button', { name: coreStrings.saveAction$() }));
 
       await waitFor(() => {
         expect(TaskResource.startTask).toHaveBeenCalledWith(

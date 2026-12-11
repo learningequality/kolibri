@@ -1,4 +1,6 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/vue';
+import { createTranslator } from 'kolibri/utils/i18n';
+import { coreStrings } from 'kolibri/uiText/commonCoreStrings';
 import SelectDeviceForm from '../SelectDeviceForm';
 import { fetchDevices, deleteDevice, updateConnectionStatus } from '../api';
 import { ConnectionStatus, LocationTypes } from '../constants';
@@ -61,6 +63,8 @@ const dynamicDevices = devices.map(device => ({
   location_type: LocationTypes.DYNAMIC,
 }));
 
+const { noDeviceText$ } = createTranslator(SelectDeviceForm.name, SelectDeviceForm.$trs);
+
 function renderComponent() {
   return render(SelectDeviceForm);
 }
@@ -100,15 +104,11 @@ describe('SelectDeviceForm', () => {
       expect(screen.getAllByRole('radio')).toHaveLength(6);
     });
 
-    expect(
-      screen.getAllByRole('radio', { name: /Available Server/ })[0],
-    ).toBeInTheDocument();
+    expect(screen.getAllByRole('radio')[0]).toHaveAccessibleName(new RegExp(devices[0].nickname));
 
-    expect(screen.getAllByText('http://localhost:8000')).toHaveLength(2);
+    expect(screen.getAllByText(devices[0].base_url)).toHaveLength(2);
 
-    expect(
-      screen.getByRole('button', { name: 'Continue' }),
-    ).toBeEnabled();
+    expect(screen.getByRole('button', { name: coreStrings.continueAction$() })).toBeEnabled();
   });
 
   it('shows an empty message if there are no devices', async () => {
@@ -116,12 +116,10 @@ describe('SelectDeviceForm', () => {
 
     renderComponent();
 
-    expect(
-      await screen.findByText('There are no devices yet'),
-    ).toBeInTheDocument();
+    await screen.findByText(noDeviceText$());
 
     expect(screen.queryAllByRole('radio')).toHaveLength(0);
-    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: coreStrings.continueAction$() })).toBeDisabled();
   });
 
   it('disables unavailable devices and enables available devices', async () => {
@@ -131,17 +129,15 @@ describe('SelectDeviceForm', () => {
       expect(screen.getAllByRole('radio')).toHaveLength(6);
     });
 
-    expect(
-      screen.getAllByRole('radio', { name: /Available Server/ })[0],
-    ).toBeEnabled();
+    const radioButtons = screen.getAllByRole('radio');
+    expect(radioButtons[0]).toHaveAccessibleName(new RegExp(devices[0].nickname));
+    expect(radioButtons[0]).toBeEnabled();
 
-    expect(
-      screen.getAllByRole('radio', { name: /Unavailable Server/ })[0],
-    ).toBeDisabled();
+    expect(radioButtons[1]).toHaveAccessibleName(new RegExp(devices[1].nickname));
+    expect(radioButtons[1]).toBeDisabled();
 
-    expect(
-      screen.getAllByRole('radio', { name: /Content-less Server/ })[0],
-    ).toBeEnabled();
+    expect(radioButtons[2]).toHaveAccessibleName(new RegExp(devices[2].nickname));
+    expect(radioButtons[2]).toBeEnabled();
   });
 
   it('emits a submit event with the selected device after continuing', async () => {
@@ -153,7 +149,7 @@ describe('SelectDeviceForm', () => {
 
     updateConnectionStatus.mockResolvedValue(staticDevices[0]);
 
-    await fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await fireEvent.click(screen.getByRole('button', { name: coreStrings.continueAction$() }));
 
     await waitFor(() => {
       expect(emitted().submit[0][0].id).toBe('1');
@@ -167,7 +163,7 @@ describe('SelectDeviceForm', () => {
       expect(screen.getAllByRole('radio')).toHaveLength(6);
     });
 
-    const removeControls = screen.getAllByText('Remove');
+    const removeControls = screen.getAllByText(coreStrings.removeAction$());
 
     expect(removeControls).toHaveLength(3);
 
@@ -177,28 +173,31 @@ describe('SelectDeviceForm', () => {
       expect(deleteDevice).toHaveBeenCalledTimes(1);
       expect(deleteDevice).toHaveBeenCalledWith('1');
       expect(emitted().removed_address).toEqual([[]]);
+      screen.getAllByRole('radio').forEach(radio => {
+        expect(radio).not.toHaveAccessibleName(new RegExp(devices[0].nickname));
+      });
     });
   });
 
   it('shows a horizontal line when there are discovered devices', async () => {
-    const { container } = renderComponent();
+    renderComponent();
 
     await waitFor(() => {
       expect(screen.getAllByRole('radio')).toHaveLength(6);
     });
 
-    expect(container.querySelector('hr')).toBeInTheDocument();
+    expect(screen.getByRole('separator')).toBeInTheDocument();
   });
 
   it('does not show a horizontal line when there are no discovered devices', async () => {
     fetchDevices.mockResolvedValue(staticDevices);
 
-    const { container } = renderComponent();
+    renderComponent();
 
     await waitFor(() => {
       expect(screen.getAllByRole('radio')).toHaveLength(3);
     });
 
-    expect(container.querySelector('hr')).not.toBeInTheDocument();
+    expect(screen.queryByRole('separator')).not.toBeInTheDocument();
   });
 });

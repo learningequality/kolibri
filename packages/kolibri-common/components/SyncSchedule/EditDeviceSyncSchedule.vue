@@ -26,6 +26,7 @@
             <KGridItem>
               <KSelect
                 v-model="selectedItem"
+                data-testid="schedule-frequency-select"
                 class="selector"
                 :disabled="currentTaskRunning"
                 :style="selectorStyle"
@@ -39,6 +40,7 @@
             <KGridItem>
               <KSelect
                 v-model="selectedDay"
+                data-testid="schedule-day-select"
                 class="selector"
                 :disabled="currentTaskRunning"
                 :style="selectorStyle"
@@ -52,6 +54,7 @@
             <KGridItem>
               <KSelect
                 v-model="selectedTime"
+                data-testid="schedule-time-select"
                 class="selector"
                 :disabled="currentTaskRunning"
                 :style="selectorStyle"
@@ -158,6 +161,7 @@
   import TaskResource from 'kolibri/apiResources/TaskResource';
   import { now } from 'kolibri/utils/serverClock';
   import commonCoreStrings from 'kolibri/uiText/commonCoreStrings';
+  import useSnackbar from 'kolibri/composables/useSnackbar';
   import { TaskStatuses, TaskTypes } from 'kolibri-common/utils/syncTaskUtils';
   import useTaskPolling from '../../composables/useTaskPolling';
   import { KDP_ID, oneHour, oneDay, oneWeek, twoWeeks, oneMonth } from './constants';
@@ -198,7 +202,8 @@
     mixins: [commonCoreStrings],
     setup() {
       const { tasks } = useTaskPolling('facility_task');
-      return { tasks };
+      const { createSnackbar } = useSnackbar();
+      return { tasks, createSnackbar };
     },
     props: {
       icon: {
@@ -377,6 +382,9 @@
             this.showSnackbarNotification('deviceNotRemove');
           });
       },
+      createTaskFailedSnackbar() {
+        this.createSnackbar(this.$tr('taskFailed'));
+      },
       computeNextSync() {
         const date = new Date(this.now);
         if (this.timeRequired) {
@@ -494,6 +502,10 @@
       deviceNotConnected: {
         message: 'This device is not currently connected to your network.',
         context: 'Message showing that the device is no longer on the network',
+      },
+      taskFailed: {
+        message: 'Task could not be started',
+        context: 'Snackbar shown when a sync schedule could not be created or updated.',
       },
       everyHour: {
         message: 'Every hour',
