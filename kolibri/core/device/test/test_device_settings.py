@@ -8,6 +8,7 @@ from django.test import TestCase
 
 import kolibri.core.device.models as device_models
 from kolibri.core.device.kolibri_plugin import CacheGenerationPlugin
+from kolibri.core.device.models import ContentCacheKey
 from kolibri.core.device.models import DeviceSettings
 from kolibri.core.device.models import get_device_hostname
 from kolibri.core.device.utils import get_device_setting
@@ -23,6 +24,42 @@ class DeviceSettingsTestCase(TestCase):
         DeviceSettings.objects.create()
         with self.assertRaises(ValidationError):
             DeviceSettings.objects.create()
+
+    def test_sharing_change_updates_content_cache_key(self):
+        DeviceSettings.objects.create()
+        previous_key = ContentCacheKey.get_cache_key()
+        ds = DeviceSettings.objects.get()
+        ds.allow_peer_unlisted_channel_import = True
+
+        with self.captureOnCommitCallbacks(execute=True):
+            ds.save()
+
+        self.assertNotEqual(ContentCacheKey.get_cache_key(), previous_key)
+
+    def test_unrelated_save_preserves_content_cache_key(self):
+        ds = DeviceSettings.objects.create()
+        previous_key = ContentCacheKey.get_cache_key()
+        ds.name = "Renamed device"
+
+        with self.captureOnCommitCallbacks(execute=True):
+            ds.save()
+
+        self.assertEqual(ContentCacheKey.get_cache_key(), previous_key)
+
+    def test_invalid_sharing_change_preserves_content_cache_key(self):
+        ds = DeviceSettings.objects.create()
+        previous_key = ContentCacheKey.get_cache_key()
+        ds.allow_peer_unlisted_channel_import = True
+        ds.landing_page = "invalid"
+
+        with self.captureOnCommitCallbacks(execute=True):
+            with self.assertRaises(ValidationError):
+                ds.save()
+
+        self.assertEqual(ContentCacheKey.get_cache_key(), previous_key)
+        self.assertFalse(
+            DeviceSettings.objects.get().allow_peer_unlisted_channel_import
+        )
 
     def test_get_setting(self):
         ds = DeviceSettings.objects.create()

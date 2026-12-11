@@ -3,6 +3,8 @@ import time
 import uuid
 from unittest import mock
 
+from django.core.cache import cache
+from django.test import override_settings
 from django.urls import reverse
 from django.utils import timezone
 from le_utils.constants import content_kinds
@@ -101,6 +103,77 @@ def create_mini_channel(channel_id, channel_name="channel", root_lang="en"):
     return ChannelMetadata.objects.create(
         id=channel_id, name=channel_name, min_schema_version=1, root=root
     )
+
+
+@override_settings(
+    CACHES={
+        "default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"},
+        "process_cache": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"},
+    }
+)
+class PublicMetadataCacheTestCase(APITestCase):
+    @classmethod
+    def setUpTestData(cls):
+        provision_device()
+        Language.objects.create(id="en", lang_code="en")
+        cls.channel_id = uuid.uuid4().hex
+        create_mini_channel(channel_name="unlisted", channel_id=cls.channel_id)
+        set_channel_metadata_fields(cls.channel_id, public=False)
+
+    def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+
+    def _set_unlisted_sharing(self, allowed):
+        with self.captureOnCommitCallbacks(execute=True):
+            set_device_settings(allow_peer_unlisted_channel_import=allowed)
+
+    def _assert_sharing_change_refreshes_cache(self, initially_allowed):
+        self._set_unlisted_sharing(initially_allowed)
+        urls = (
+            reverse("kolibri:core:publicchannel-list") + "?available=true",
+            reverse("kolibri:core:publiccontentnode-list")
+            + f"?channel_id={self.channel_id}",
+        )
+        responses = [self.client.get(url) for url in urls]
+        for response in responses:
+            self.assertEqual(response.status_code, status.HTTP_200_OK)
+            self.assertEqual(bool(response.json()), initially_allowed)
+
+        self._set_unlisted_sharing(not initially_allowed)
+
+        for url, previous in zip(urls, responses):
+            with self.subTest(url=url):
+                response = self.client.get(url)
+                self.assertEqual(response.status_code, status.HTTP_200_OK)
+                self.assertEqual(bool(response.json()), not initially_allowed)
+                response = self.client.get(url, HTTP_IF_NONE_MATCH=previous["ETag"])
+                self.assertEqual(response.status_code, status.HTTP_200_OK)
+                self.assertEqual(bool(response.json()), not initially_allowed)
+
+    def test_enabling_sharing_refreshes_public_metadata_cache(self):
+        self._assert_sharing_change_refreshes_cache(False)
+
+    def test_disabling_sharing_refreshes_public_metadata_cache(self):
+        self._assert_sharing_change_refreshes_cache(True)
+
+    def test_provisioning_with_sharing_enabled_refreshes_public_metadata_cache(self):
+        DeviceSettings.objects.all().delete()
+        url = reverse("kolibri:core:publicchannel-list") + "?available=true"
+        previous = self.client.get(url)
+        self.assertEqual(previous.status_code, status.HTTP_200_OK)
+        self.assertEqual(previous.json(), [])
+
+        with self.captureOnCommitCallbacks(execute=True):
+            provision_device(allow_peer_unlisted_channel_import=True)
+            still_cached = self.client.get(url, HTTP_IF_NONE_MATCH=previous["ETag"])
+            self.assertEqual(still_cached.status_code, status.HTTP_304_NOT_MODIFIED)
+
+        refreshed = self.client.get(url, HTTP_IF_NONE_MATCH=previous["ETag"])
+        self.assertEqual(refreshed.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            [channel["id"] for channel in refreshed.json()], [self.channel_id]
+        )
 
 
 class PublicAPITestCase(APITestCase):
