@@ -2,6 +2,7 @@ import { watch } from 'vue';
 import { render, screen } from '@testing-library/vue';
 import router from 'kolibri/router';
 import useUser from 'kolibri/composables/useUser';
+import { pageLoading } from 'kolibri-common/composables/usePageLoading';
 import store from '../../store';
 import { ClassesPageNames, PageNames } from '../../constants';
 import routes from '../index';
@@ -270,6 +271,22 @@ describe('learn routes', () => {
       expect(router.currentRoute.query).toEqual({ base_languages: '' });
       expect(screen.getByTestId('base-languages')).toHaveTextContent(/^$/);
       expect(mockLockrSet).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('Home', () => {
+    it('starts loading when entered from another route', async () => {
+      pageLoading.value = false;
+      await navigate({ name: PageNames.HOME });
+      expect(pageLoading.value).toBe(true);
+    });
+
+    it('does not start loading on a query-only change', async () => {
+      await navigate({ name: PageNames.HOME, query: { base_languages: 'es' } });
+      pageLoading.value = false;
+      await navigate({ name: PageNames.HOME, query: { base_languages: 'fr' } });
+      expect(router.currentRoute.query.base_languages).toBe('fr');
+      expect(pageLoading.value).toBe(false);
     });
   });
 
