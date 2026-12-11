@@ -709,6 +709,38 @@ class FacilityUserTestCase(TestCase):
         )
         self.assertEqual(FacilityUser.all_objects.count(), 1)
 
+    def test_managers_cannot_delete_every_user(self):
+        for manager in FacilityUser._meta.managers:
+            with self.subTest(manager=manager.name):
+                self.assertFalse(hasattr(manager, "delete"))
+
+    def test_create_user_ignores_soft_deleted_username(self):
+        facility = Facility.objects.create(name="My Facility")
+        FacilityUser.objects.create(
+            username="bob",
+            password="password",
+            facility=facility,
+            date_deleted=local_now(),
+        )
+
+        # all_objects also returns soft-deleted users
+        user = FacilityUser.all_objects.create_user(
+            username="bob", password="password", facility=facility
+        )
+
+        self.assertEqual(FacilityUser.objects.get(username="bob"), user)
+
+    def test_create_user_rejects_live_username_in_another_case(self):
+        facility = Facility.objects.create(name="My Facility")
+        FacilityUser.objects.create(
+            username="Bob", password="password", facility=facility
+        )
+
+        with self.assertRaises(ValidationError):
+            FacilityUser.objects.create_user(
+                username="bob", password="password", facility=facility
+            )
+
     def test_able_to_create_user_with_same_username_at_orm_level(self):
         self.facility = Facility.objects.create()
         self.device_settings = DeviceSettings.objects.create()
