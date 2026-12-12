@@ -4,6 +4,7 @@
   "private": true,
   "version": "0.0.1",
   "dependencies": {
+    "@vueuse/core": "catalog:",
     "dommatrix": "^1.0.3",
     "intersection-observer": "0.12.2",
     "kolibri": "workspace:*",
@@ -16,7 +17,6 @@
     "scrollparent": "^2.1.0",
     "vue": "catalog:",
     "vue-observe-visibility": "^1.0.0",
-    "vue-resize": "^1.0.1",
     "web-streams-polyfill": "catalog:"
   },
   "devDependencies": {

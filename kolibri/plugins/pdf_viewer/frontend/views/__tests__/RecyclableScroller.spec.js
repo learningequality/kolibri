@@ -1,5 +1,6 @@
 import 'intersection-observer';
-import { render, fireEvent } from '@testing-library/vue';
+import { nextTick } from 'vue';
+import { render, fireEvent, screen } from '@testing-library/vue';
 import RecyclableScroller from '../RecyclableScroller';
 
 const PAGE_HEIGHT = 500;
@@ -56,5 +57,95 @@ describe('RecyclableScroller', () => {
     await scrollTo(scroller, CONTENT_HEIGHT - VIEWPORT_HEIGHT);
 
     expect(onUpdate).toHaveBeenCalled();
+  });
+});
+
+describe('RecyclableScroller resizing', () => {
+  // jsdom has no ResizeObserver, so stand one in that lets a test resize the
+  // elements it observes.
+  const observers = new Set();
+
+  class FakeResizeObserver {
+    constructor(callback) {
+      this.callback = callback;
+      this.targets = new Set();
+      observers.add(this);
+    }
+    observe(el) {
+      this.targets.add(el);
+    }
+    unobserve(el) {
+      this.targets.delete(el);
+    }
+    disconnect() {
+      this.targets.clear();
+      observers.delete(this);
+    }
+  }
+
+  function resizeElement(el) {
+    for (const observer of observers) {
+      if (observer.targets.has(el)) {
+        observer.callback([{ target: el }], observer);
+      }
+    }
+  }
+
+  beforeEach(() => {
+    window.ResizeObserver = FakeResizeObserver;
+  });
+
+  afterEach(() => {
+    delete window.ResizeObserver;
+    observers.clear();
+  });
+
+  async function renderSizedScroller() {
+    let height = VIEWPORT_HEIGHT;
+    const { container } = render(RecyclableScroller, {
+      props: {
+        items: Array.from({ length: PAGES }, (_, index) => ({ index, size: PAGE_HEIGHT })),
+        keyField: 'index',
+        buffer: 0,
+      },
+      scopedSlots: {
+        default: '<div :data-testid="`page-${props.item.index}`"></div>',
+      },
+    });
+    const scroller = container.querySelector('.vue-recycle-scroller');
+    Object.defineProperty(scroller, 'clientHeight', { get: () => height });
+    Object.defineProperty(scroller, 'scrollHeight', { value: CONTENT_HEIGHT });
+    // Wait for the scroller to become ready and lay out its first pages.
+    await nextTick();
+    await nextTick();
+    return {
+      scroller,
+      setHeight(value) {
+        height = value;
+      },
+    };
+  }
+
+  it('renders the pages a taller viewport reveals, without scrolling', async () => {
+    const { scroller, setHeight } = await renderSizedScroller();
+    expect(screen.getByTestId('page-1')).toBeInTheDocument();
+    expect(screen.queryByTestId('page-3')).not.toBeInTheDocument();
+
+    setHeight(PAGE_HEIGHT * 4);
+    resizeElement(scroller);
+    await nextTick();
+
+    expect(screen.getByTestId('page-3')).toBeInTheDocument();
+  });
+
+  it('renders the pages a taller viewport reveals on a window resize', async () => {
+    const { setHeight } = await renderSizedScroller();
+    expect(screen.queryByTestId('page-3')).not.toBeInTheDocument();
+
+    setHeight(PAGE_HEIGHT * 4);
+    window.dispatchEvent(new Event('resize'));
+    await nextTick();
+
+    expect(screen.getByTestId('page-3')).toBeInTheDocument();
   });
 });
