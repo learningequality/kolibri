@@ -115,6 +115,7 @@ describe(`ChangeFacility/ConfirmMerge`, () => {
     [TaskStatuses.FAILED, SyncTaskStatuses.PENDING, failedMessage],
     [TaskStatuses.FAILED, SyncTaskStatuses.PULLING, failedMessage],
     [TaskStatuses.CANCELED, SyncTaskStatuses.PENDING, () => getTaskString('taskCanceledStatus')],
+    [TaskStatuses.RUNNING, SyncTaskStatuses.COMPLETED, () => getTaskString('taskWaitingStatus')],
   ])('a %s task at sync_state %s reads its status', async (status, syncState, expected) => {
     TaskResource.retrieve.mockResolvedValue({
       ...task,

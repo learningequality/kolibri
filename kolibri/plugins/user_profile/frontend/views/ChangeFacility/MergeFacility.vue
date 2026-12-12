@@ -102,8 +102,8 @@
   import TaskResource from 'kolibri/apiResources/TaskResource';
   import get from 'lodash/get';
   import {
+    currentSyncState,
     syncStatusToDescriptionMap,
-    taskIsFinished,
     TaskStatuses,
   } from 'kolibri-common/utils/syncTaskUtils';
   import redirectBrowser from 'kolibri/utils/redirectBrowser';
@@ -160,7 +160,7 @@
 
         let statusMsg;
 
-        const syncState = taskIsFinished(task) ? undefined : task.extra_metadata.sync_state;
+        const syncState = currentSyncState(task);
         const statusDescription =
           syncStatusToDescriptionMap[syncState] ||
           syncStatusToDescriptionMap[task.status] ||

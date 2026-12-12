@@ -171,6 +171,19 @@ function nextRunMsg(task) {
     : getTaskString('syncNextRunLabel', { relativeTime });
 }
 
+export function currentSyncState(task) {
+  if (taskIsFinished(task)) {
+    return undefined;
+  }
+  // extra_metadata carries over between runs, so a run that has not reported a
+  // step yet still holds the previous run's sync_state.
+  const syncState = task.extra_metadata.sync_state;
+  if (describesOwnRun(task) && FINISHED_SYNC_STATES.includes(syncState)) {
+    return SyncTaskStatuses.PENDING;
+  }
+  return syncState;
+}
+
 // Consolidates logic on how Sync-Facility Tasks should be displayed
 export function syncFacilityTaskDisplayInfo(task) {
   let statusMsg;
@@ -197,14 +210,7 @@ export function syncFacilityTaskDisplayInfo(task) {
       task.extra_metadata.device_id,
     );
   }
-  // extra_metadata carries over between runs, so a run that has not reported a
-  // step yet still holds the previous run's sync_state.
-  let syncState = task.extra_metadata.sync_state;
-  if (taskIsFinished(task)) {
-    syncState = undefined;
-  } else if (describesOwnRun(task) && FINISHED_SYNC_STATES.includes(syncState)) {
-    syncState = SyncTaskStatuses.PENDING;
-  }
+  const syncState = currentSyncState(task);
   const syncStep = syncTaskStatusToStepMap[syncState];
   const statusDescription =
     syncStatusToDescriptionMap[syncState] ||
