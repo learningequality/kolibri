@@ -78,7 +78,7 @@ export function setCurrentDevice(id) {
 
 /**
  * Build a computed ref that runs `callback` against the current device only when
- * the device's `instance_id` matches the routed device id.
+ * the device's `id` or `instance_id` matches the routed device id.
  * @param {import('vue').Ref<?string>} routingDeviceId - Reactive device id from the route.
  * @param {(device: object) => unknown} callback - Selector applied to the matching device.
  * @returns {import('vue').ComputedRef<unknown>} Computed ref returning the selector's
@@ -87,7 +87,8 @@ export function setCurrentDevice(id) {
 function computedDevice(routingDeviceId, callback) {
   return computed(() => {
     const device = get(currentDevice);
-    if (device && device.instance_id === get(routingDeviceId)) {
+    const deviceId = get(routingDeviceId);
+    if (device && (device.id === deviceId || device.instance_id === deviceId)) {
       return callback(device);
     }
     return undefined;
