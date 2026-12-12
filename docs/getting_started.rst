@@ -219,7 +219,7 @@ For a complete reference of the commands that can be run and what they do, inspe
 
 .. warning::
 
-  Some functionality, such as right-to-left language support, is broken when hot-reload is enabled
+  Some functionality is broken when hot-reload is enabled
 
 .. tip::
 

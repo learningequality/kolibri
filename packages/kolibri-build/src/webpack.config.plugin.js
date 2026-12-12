@@ -129,6 +129,9 @@ module.exports = (
       // Replace any '.' in the name as unclear from documentation whether
       // webpack properly handles that or not.
       chunkLoadingGlobal: 'webpackChunkwebpack__' + data.name.replace('.', ''),
+      // webpack derives hotUpdateGlobal from output.uniqueName, which defaults to the
+      // package.json name at the context, so bundles sharing a context share one global.
+      ...(hot ? { hotUpdateGlobal: 'webpackHotUpdate__' + data.name.replace('.', '') } : {}),
       scriptType: 'text/javascript',
       pathinfo: false,
       publicPath: 'auto',
@@ -146,7 +149,9 @@ module.exports = (
       new MiniCssExtractPlugin({
         filename: '[name]' + data.version + '.css',
         chunkFilename: '[name]' + data.version + '[id].css',
-        insert: createCssInsert(data.name),
+        ...(hot
+          ? { attributes: { 'data-webpack-bundle': data.name } }
+          : { insert: createCssInsert(data.name) }),
       }),
       // Sandbox handlers get no RTL support - they have no i18n machinery.
       ...(isSandboxHandler ? [] : [new WebpackRTLPlugin({ minify: false, isCoreBundle })]),
