@@ -27,6 +27,8 @@ import android.widget.TextView;
 import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.annotation.Nullable;
+import androidx.annotation.StringRes;
 import androidx.annotation.VisibleForTesting;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.ActivityCompat;
@@ -34,8 +36,11 @@ import androidx.core.content.ContextCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
+import androidx.lifecycle.Lifecycle;
 import com.chaquo.python.Python;
 import com.google.android.gms.tasks.Tasks;
+import com.google.android.material.chip.Chip;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.play.agesignals.AgeSignalsAccessRequest;
 import com.google.android.play.agesignals.AgeSignalsAccessResult;
 import com.google.android.play.agesignals.AgeSignalsManager;
@@ -45,10 +50,18 @@ import com.google.android.play.agesignals.AgeSignalsResult;
 import com.google.android.play.agesignals.ApplicableAgeFeaturesRequest;
 import com.google.android.play.agesignals.model.AgeSignalsStatus;
 import com.google.android.play.agesignals.model.ApplicableAgeFeature;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Consumer;
 import org.json.JSONObject;
+import org.learningequality.Kolibri.discovery.DiscoveredServer;
+import org.learningequality.Kolibri.discovery.ServerDiscovery;
 import org.learningequality.Kolibri.util.FileChooserUtils;
 import org.learningequality.Kolibri.util.PickedFiles;
 
@@ -73,6 +86,15 @@ public class WebViewActivity extends AppCompatActivity {
   private KolibriJavascriptBridge bridge;
   private FrameLayout fullscreenContainer;
   private View splashContainer;
+  private View serverStrip;
+  private Chip serverChip;
+  private ServerSheet serverSheet;
+  private List<DiscoveredServer> nearbyServers = Collections.emptyList();
+  @Nullable private ServerDiscovery.Watch nearbyWatch;
+  @Nullable private ServerSheet launchSheet;
+  private boolean discovering;
+  private boolean routeWhenFound;
+  @Nullable private Runnable pendingLaunchRoute;
   private boolean shouldClearHistory;
 
   /**
@@ -82,9 +104,35 @@ public class WebViewActivity extends AppCompatActivity {
   private String pendingRestoreLocation;
 
   private boolean mainFrameLoadFailed;
+  private DiscoveredServer currentServer;
   private ValueCallback<Uri[]> pendingFilePickerCallback;
   private ActivityResultLauncher<String[]> filePickerLauncher;
   private final ExecutorService fileExecutor = Executors.newCachedThreadPool();
+
+  private final ServerSheet.Listener serverSheetListener =
+      new ServerSheet.Listener() {
+        @Override
+        public void onLocal() {
+          if (currentServer != null
+              || !ServerSelection.LOCAL.equals(ServerSelection.get(WebViewActivity.this))) {
+            showLocal();
+          } else if (mainFrameLoadFailed) {
+            reloadLocal();
+          }
+        }
+
+        @Override
+        public void onRemote(DiscoveredServer server) {
+          if (mainFrameLoadFailed || !server.equals(currentServer)) {
+            showRemote(server);
+          }
+        }
+
+        @Override
+        public void onSearch() {
+          discoverServers();
+        }
+      };
 
   @Override
   protected void onCreate(Bundle savedInstanceState) {
@@ -96,20 +144,33 @@ public class WebViewActivity extends AppCompatActivity {
     requestLegacyStoragePermission();
     setupSplash();
     setupWebView();
+    setupServerChip();
     setupBackNavigation();
     loadKolibri();
     requestAgeSignals();
+    if (!ServerSelection.LOCAL.equals(ServerSelection.get(this))) {
+      discoverAtLaunch();
+    }
   }
 
   @Override
   protected void onStart() {
     super.onStart();
-    // Restart the server service if Android stopped it while the app was idle
-    startService(new Intent(this, KolibriServerService.class));
+    nearbyWatch =
+        ServerDiscovery.getInstance(this)
+            .watch(found -> runOnUiThread(() -> onNearbyServersChanged(found)));
+    if (pendingLaunchRoute != null) {
+      Runnable launchRoute = pendingLaunchRoute;
+      pendingLaunchRoute = null;
+      launchRoute.run();
+    }
+    if (ServerSelection.LOCAL.equals(ServerSelection.get(this))) {
+      // Restart the server service if Android stopped it while the app was idle
+      startLocalServer();
+    }
     // LiveData does not re-deliver an unchanged value on returning to STARTED, so nothing else
     // would thaw a page whose server never went away.
-    if (Boolean.TRUE.equals(
-        KolibriServerViewModel.getInstance().getServerReadyLiveData().getValue())) {
+    if (currentServer != null || isLocalServerReady()) {
       resumeWebView();
     }
   }
@@ -117,7 +178,10 @@ public class WebViewActivity extends AppCompatActivity {
   @Override
   protected void onStop() {
     super.onStop();
+    nearbyWatch.stop();
+    nearbyWatch = null;
     pauseWebView();
+    CookieManager.getInstance().flush();
   }
 
   /**
@@ -279,10 +343,10 @@ public class WebViewActivity extends AppCompatActivity {
     settings.setDomStorageEnabled(true);
     settings.setJavaScriptEnabled(true);
 
-    // Local HTTP server only — no mixed content needed
+    // Kolibri servers are plain HTTP — no mixed content needed
     settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
 
-    // No file:// or content:// access needed — Kolibri loads via http://127.0.0.1
+    // No file:// or content:// access needed — Kolibri loads via http://
     settings.setAllowFileAccess(false);
     settings.setAllowContentAccess(false);
 
@@ -308,8 +372,7 @@ public class WebViewActivity extends AppCompatActivity {
           @Override
           public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
             Uri uri = request.getUrl();
-            String host = uri.getHost();
-            if (LOOPBACK_IP.equals(host) || LOCALHOST.equals(host)) {
+            if (loadsInApp(uri.getHost())) {
               return false;
             }
             try {
@@ -348,8 +411,8 @@ public class WebViewActivity extends AppCompatActivity {
               view.clearHistory();
               shouldClearHistory = false;
             }
-            // Hide splash when a real localhost page finishes loading
-            if (url != null && !url.startsWith("data:")) {
+            // Hide splash when a real Kolibri page finishes loading
+            if (url != null && loadsInApp(Uri.parse(url).getHost())) {
               hideSplash();
             }
             String restoreUrl = WebViewLocation.restoreUrlFor(url, pendingRestoreLocation);
@@ -384,6 +447,7 @@ public class WebViewActivity extends AppCompatActivity {
             // onPageFinished.
             WebViewLocation.save(WebViewActivity.this, url);
             backNavigationCallback.setEnabled(view.canGoBack());
+            trustCommittedPage(url);
           }
         });
 
@@ -413,13 +477,19 @@ public class WebViewActivity extends AppCompatActivity {
       return;
     }
     String filename = resolveFilename(url, contentDisposition, mimetype);
-    bridge.announceDownloadStarted(filename);
-    if (inPage) {
-      saveBlobDownload(url, filename, mimetype);
-      return;
-    }
-    String cookie = CookieManager.getInstance().getCookie(url);
-    fileExecutor.execute(() -> bridge.downloadHttp(url, userAgent, cookie, filename, mimetype));
+    bridge.whenDownloadAllowed(
+        filename,
+        () -> {
+          bridge.announceDownloadStarted(filename);
+          if (inPage) {
+            bridge.allowBlob(filename);
+            saveBlobDownload(url, filename, mimetype);
+            return;
+          }
+          String cookie = CookieManager.getInstance().getCookie(url);
+          fileExecutor.execute(
+              () -> bridge.downloadHttp(url, userAgent, cookie, filename, mimetype));
+        });
   }
 
   /**
@@ -469,10 +539,6 @@ public class WebViewActivity extends AppCompatActivity {
   private void loadKolibri() {
     Log.d(TAG, "Loading Kolibri");
 
-    // Start server service
-    Intent serverIntent = new Intent(this, KolibriServerService.class);
-    startService(serverIntent);
-
     // Observe server readiness from singleton
     // Note: Using getInstance() not ViewModelProvider to ensure we observe
     // the same instance that Python updates via setServerReady()
@@ -484,7 +550,7 @@ public class WebViewActivity extends AppCompatActivity {
             this,
             ready -> {
               // A foregrounded page is left running; only onStop freezes it.
-              if (!ready) {
+              if (!ready || currentServer != null) {
                 return;
               }
               // Resume before loading — loadUrl on a paused WebView is not reliable.
@@ -521,7 +587,7 @@ public class WebViewActivity extends AppCompatActivity {
    */
   @VisibleForTesting
   void loadIfOriginChanged(String url, String restoreLocation) {
-    if (webView == null) {
+    if (webView == null || currentServer != null) {
       return;
     }
     if (!mainFrameLoadFailed && WebViewLocation.isSameOrigin(webView.getUrl(), url)) {
@@ -534,16 +600,238 @@ public class WebViewActivity extends AppCompatActivity {
     webView.loadUrl(url);
   }
 
+  void showRemote(DiscoveredServer server) {
+    ServerSelection.selectRemote(this, server);
+    currentServer = server;
+    shouldClearHistory = true;
+    pendingRestoreLocation = null;
+    stopService(new Intent(this, KolibriServerService.class));
+    resumeWebView();
+    bridge.distrustPage();
+    webView.loadUrl(server.getBaseUrl());
+    updateServerChip();
+  }
+
+  void showLocal() {
+    ServerSelection.selectLocal(this);
+    if (currentServer != null) {
+      showSplash();
+      bridge.distrustPage();
+      webView.loadUrl("about:blank");
+    }
+    currentServer = null;
+    shouldClearHistory = true;
+    pendingRestoreLocation = null;
+    startLocalServer();
+    updateServerChip();
+  }
+
+  private void reloadLocal() {
+    startLocalServer();
+    if (isLocalServerReady()) {
+      loadInitializeUrl();
+    }
+  }
+
+  private void startLocalServer() {
+    startService(new Intent(this, KolibriServerService.class));
+  }
+
+  private static boolean isLocalServerReady() {
+    return Boolean.TRUE.equals(
+        KolibriServerViewModel.getInstance().getServerReadyLiveData().getValue());
+  }
+
+  /** The remote server the WebView shows, or {@code null} when it shows this device's. */
+  @VisibleForTesting
+  DiscoveredServer currentServer() {
+    return currentServer;
+  }
+
+  private boolean loadsInApp(String host) {
+    return isLoopback(host) || isCurrentServer(host);
+  }
+
+  private static boolean isLoopback(String host) {
+    return LOOPBACK_IP.equals(host) || LOCALHOST.equals(host);
+  }
+
+  private boolean isCurrentServer(String host) {
+    return currentServer != null && currentServer.getIp().equals(host);
+  }
+
+  private void trustCommittedPage(String url) {
+    String host = Uri.parse(url).getHost();
+    if (currentServer == null && isLoopback(host)) {
+      bridge.trustLocalPage();
+    } else if (isCurrentServer(host)) {
+      bridge.trustRemotePage(currentServer.getDeviceName());
+    } else {
+      bridge.distrustPage();
+    }
+  }
+
+  private void setupServerChip() {
+    serverStrip = findViewById(R.id.server_strip);
+    serverChip = findViewById(R.id.server_chip);
+    serverChip.setOnClickListener(v -> openServerSheet());
+    updateServerChip();
+    serverSheet = new ServerSheet(this, R.string.server_local, true, serverSheetListener);
+  }
+
+  private void updateServerChip() {
+    String name =
+        currentServer == null ? getString(R.string.server_local) : currentServer.getDeviceName();
+    serverChip.setText(name);
+    serverChip.setContentDescription(getString(R.string.server_chip_description, name));
+    updateServerStrip();
+  }
+
+  private void updateServerStrip() {
+    boolean somethingToPick = currentServer != null || !nearbyServers.isEmpty();
+    boolean pageShown = splashContainer.getVisibility() != View.VISIBLE;
+    serverStrip.setVisibility(pageShown && somethingToPick ? View.VISIBLE : View.GONE);
+  }
+
+  private void onNearbyServersChanged(List<DiscoveredServer> found) {
+    if (isDestroyed()) {
+      return;
+    }
+    nearbyServers = found;
+    updateServerStrip();
+    if (!discovering) {
+      forEachSheet(sheet -> sheet.setServers(found));
+    }
+  }
+
+  private void forEachSheet(Consumer<ServerSheet> update) {
+    update.accept(serverSheet);
+    if (launchSheet != null) {
+      update.accept(launchSheet);
+    }
+  }
+
+  private void openServerSheet() {
+    discoverServers();
+    serverSheet.show(ServerSelection.get(this));
+  }
+
+  private void discoverServers() {
+    forEachSheet(ServerSheet::setSearching);
+    if (discovering) {
+      return;
+    }
+    discovering = true;
+    String awaitedInstanceId = routeWhenFound ? ServerSelection.get(this) : null;
+    ServerDiscovery.getInstance(this)
+        .discover(awaitedInstanceId, found -> runOnUiThread(() -> onServersDiscovered(found)));
+  }
+
+  private void onServersDiscovered(@Nullable List<DiscoveredServer> found) {
+    discovering = false;
+    List<DiscoveredServer> listed = withNearbyServers(found);
+    forEachSheet(sheet -> sheet.showFound(listed));
+    if (routeWhenFound) {
+      routeWhenFound = false;
+      Runnable launchRoute = () -> routeLaunch(found);
+      if (getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.STARTED)) {
+        launchRoute.run();
+      } else {
+        pendingLaunchRoute = launchRoute;
+      }
+    }
+  }
+
+  @Nullable
+  private List<DiscoveredServer> withNearbyServers(@Nullable List<DiscoveredServer> found) {
+    if (found == null) {
+      return null;
+    }
+    Map<String, DiscoveredServer> byInstance = new LinkedHashMap<>();
+    for (DiscoveredServer server : found) {
+      byInstance.put(server.getInstanceId(), server);
+    }
+    for (DiscoveredServer server : nearbyServers) {
+      byInstance.putIfAbsent(server.getInstanceId(), server);
+    }
+    return new ArrayList<>(byInstance.values());
+  }
+
+  private void routeLaunch(@Nullable List<DiscoveredServer> found) {
+    if (found == null && ServerSelection.get(this) == null) {
+      showSearchFailed();
+    } else {
+      route(found == null ? Collections.emptyList() : found);
+    }
+  }
+
+  private void discoverAtLaunch() {
+    routeWhenFound = true;
+    discoverServers();
+  }
+
+  private void route(List<DiscoveredServer> found) {
+    LaunchRoute route = LaunchRoute.of(ServerSelection.get(this), found);
+    switch (route.getKind()) {
+      case LOCAL:
+        showLocal();
+        break;
+      case REMOTE:
+        showRemote(route.getServer());
+        break;
+      case PICK:
+        showLaunchSheet(R.string.start_my_own_kolibri, route.getServers());
+        break;
+      case UNREACHABLE:
+        showUnreachable(found);
+        break;
+    }
+  }
+
+  private void showLaunchSheet(@StringRes int localLabel, List<DiscoveredServer> servers) {
+    launchSheet = new ServerSheet(this, localLabel, false, serverSheetListener);
+    launchSheet.setServers(servers);
+    launchSheet.show(null);
+  }
+
+  private void showUnreachable(List<DiscoveredServer> found) {
+    new MaterialAlertDialogBuilder(this)
+        .setMessage(getString(R.string.server_unreachable, ServerSelection.getRemoteName(this)))
+        .setCancelable(false)
+        .setPositiveButton(R.string.server_unreachable_try_again, (d, w) -> discoverAtLaunch())
+        .setNeutralButton(
+            R.string.server_unreachable_choose_another,
+            (d, w) -> showLaunchSheet(R.string.server_local, withNearbyServers(found)))
+        .setNegativeButton(R.string.server_unreachable_use_local, (d, w) -> showLocal())
+        .show();
+  }
+
+  private void showSearchFailed() {
+    new MaterialAlertDialogBuilder(this)
+        .setMessage(R.string.server_search_failed)
+        .setCancelable(false)
+        .setPositiveButton(R.string.server_unreachable_try_again, (d, w) -> discoverAtLaunch())
+        .setNegativeButton(R.string.start_my_own_kolibri, (d, w) -> showLocal())
+        .show();
+  }
+
+  private void showSplash() {
+    splashContainer.setVisibility(View.VISIBLE);
+    updateServerStrip();
+  }
+
   /** Hide the splash screen */
   private void hideSplash() {
     if (splashContainer != null && splashContainer.getVisibility() == View.VISIBLE) {
       splashContainer.setVisibility(View.GONE);
     }
+    updateServerStrip();
   }
 
   @Override
   protected void onDestroy() {
     super.onDestroy();
+    forEachSheet(ServerSheet::dismiss);
 
     // Destroy WebView
     if (webView != null) {
