@@ -160,12 +160,6 @@ Kolibri has full support for right-to-left languages, and all functionality shou
 
 There are a number of important considerations to take into account with RTL content. `Material Design has an excellent article <https://material.io/design/usability/bidirectionality.html>`_ that covers most important topics at a high level.
 
-.. _rtl-warning:
-
-.. warning::
-
-  Right-to-left support is broken when running the development server with hot reloading enabled (``pnpm run devserver-hot``)
-
 
 Text alignment
 ~~~~~~~~~~~~~~
@@ -372,9 +366,6 @@ When developing or reviewing features, use this checklist to ensure RTL compatib
    * RTL interface with LTR content (e.g., English content in Arabic interface)
    * LTR interface with RTL content (e.g., Arabic content in English interface)
    * Mixed inline content (app labels with user text)
-
-.. note::
-  See the :ref:`RTL hot-reload warning <rtl-warning>` above regarding development server limitations.
 
 
 .. _crowdin:
