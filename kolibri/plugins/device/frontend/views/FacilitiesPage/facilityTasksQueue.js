@@ -48,7 +48,7 @@ export default {
       TaskResource.list({ queue: 'facility_task' }).then(tasks => {
         this.facilityTasks = tasks;
         if (this.isPolling) {
-          setTimeout(() => {
+          this.pollTimeout = setTimeout(() => {
             return this.pollFacilityTasks();
           }, 2000);
         }
@@ -63,6 +63,7 @@ export default {
   },
   beforeDestroy() {
     this.isPolling = false;
+    clearTimeout(this.pollTimeout);
   },
   computed: {
     activeFacilityTasks() {
