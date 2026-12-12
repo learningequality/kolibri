@@ -57,7 +57,7 @@
                     :facility="facility"
                     :isSyncing="facilityIsSyncing(facility)"
                     :isDeleting="facilityIsDeleting(facility)"
-                    :syncHasFailed="facility.syncHasFailed"
+                    :syncTaskHasFailed="facilitySyncHasFailed(facility)"
                     :goToRoute="manageSync(facility.id)"
                   />
                 </td>
@@ -102,7 +102,7 @@
                   :facility="facility"
                   :isSyncing="facilityIsSyncing(facility)"
                   :isDeleting="facilityIsDeleting(facility)"
-                  :syncHasFailed="facility.syncHasFailed"
+                  :syncTaskHasFailed="facilitySyncHasFailed(facility)"
                   :goToRoute="manageSync(facility.id)"
                 />
               </td>
@@ -313,11 +313,6 @@
                 this.showFacilityRemovedSnackbar(task.extra_metadata.facility_name);
               }
               this.taskIdsToWatch = this.taskIdsToWatch.filter(x => x !== task.id);
-            } else if (this.isSyncTask(task) && task.status === TaskStatuses.FAILED) {
-              const match = this.facilities.find(({ id }) => id === task.facility);
-              if (match) {
-                this.$set(match, 'syncHasFailed', true);
-              }
             }
           } else {
             // Add tasks that aren't being watched yet

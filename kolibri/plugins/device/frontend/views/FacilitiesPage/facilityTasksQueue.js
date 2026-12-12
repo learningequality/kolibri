@@ -1,5 +1,5 @@
 import TaskResource from 'kolibri/apiResources/TaskResource';
-import { TaskStatuses, TaskTypes } from 'kolibri-common/utils/syncTaskUtils';
+import { TaskStatuses, TaskTypes, taskDisplayStatus } from 'kolibri-common/utils/syncTaskUtils';
 
 function isSyncTask(task) {
   return task.type === TaskTypes.SYNCDATAPORTAL || task.type === TaskTypes.SYNCPEERFULL;
@@ -19,6 +19,23 @@ function isActiveTask(task) {
   );
 }
 
+function syncHasFailed(syncTasks, facility) {
+  let lastFailed = 0;
+  let lastNotFailed = Date.parse(facility.last_successful_sync) || 0;
+  for (const task of syncTasks) {
+    const status = taskDisplayStatus(task);
+    if (task.last_finished_datetime && status !== TaskStatuses.CANCELED) {
+      const finished = Date.parse(task.last_finished_datetime);
+      if (status === TaskStatuses.FAILED) {
+        lastFailed = Math.max(lastFailed, finished);
+      } else {
+        lastNotFailed = Math.max(lastNotFailed, finished);
+      }
+    }
+  }
+  return lastFailed > lastNotFailed;
+}
+
 export default {
   data() {
     return {
@@ -27,7 +44,6 @@ export default {
     };
   },
   methods: {
-    isSyncTask,
     pollFacilityTasks() {
       TaskResource.list({ queue: 'facility_task' }).then(tasks => {
         this.facilityTasks = tasks;
@@ -59,6 +75,13 @@ export default {
             isSyncTask(task) &&
             task.status === TaskStatuses.RUNNING &&
             taskFacilityMatch(task, facility),
+        );
+    },
+    facilitySyncHasFailed() {
+      return facility =>
+        syncHasFailed(
+          this.facilityTasks.filter(task => isSyncTask(task) && taskFacilityMatch(task, facility)),
+          facility,
         );
     },
     facilityIsDeleting() {
