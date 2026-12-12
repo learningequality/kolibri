@@ -684,6 +684,9 @@ importers:
       flush-promises:
         specifier: ^1.0.2
         version: 1.0.2
+      xhr-mock:
+        specifier: 'catalog:'
+        version: 2.5.1
 
   kolibri/plugins/media_player:
     dependencies:
