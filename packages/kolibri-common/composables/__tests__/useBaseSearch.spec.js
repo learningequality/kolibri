@@ -12,6 +12,11 @@ import useBaseSearch, { injectBaseSearch } from '../useBaseSearch';
 
 const mockSendPoliteMessage = jest.fn();
 
+jest.mock('kolibri/utils/i18n', () => ({
+  ...jest.requireActual('kolibri/utils/i18n'),
+  currentLanguage: 'es-419',
+}));
+
 jest.mock('kolibri/composables/useUser');
 jest.mock('vue-router/composables', () => ({
   useRoute: jest.fn(),
@@ -279,6 +284,7 @@ describe(`useBaseSearch`, () => {
       expect(ContentNodeResource.list).toHaveBeenCalledWith({
         categories: ['test1', 'test2'],
         max_results: 25,
+        language_variant: 'es-419',
         include_coach_content: false,
         exclude_modalities: Modalities.COURSE,
         exclude_course_ancestry: true,
@@ -344,6 +350,7 @@ describe(`useBaseSearch`, () => {
       expect(ContentNodeResource.list).toHaveBeenCalledWith({
         categories: ['test1', 'test2'],
         max_results: 25,
+        language_variant: 'es-419',
         include_coach_content: false,
         exclude_modalities: Modalities.COURSE,
         exclude_course_ancestry: true,
@@ -367,10 +374,22 @@ describe(`useBaseSearch`, () => {
       expect(ContentNodeResource.list).toHaveBeenCalledWith({
         question: `this is just a test`,
         max_results: 25,
+        language_variant: 'es-419',
         include_coach_content: false,
         exclude_modalities: Modalities.COURSE,
         exclude_course_ancestry: true,
       });
+    });
+    it('sends the interface language variant to the progress fetch too', () => {
+      useUser.mockImplementation(() => useUserMock({ isUserLoggedIn: true }));
+      const fetchContentNodeProgress = jest.fn();
+      useRoute.mockReturnValue(Vue.observable({ query: { categories: 'test1' }, name }));
+      useRouter.mockReturnValue({ push: jest.fn() });
+      const { search } = useBaseSearch({ fetchContentNodeProgress });
+      search();
+      expect(fetchContentNodeProgress).toHaveBeenCalledWith(
+        expect.objectContaining({ language_variant: 'es-419' }),
+      );
     });
     it('should set results, labels, and more with returned data', async () => {
       const { labels, more, results, search } = prep({ categories: 'test1,test2' });

@@ -1,11 +1,14 @@
 from collections import defaultdict
 
+from django.db.models import Case
 from django.db.models import Exists
 from django.db.models import OuterRef
+from django.db.models import When
 from django.db.models.aggregates import Count
 from django.urls import reverse
 from django.utils.decorators import method_decorator
 from django_filters.rest_framework import BooleanFilter
+from django_filters.rest_framework import CharFilter
 from django_filters.rest_framework import DjangoFilterBackend
 from django_filters.rest_framework import FilterSet
 from le_utils.constants import content_kinds
@@ -24,7 +27,9 @@ from kolibri.core.content import models
 from kolibri.core.content.utils.cache import public_metadata_cache
 from kolibri.core.content.utils.cache import remote_metadata_cache
 from kolibri.core.content.utils.languages import expand_base_language_codes
+from kolibri.core.content.utils.languages import regional_variant_tiers
 from kolibri.core.content.viewsets.contentnode.filters import CharInFilter
+from kolibri.core.content.viewsets.contentnode.filters import language_ids_for_tags
 from kolibri.core.device.utils import allow_peer_unlisted_channel_import
 from kolibri.core.serializers import DateTimeTzField
 from kolibri.core.serializers import KolibriModelSerializer
@@ -35,6 +40,7 @@ from .remote import RemoteViewSet
 
 class ChannelMetadataFilter(FilterSet):
     base_languages = CharInFilter(method="filter_base_languages")
+    language_variant = CharFilter(method="filter_language_variant")
     available = BooleanFilter(method="filter_available", label="Available")
     contains_exercise = BooleanFilter(
         method="filter_contains_exercise", label="Has exercises"
@@ -55,6 +61,7 @@ class ChannelMetadataFilter(FilterSet):
             "has_exercise",
             "contains_quiz",
             "include_coach_content",
+            "language_variant",
         )
 
     def filter_contains_exercise(self, queryset, name, value):
@@ -83,10 +90,29 @@ class ChannelMetadataFilter(FilterSet):
         language_ids = models.Language.objects.filter(
             lang_code__in=expand_base_language_codes(value)
         ).values("id")
-        resources = self._visible_nodes(
-            tree_id=OuterRef("root__tree_id"), lang_id__in=language_ids
-        ).exclude(kind=content_kinds.TOPIC)
-        return queryset.filter(Exists(resources))
+        return queryset.filter(self._has_resource_in(language_ids))
+
+    def _has_resource_in(self, language_ids):
+        return Exists(
+            self._visible_nodes(
+                tree_id=OuterRef("root__tree_id"), lang_id__in=language_ids
+            ).exclude(kind=content_kinds.TOPIC)
+        )
+
+    def filter_language_variant(self, queryset, name, value):
+        tiers = regional_variant_tiers(
+            value, self.form.cleaned_data.get("base_languages") or ()
+        )
+        if not tiers:
+            return queryset
+        rank = Case(
+            *(
+                When(self._has_resource_in(language_ids_for_tags(tags)), then=tier)
+                for tier, tags in enumerate(tiers)
+            ),
+            default=len(tiers),
+        )
+        return queryset.order_by(rank.asc(), "order")
 
     def filter_contains_quiz(self, queryset, name, value):
         if value:
