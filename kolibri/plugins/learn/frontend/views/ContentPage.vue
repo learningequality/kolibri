@@ -48,7 +48,7 @@
         @updateProgress="updateProgress"
         @updateContentState="updateContentState"
         @repeat="repeat"
-        @error="onError"
+        @error="err => $emit('error', err)"
         @finished="onFinished"
       />
       <AssessmentWrapper
@@ -68,7 +68,7 @@
         @updateInteraction="updateInteraction"
         @updateProgress="updateProgress"
         @updateContentState="updateContentState"
-        @error="onError"
+        @error="err => $emit('error', err)"
         @finished="onFinished"
       />
     </template>
