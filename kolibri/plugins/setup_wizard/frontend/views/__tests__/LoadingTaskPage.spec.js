@@ -3,12 +3,14 @@ import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
 import { coreStrings } from 'kolibri/uiText/commonCoreStrings';
 import { syncStrings } from 'kolibri-common/mixins/commonSyncElements';
-import { TaskTypes } from 'kolibri-common/utils/syncTaskUtils';
+import { SyncTaskStatuses, TaskTypes } from 'kolibri-common/utils/syncTaskUtils';
+import { getTaskString } from 'kolibri-common/uiText/tasks';
 import TaskResource from 'kolibri/apiResources/TaskResource';
 import LoadingTaskPage from '../LoadingTaskPage';
 import makeStore from '../../__tests__/utils/makeStore';
 
-const { continueAction$, retryAction$, startOverAction$, cancelAction$ } = coreStrings;
+const { continueAction$, retryAction$, startOverAction$, cancelAction$, labelColonThenDetails$ } =
+  coreStrings;
 
 const { importFacilityAction$ } = syncStrings;
 
@@ -26,7 +28,7 @@ const facilityMock = {
   password: 'password',
 };
 
-const makeTask = status => ({
+const makeTask = (status, overrides = {}) => ({
   id: 'task_1',
   status,
   type: TaskTypes.SYNCPEERPULL,
@@ -34,6 +36,7 @@ const makeTask = status => ({
   clearable: false,
   cancellable: true,
   extra_metadata: {},
+  ...overrides,
 });
 
 const renderComponent = () => {
@@ -165,6 +168,26 @@ describe('LoadingTaskPage', () => {
     await userEvent.click(startOverButton);
 
     expect(TaskResource.clearAll).toHaveBeenCalledTimes(1);
+  });
+
+  it('a failed learner import reads "Failed" with its exception', async () => {
+    TaskResource.list.mockResolvedValue([
+      makeTask('FAILED', {
+        type: TaskTypes.IMPORTLODUSER,
+        exception: 'MorangoError',
+        extra_metadata: { sync_state: SyncTaskStatuses.PENDING },
+      }),
+    ]);
+    renderComponent();
+
+    await global.flushPromises();
+
+    expect(screen.getByTestId('task-panel')).toHaveTextContent(
+      labelColonThenDetails$({
+        label: getTaskString('taskFailedStatus'),
+        details: 'MorangoError',
+      }),
+    );
   });
 
   it('a cancel request is made when "cancel" is clicked', async () => {
