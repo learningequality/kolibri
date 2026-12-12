@@ -128,13 +128,10 @@ class HomeHydrateLessonProgressTestCase(APITestCase):
         ][0]
         progress_row = progress_response.data[0]
 
-        for field in (
-            "progress",
-            "num_question_answered",
-            "num_question_answered_correctly",
-            "total_questions",
-        ):
-            self.assertEqual(lesson_resource[field], progress_row[field])
+        for field, value in progress_row.items():
+            if field == "content_id":
+                continue
+            self.assertEqual(lesson_resource[field], value)
 
         self.assertEqual(lesson_resource["num_question_answered"], 1)
         self.assertEqual(lesson_resource["num_question_answered_correctly"], 1)
