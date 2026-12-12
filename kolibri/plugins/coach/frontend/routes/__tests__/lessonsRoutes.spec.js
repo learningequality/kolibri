@@ -32,22 +32,24 @@ jest.mock('../../modules/questionDetail/handlers', () => ({
 }));
 
 const classId = 'a'.repeat(32);
+const exerciseId = 'c'.repeat(32);
+const lessonId = 'b'.repeat(32);
 const router = new VueRouter({ routes });
 
 describe('lessonsRoutes direct-load resolution', () => {
   it('resolves /edit directly to LESSON_EDIT_DETAILS, not the summary', () => {
-    const { route } = router.resolve(`/${classId}/lessons/lesson-1/edit`);
+    const { route } = router.resolve(`/${classId}/lessons/${lessonId}/edit`);
     expect(route.name).toBe(PageNames.LESSON_EDIT_DETAILS);
   });
 
   it('resolves a tab URL to LESSON_SUMMARY with the tabId param', () => {
-    const { route } = router.resolve(`/${classId}/lessons/lesson-1/tabLearners`);
+    const { route } = router.resolve(`/${classId}/lessons/${lessonId}/tabLearners`);
     expect(route.name).toBe(PageNames.LESSON_SUMMARY);
     expect(route.params.tabId).toBe('tabLearners');
   });
 
   it('resolves the lesson root to LESSON_SUMMARY without a tabId', () => {
-    const { route } = router.resolve(`/${classId}/lessons/lesson-1`);
+    const { route } = router.resolve(`/${classId}/lessons/${lessonId}`);
     expect(route.name).toBe(PageNames.LESSON_SUMMARY);
     expect(route.params.tabId).toBeUndefined();
   });
@@ -59,8 +61,8 @@ describe('lessonsRoutes LESSON_EXERCISE_QUESTION_REPORT', () => {
       name: PageNames.LESSON_EXERCISE_QUESTION_REPORT,
       params: {
         classId,
-        lessonId: 'lesson-1',
-        exerciseId: 'exercise-1',
+        lessonId,
+        exerciseId,
         questionId: 'question-1',
         interactionIndex: 0,
       },

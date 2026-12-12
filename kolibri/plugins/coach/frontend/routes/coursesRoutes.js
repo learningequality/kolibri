@@ -66,12 +66,12 @@ export default [
         children: [
           {
             name: PageNames.COURSE_SUMMARY_ASSIGN_COURSE_DETAILS,
-            path: ':courseId/course-details',
+            path: `:courseId(${COMPACT_UUID_PATTERN})/course-details`,
             component: CourseDetailsSubpage,
           },
           {
             name: PageNames.COURSE_SUMMARY_ASSIGN_COURSE_PREVIEW,
-            path: ':courseId/preview',
+            path: `:courseId(${COMPACT_UUID_PATTERN})/preview`,
             component: CoursePreviewSidePanel,
           },
           {
@@ -131,12 +131,12 @@ export default [
           },
           {
             name: PageNames.COURSES_ASSIGN_COURSE_DETAILS,
-            path: ':courseId/course-details',
+            path: `:courseId(${COMPACT_UUID_PATTERN})/course-details`,
             component: CourseDetailsSubpage,
           },
           {
             name: PageNames.COURSES_ASSIGN_COURSE_PREVIEW,
-            path: ':courseId/preview',
+            path: `:courseId(${COMPACT_UUID_PATTERN})/preview`,
             component: CoursePreviewSidePanel,
           },
           {
