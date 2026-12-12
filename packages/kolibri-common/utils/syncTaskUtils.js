@@ -199,11 +199,12 @@ export function syncFacilityTaskDisplayInfo(task) {
   }
   // extra_metadata carries over between runs, so a run that has not reported a
   // step yet still holds the previous run's sync_state.
-  const startingNewRun = describesOwnRun(task) && !FINISHED_STATUSES.includes(task.status);
-  const syncState =
-    startingNewRun && FINISHED_SYNC_STATES.includes(task.extra_metadata.sync_state)
-      ? SyncTaskStatuses.PENDING
-      : task.extra_metadata.sync_state;
+  let syncState = task.extra_metadata.sync_state;
+  if (taskIsFinished(task)) {
+    syncState = undefined;
+  } else if (describesOwnRun(task) && FINISHED_SYNC_STATES.includes(syncState)) {
+    syncState = SyncTaskStatuses.PENDING;
+  }
   const syncStep = syncTaskStatusToStepMap[syncState];
   const statusDescription =
     syncStatusToDescriptionMap[syncState] ||
@@ -221,8 +222,11 @@ export function syncFacilityTaskDisplayInfo(task) {
       description: statusDescription(),
     });
   } else {
-    if (task.type === TaskTypes.SYNCLOD && status === TaskStatuses.FAILED)
-      statusMsg = `${statusDescription()}: ${task.exception}`;
+    if (task.type === TaskTypes.IMPORTLODUSER && status === TaskStatuses.FAILED)
+      statusMsg = coreString('labelColonThenDetails', {
+        label: statusDescription(),
+        details: task.exception,
+      });
     else statusMsg = statusDescription();
   }
 
