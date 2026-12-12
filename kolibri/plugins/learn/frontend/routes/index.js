@@ -1,4 +1,5 @@
 import { get } from '@vueuse/core';
+import pick from 'lodash/pick';
 import router from 'kolibri/router';
 import useUser from 'kolibri/composables/useUser';
 import { clearError } from 'kolibri/utils/appError';
@@ -34,7 +35,8 @@ function unassignedContentGuard(next) {
   const { canAccessUnassignedContent } = store.getters;
   if (!canAccessUnassignedContent) {
     // If there are no memberships and it is allowed, redirect to topics page
-    return next({ name: ClassesPageNames.ALL_CLASSES, replace: true });
+    next({ name: ClassesPageNames.ALL_CLASSES, replace: true });
+    return true;
   }
   return false;
 }
@@ -61,7 +63,9 @@ export default [
         next({ name: PageNames.LIBRARY, replace: true });
         return;
       }
-      pageLoading.value = true;
+      if (from.name !== PageNames.HOME) {
+        pageLoading.value = true;
+      }
     },
   },
   // Next class routes under home page
@@ -79,7 +83,11 @@ export default [
         return;
       }
       if (!get(isUserLoggedIn) && to.params.deviceId) {
-        next({ name: PageNames.LIBRARY, replace: true });
+        next({
+          name: PageNames.LIBRARY,
+          query: pick(to.query, ['base_languages']),
+          replace: true,
+        });
         return;
       }
     },
@@ -178,7 +186,11 @@ export default [
         return;
       }
       if (!get(isUserLoggedIn)) {
-        next({ name: PageNames.LIBRARY, replace: true });
+        next({
+          name: PageNames.LIBRARY,
+          query: pick(to.query, ['base_languages']),
+          replace: true,
+        });
         return;
       }
       store.commit('SET_PAGE_NAME', PageNames.EXPLORE_LIBRARIES);

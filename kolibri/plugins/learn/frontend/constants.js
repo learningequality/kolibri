@@ -22,6 +22,14 @@ export const PageNames = {
   COURSE_WELCOME: 'COURSE_WELCOME',
 };
 
+export const LIBRARY_PAGE_NAMES = [
+  PageNames.LIBRARY,
+  PageNames.TOPICS_TOPIC,
+  PageNames.TOPICS_TOPIC_SEARCH,
+  PageNames.TOPICS_CONTENT,
+  PageNames.EXPLORE_LIBRARIES,
+];
+
 export const ExternalPageNames = {
   MY_DOWNLOADS: 'MY_DOWNLOADS',
 };

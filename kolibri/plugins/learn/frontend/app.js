@@ -4,6 +4,7 @@ import useUser from 'kolibri/composables/useUser';
 import { get } from '@vueuse/core';
 import RootVue from './views/LearnIndex';
 import routes from './routes';
+import seedBaseLanguages from './routes/seedBaseLanguages';
 import store from './store';
 import { prepareLearnApp } from './composables/useCoreLearn';
 import { PageNames } from './constants';
@@ -51,6 +52,7 @@ class LearnModule extends KolibriApp {
     router.afterEach((toRoute, fromRoute) => {
       store.dispatch('resetModuleState', { toRoute, fromRoute });
     });
+    router.afterEach(seedBaseLanguages);
     super.ready();
   }
 }
