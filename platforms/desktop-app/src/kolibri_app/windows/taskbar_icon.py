@@ -608,8 +608,6 @@ class KolibriTaskBarIcon:
         - When running local server: Stops the local server
         """
         self.app.closing = True
-        if self.app.view:
-            self.app.save_state(self.app.view)
         for window in self.app.windows:
             window.view.Hide()
         self._remove_icon()
