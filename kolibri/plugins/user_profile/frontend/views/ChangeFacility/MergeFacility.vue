@@ -29,6 +29,7 @@
         <p
           class="details-status"
           :style="{ color: 'var(--tokens-annotation)' }"
+          data-testid="statusMessage"
         >
           {{ taskInfo() }}
         </p>
@@ -91,7 +92,7 @@
 <script>
 
   import { createTranslator } from 'kolibri/utils/i18n';
-  import commonCoreStrings from 'kolibri/uiText/commonCoreStrings';
+  import commonCoreStrings, { coreString } from 'kolibri/uiText/commonCoreStrings';
   import usePageTitle from 'kolibri/composables/usePageTitle';
   import useKResponsiveWindow from 'kolibri-design-system/lib/composables/useKResponsiveWindow';
   import BottomAppBar from 'kolibri/components/BottomAppBar';
@@ -100,7 +101,11 @@
   import { computed, inject, onMounted, ref } from 'vue';
   import TaskResource from 'kolibri/apiResources/TaskResource';
   import get from 'lodash/get';
-  import { syncStatusToDescriptionMap, TaskStatuses } from 'kolibri-common/utils/syncTaskUtils';
+  import {
+    syncStatusToDescriptionMap,
+    taskIsFinished,
+    TaskStatuses,
+  } from 'kolibri-common/utils/syncTaskUtils';
   import redirectBrowser from 'kolibri/utils/redirectBrowser';
   import urls from 'kolibri/urls';
   import client from 'kolibri/client';
@@ -155,8 +160,9 @@
 
         let statusMsg;
 
+        const syncState = taskIsFinished(task) ? undefined : task.extra_metadata.sync_state;
         const statusDescription =
-          syncStatusToDescriptionMap[task.extra_metadata.sync_state] ||
+          syncStatusToDescriptionMap[syncState] ||
           syncStatusToDescriptionMap[task.status] ||
           (() => getTaskString('taskUnknownStatus'));
 
@@ -164,7 +170,10 @@
           statusMsg = getTaskString('taskFinishedStatus');
         } else {
           if (task.status === TaskStatuses.FAILED) {
-            statusMsg = `${statusDescription()}: ${task.exception}`;
+            statusMsg = coreString('labelColonThenDetails', {
+              label: statusDescription(),
+              details: task.exception,
+            });
           } else statusMsg = statusDescription();
         }
 
