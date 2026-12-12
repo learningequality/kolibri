@@ -7,6 +7,7 @@ import ContentNodeResource from 'kolibri-common/apiResources/ContentNodeResource
 import makeStore from '../../__tests__/utils/makeStore';
 import ContentPage from '../ContentPage';
 import QuizRenderer from '../QuizRenderer';
+import AssessmentWrapper from '../AssessmentWrapper';
 import { learnStrings } from '../commonLearnStrings';
 
 jest.mock('kolibri/client');
@@ -150,6 +151,40 @@ describe('ContentPage after a renderer error', () => {
     it('emits the error once', async () => {
       const { emitted } = await answerAfterError();
 
+      expect(emitted().error).toEqual([['renderer error']]);
+    });
+  });
+
+  describe('in an exercise', () => {
+    it('saves the error attempt', async () => {
+      renderPage(makeContent({}));
+      await fireEvent.click(await screen.findByRole('button', { name: BREAK }));
+
+      await waitFor(() =>
+        expect(savedInteractions()).toContainEqual(
+          expect.objectContaining({ item: 'item-1', error: true }),
+        ),
+      );
+    });
+
+    it('saves the attempt on the next question', async () => {
+      const { emitted } = renderPage(makeContent({}));
+      await fireEvent.click(await screen.findByRole('button', { name: BREAK }));
+
+      await fireEvent.click(
+        within(await screen.findByRole('alert')).getByText(
+          AssessmentWrapper.$trs.tryDifferentQuestion.message,
+        ),
+      );
+      await fireEvent.click(
+        screen.getByRole('button', { name: AssessmentWrapper.$trs.check.message }),
+      );
+
+      await waitFor(() =>
+        expect(savedInteractions()).toContainEqual(
+          expect.objectContaining({ item: 'item-2', correct: 1 }),
+        ),
+      );
       expect(emitted().error).toEqual([['renderer error']]);
     });
   });
