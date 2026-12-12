@@ -1,64 +1,54 @@
-import { mount, createLocalVue, enableAutoDestroy } from '@vue/test-utils';
+import { computed } from 'vue';
+import { render, screen, fireEvent } from '@testing-library/vue';
 import ConfirmMerge from '../ConfirmMerge';
 
-const localVue = createLocalVue();
 const sendMachineEvent = jest.fn();
 
-function makeWrapper() {
-  return mount(ConfirmMerge, {
+function renderComponent() {
+  render(ConfirmMerge, {
     provide: {
       changeFacilityService: {
         send: sendMachineEvent,
       },
     },
-    localVue,
   });
 }
 
-const getBackButton = wrapper => wrapper.find('[data-testid="backButton"]');
-const getContinueButton = wrapper => wrapper.find('[data-testid="continueButton"]');
-const clickBackButton = wrapper => getBackButton(wrapper).trigger('click');
-const clickContinueButton = wrapper => getContinueButton(wrapper).trigger('click');
-
 describe(`ChangeFacility/ConfirmMerge`, () => {
-  enableAutoDestroy(afterEach);
-
   beforeEach(() => {
     jest.clearAllMocks();
   });
 
   it(`smoke test`, () => {
-    const wrapper = makeWrapper();
-    expect(wrapper.exists()).toBeTruthy();
+    renderComponent();
+    expect(screen.getByRole('heading', { name: /merge accounts/i })).toBeInTheDocument();
   });
 
   it('continue is disabled until merging is accepted', async () => {
-    const wrapper = makeWrapper();
-    const checkbox = wrapper.find('input[class="k-checkbox-input"]');
-    const continueButton = wrapper.find('[data-testid="continueButton"]');
-    expect(continueButton.vm.disabled).toBeTruthy();
-    checkbox.trigger('click');
-    await wrapper.vm.$nextTick();
-    expect(continueButton.vm.disabled).toBeFalsy();
+    renderComponent();
+    const checkbox = screen.getByRole('checkbox');
+    const continueButton = screen.getByRole('button', { name: /continue/i });
+    expect(continueButton).toBeDisabled();
+    fireEvent.click(checkbox);
+    expect(continueButton).not.toBeDisabled();
   });
 
   it(`clicking continue button sends the continue event to the state machine`, async () => {
-    const wrapper = makeWrapper();
-    clickContinueButton(wrapper);
+    renderComponent();
+    const continueButton = screen.getByRole('button', { name: /continue/i });
     expect(sendMachineEvent).not.toHaveBeenCalled();
 
-    const checkbox = wrapper.find('input[class="k-checkbox-input"]');
-    checkbox.trigger('click');
-    await wrapper.vm.$nextTick();
-    clickContinueButton(wrapper);
+    const checkbox = screen.getByRole('checkbox');
+    fireEvent.click(checkbox);
+    await screen.getByRole('button', { name: /continue/i }).click();
     expect(sendMachineEvent).toHaveBeenCalledWith({
       type: 'CONTINUE',
     });
   });
 
   it(`clicking the back button sends the back event to the state machine`, () => {
-    const wrapper = makeWrapper();
-    clickBackButton(wrapper);
+    renderComponent();
+    fireEvent.click(screen.getByRole('button', { name: /back/i }));
     expect(sendMachineEvent).toHaveBeenCalledWith({
       type: 'BACK',
     });

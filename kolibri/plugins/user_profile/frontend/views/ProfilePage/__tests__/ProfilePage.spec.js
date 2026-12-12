@@ -1,8 +1,6 @@
 import FacilityUserResource from 'kolibri-common/apiResources/FacilityUserResource';
-import { mount, RouterLinkStub, createLocalVue, enableAutoDestroy } from '@vue/test-utils';
 import { render, screen } from '@testing-library/vue';
 import { nextTick, ref } from 'vue';
-import VueRouter from 'vue-router';
 import useKResponsiveWindow from 'kolibri-design-system/lib/composables/useKResponsiveWindow';
 import useUser, { useUserMock } from 'kolibri/composables/useUser'; // eslint-disable-line
 import { UserKinds } from 'kolibri/constants';
@@ -30,51 +28,7 @@ const { changePasswordPrompt$ } = createTranslator(ProfilePage.name, ProfilePage
 
 jest.spyOn(FacilityUserResource, 'retrieve').mockResolvedValue({});
 
-const localVue = createLocalVue();
-localVue.use(VueRouter);
-
-const router = new VueRouter();
-router.getRoute = () => {};
-
-function makeWrapper() {
-  const store = makeStore();
-  useFacilities.mockImplementation(() =>
-    useFacilitiesMock({
-      facilityConfig: { learner_can_edit_password: true },
-    }),
-  );
-  return mount(ProfilePage, {
-    store,
-    localVue,
-    router,
-    stubs: {
-      RouterLink: RouterLinkStub,
-      AppBar: {
-        name: 'AppBar',
-        template: '<div></div>',
-      },
-    },
-  });
-}
-
-describe('profilePage component', () => {
-  enableAutoDestroy(afterEach);
-
-  beforeAll(() => {
-    useOnMyOwnSetup.mockImplementation(() => useOnMyOwnSetupMock({ onMyOwnSetup: true }));
-    useKResponsiveWindow.mockImplementation(() => ({
-      windowIsSmall: false,
-    }));
-    useUser.mockImplementation(() => useUserMock());
-  });
-
-  it('smoke test', () => {
-    const wrapper = makeWrapper();
-    expect(wrapper.exists()).toEqual(true);
-  });
-});
-
-async function renderProfile({
+function renderProfile({
   userKind = UserKinds.LEARNER,
   picturePasswordSettings = null,
   picturePassword = null,
@@ -97,16 +51,12 @@ async function renderProfile({
   );
   FacilityUserResource.retrieve.mockResolvedValue({ picture_password: picturePassword });
 
-  const localRouter = new VueRouter();
-  localRouter.getRoute = () => '/';
-
   return render(ProfilePage, {
     store: makeStore(),
-    routes: localRouter,
   });
 }
 
-describe('rendered page', () => {
+describe('profilePage component', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     useOnMyOwnSetup.mockImplementation(() => useOnMyOwnSetupMock({ onMyOwnSetup: false }));
@@ -114,6 +64,13 @@ describe('rendered page', () => {
     useFacilities.mockImplementation(() => useFacilitiesMock({ facilities: ref([]) }));
   });
 
+  it('smoke test', () => {
+    renderProfile();
+    expect(screen.getByRole('heading', { name: profileLabel$() })).toBeInTheDocument();
+  });
+});
+
+describe('rendered page', () => {
   it('titles the tab User Profile, with Profile as the only h1', async () => {
     document.title = '';
     await renderProfile();
