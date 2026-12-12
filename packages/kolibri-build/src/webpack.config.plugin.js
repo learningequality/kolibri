@@ -149,7 +149,9 @@ module.exports = (
       new MiniCssExtractPlugin({
         filename: '[name]' + data.version + '.css',
         chunkFilename: '[name]' + data.version + '[id].css',
-        insert: createCssInsert(data.name),
+        ...(hot
+          ? { attributes: { 'data-webpack-bundle': data.name } }
+          : { insert: createCssInsert(data.name) }),
       }),
       // Sandbox handlers get no RTL support - they have no i18n machinery.
       ...(isSandboxHandler ? [] : [new WebpackRTLPlugin({ minify: false, isCoreBundle })]),

@@ -1,7 +1,11 @@
 const { spawnSync } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const _ = require('lodash');
+const MiniCssExtractPlugin = require('mini-css-extract-plugin');
 const webpackConfigPlugin = require('../webpack.config.plugin');
+const { compileBundle, createTestFiles } = require('./utils/compile');
 
 jest.mock('../apiSpecExportTools', () => ({
   getCoreExternals: () => ({ vue: 'kolibriCoreAppGlobal.lib.vue' }),
@@ -48,6 +52,18 @@ function hasRTLPlugin(config) {
 function findJsRule(config) {
   return config.module.rules.find(rule => rule.loader && rule.loader.includes('swc-loader'));
 }
+
+function findStyleRule(config, filename) {
+  return config.module.rules.find(rule => rule.test instanceof RegExp && rule.test.test(filename));
+}
+
+function findMiniCssExtractPlugin(config) {
+  return config.plugins.find(plugin => plugin instanceof MiniCssExtractPlugin);
+}
+
+// mini-css-extract-plugin's runtime places a new stylesheet with this line only when no
+// `insert` option is given.
+const KEEP_PLACE = 'oldTag.parentNode.insertBefore(linkTag, oldTag.nextSibling)';
 
 const baseData = {
   name: 'kolibri.plugin.test.test_plugin',
@@ -226,6 +242,62 @@ describe('webpackConfigPlugin', function () {
 
     it('should leave the hot update global to webpack in non-hot builds', function () {
       expect(webpackConfigPlugin(data).output).not.toHaveProperty('hotUpdateGlobal');
+    });
+
+    it.each(['styles.css', 'styles.scss'])(
+      'should extract %s with the MiniCssExtractPlugin loader',
+      function (filename) {
+        const [insertionLoader] = findStyleRule(
+          webpackConfigPlugin(data, { hot: true }),
+          filename,
+        ).use;
+        expect(insertionLoader.loader).toBe(MiniCssExtractPlugin.loader);
+      },
+    );
+
+    describe('CSS chunk loading', function () {
+      let tempDir;
+
+      beforeAll(function () {
+        tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hot-css-test-'));
+      });
+
+      afterAll(function () {
+        fs.rmSync(tempDir, { recursive: true, force: true });
+      });
+
+      async function compileCssRuntime(config, dirName) {
+        const testDir = path.join(tempDir, dirName);
+        fs.mkdirSync(testDir, { recursive: true });
+        const { entryFile } = createTestFiles(testDir);
+        const outputDir = path.join(testDir, 'dist');
+        await compileBundle({
+          mode: 'development',
+          entry: entryFile,
+          output: { path: outputDir, filename: 'bundle.js' },
+          module: {
+            rules: [
+              { test: /\.css$/, use: [MiniCssExtractPlugin.loader, require.resolve('css-loader')] },
+            ],
+          },
+          plugins: [findMiniCssExtractPlugin(config)],
+        });
+        return fs.readFileSync(path.join(outputDir, 'bundle.js'), 'utf-8');
+      }
+
+      it('should tag stylesheets and put a replacement after the one it replaces', async function () {
+        const bundle = await compileCssRuntime(webpackConfigPlugin(data, { hot: true }), 'hot');
+        expect(bundle).toContain('data-webpack-bundle');
+        expect(bundle).toContain(JSON.stringify(data.name));
+        expect(bundle).toContain(KEEP_PLACE);
+      });
+
+      it('should tag stylesheets with the custom insert in non-hot builds', async function () {
+        const bundle = await compileCssRuntime(webpackConfigPlugin(data), 'non-hot');
+        expect(bundle).toContain('data-webpack-bundle');
+        expect(bundle).toContain(JSON.stringify(data.name));
+        expect(bundle).not.toContain(KEEP_PLACE);
+      });
     });
   });
 
