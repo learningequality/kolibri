@@ -76,10 +76,11 @@ async function renderPage(
     loading: ref(loading),
     fetchData: jest.fn(),
   });
-  render(FacilitiesPage, {
+  const rendered = render(FacilitiesPage, {
     routes: [{ path: '/facilities/tasks', name: 'FACILITIES_TASKS_PAGE' }],
   });
   await global.flushPromises();
+  return rendered;
 }
 
 describe('FacilitiesPage', () => {
@@ -116,6 +117,17 @@ describe('FacilitiesPage', () => {
     });
 
     expect(screen.getByText(FACILITY_NAME)).toBeInTheDocument();
+  });
+
+  it('stops polling facility tasks once the page is gone', async () => {
+    jest.useFakeTimers();
+    const { unmount } = await renderPage([]);
+    TaskResource.list.mockClear();
+
+    unmount();
+    await jest.advanceTimersByTimeAsync(2000);
+
+    expect(TaskResource.list).not.toHaveBeenCalled();
   });
 
   describe('failed sync status', () => {
