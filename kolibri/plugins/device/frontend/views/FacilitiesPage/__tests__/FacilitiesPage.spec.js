@@ -7,6 +7,12 @@ import { crossComponentTranslator } from 'kolibri/utils/i18n';
 import { coreStrings } from 'kolibri/uiText/commonCoreStrings';
 import { TaskStatuses, TaskTypes } from 'kolibri-common/utils/syncTaskUtils';
 import FacilityNameAndSyncStatus from 'kolibri-common/components/syncComponentSet/FacilityNameAndSyncStatus';
+import SelectSyncSourceModal from 'kolibri-common/components/syncComponentSet/SelectSyncSourceModal';
+import {
+  fetchDevices,
+  updateConnectionStatus,
+  deviceHasMatchingFacility,
+} from 'kolibri-common/components/syncComponentSet/SelectDeviceModalGroup/api';
 import {
   FACILITY_ID,
   FACILITY_NAME,
@@ -27,9 +33,34 @@ jest.mock('kolibri/apiResources/TaskResource', () => ({
 jest.mock('kolibri-common/apiResources/FacilityResource', () => ({
   useList: jest.fn(),
 }));
+jest.mock('kolibri-common/components/syncComponentSet/SelectDeviceModalGroup/api', () => ({
+  fetchDevices: jest.fn(),
+  updateConnectionStatus: jest.fn(),
+  deviceHasMatchingFacility: jest.fn(),
+}));
 
 const { syncing$, syncFailed$, neverSynced$ } = crossComponentTranslator(FacilityNameAndSyncStatus);
 const { facilitiesLabel$, syncAction$, continueAction$ } = coreStrings;
+const { localNetworkLabel$, localNetworkDescription$ } =
+  crossComponentTranslator(SelectSyncSourceModal);
+
+const peerSourceAccessibleName = () => `${localNetworkLabel$()} ${localNetworkDescription$()}`;
+const savedDeviceAccessibleName = device => `${device.nickname} ${device.base_url}`;
+
+const PEER_DEVICE = {
+  id: 'peerdevice1',
+  instance_id: 'peerdevice1',
+  nickname: 'Peer Device',
+  device_name: 'Peer Device',
+  base_url: 'http://peer.local:8080',
+  application: 'kolibri',
+  available: true,
+  is_local: true,
+  since_last_accessed: 0,
+  subset_of_users_device: false,
+  kolibri_version: '0.18.0',
+  location_type: 'static',
+};
 
 const FACILITY = {
   id: FACILITY_ID,
@@ -133,6 +164,7 @@ describe('FacilitiesPage', () => {
   describe('failed sync status', () => {
     const LAYOUTS = {
       desktop: { windowIsSmall: false, rowsPerFacility: 1 },
+      mobile: { windowIsSmall: true, rowsPerFacility: 2 },
     };
     let layout;
 
@@ -251,6 +283,77 @@ describe('FacilitiesPage', () => {
       expect(syncStatus(facilityRows()[0])).not.toHaveTextContent(syncFailed$());
       await jest.advanceTimersByTimeAsync(2000);
       expect(syncStatus(facilityRows()[0])).not.toHaveTextContent(syncFailed$());
+    });
+
+    describe('when the server rejects a sync start', () => {
+      beforeEach(() => {
+        TaskResource.startTask.mockRejectedValue(new Error('rejected'));
+        fetchDevices.mockResolvedValue([PEER_DEVICE]);
+        updateConnectionStatus.mockImplementation(device => Promise.resolve(device));
+        deviceHasMatchingFacility.mockResolvedValue(true);
+      });
+
+      async function clickSync(index) {
+        await fireEvent.click(syncButton(index));
+      }
+
+      async function clickContinue() {
+        const continueButton = await screen.findByRole('button', { name: continueAction$() });
+        await waitFor(() => expect(continueButton).toBeEnabled());
+        await fireEvent.click(continueButton);
+      }
+
+      async function startKdpSync(index) {
+        await clickSync(index);
+        await clickContinue();
+        await global.flushPromises();
+      }
+
+      it.each(Object.keys(LAYOUTS))(
+        'shows a rejected peer sync start on its facility row only on %s',
+        async layoutName => {
+          layout = LAYOUTS[layoutName];
+          await renderLayout([], { facilities: [FACILITY, OTHER_FACILITY] });
+
+          await clickSync(0);
+          await fireEvent.click(screen.getByRole('radio', { name: peerSourceAccessibleName() }));
+          await clickContinue();
+          await fireEvent.click(
+            await screen.findByRole('radio', { name: savedDeviceAccessibleName(PEER_DEVICE) }),
+          );
+          await clickContinue();
+          await global.flushPromises();
+
+          const [failedRow, otherRow] = facilityRows();
+          expect(syncStatus(failedRow)).toHaveTextContent(syncFailed$());
+          expect(syncStatus(otherRow)).toHaveTextContent(neverSynced$());
+        },
+      );
+
+      it('shows a rejected Data Portal sync start on its facility row only', async () => {
+        await renderLayout([], { facilities: [FACILITY, OTHER_FACILITY] });
+
+        await startKdpSync(0);
+
+        const [failedRow, otherRow] = facilityRows();
+        expect(syncStatus(failedRow)).toHaveTextContent(syncFailed$());
+        expect(syncStatus(otherRow)).toHaveTextContent(neverSynced$());
+      });
+
+      it('clears a rejected start when a later sync of the facility succeeds', async () => {
+        await renderLayout([], { facilities: [FACILITY, OTHER_FACILITY] });
+        await startKdpSync(0);
+        expect(syncStatus(facilityRows()[0])).toHaveTextContent(syncFailed$());
+
+        TaskResource.list.mockImplementationOnce(() =>
+          Promise.resolve([
+            syncSchedule({ lastFinishedStatus: TaskStatuses.COMPLETED, minutesAgo: 0 }),
+          ]),
+        );
+        await jest.advanceTimersByTimeAsync(2000);
+
+        expect(syncStatus(facilityRows()[0])).not.toHaveTextContent(syncFailed$());
+      });
     });
   });
 });

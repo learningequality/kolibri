@@ -57,7 +57,9 @@
                     :facility="facility"
                     :isSyncing="facilityIsSyncing(facility)"
                     :isDeleting="facilityIsDeleting(facility)"
-                    :syncTaskHasFailed="facilitySyncHasFailed(facility)"
+                    :syncTaskHasFailed="
+                      facilitySyncHasFailed(facility, syncRejectedAt[facility.id])
+                    "
                     :goToRoute="manageSync(facility.id)"
                   />
                 </td>
@@ -102,7 +104,7 @@
                   :facility="facility"
                   :isSyncing="facilityIsSyncing(facility)"
                   :isDeleting="facilityIsDeleting(facility)"
-                  :syncTaskHasFailed="facilitySyncHasFailed(facility)"
+                  :syncTaskHasFailed="facilitySyncHasFailed(facility, syncRejectedAt[facility.id])"
                   :goToRoute="manageSync(facility.id)"
                 />
               </td>
@@ -207,6 +209,7 @@
   import SyncFacilityModalGroup from 'kolibri-common/components/syncComponentSet/SyncFacilityModalGroup';
   import { runEndedSince, TaskStatuses, TaskTypes } from 'kolibri-common/utils/syncTaskUtils';
   import some from 'lodash/some';
+  import { now } from 'kolibri/utils/serverClock';
   import useSnackbar from 'kolibri/composables/useSnackbar';
   import { pageLoading } from 'kolibri-common/composables/usePageLoading';
   import usePageTitle from 'kolibri/composables/usePageTitle';
@@ -276,6 +279,7 @@
         facilityForRegister: null,
         kdpProject: null, // { name, token }
         taskIdsToWatch: [],
+        syncRejectedAt: {},
       };
     },
     computed: {
@@ -380,6 +384,9 @@
         this.facilityTasks.push(task);
         this.facilityForSync = null;
       },
+      handleStartSyncFailure(facility) {
+        this.syncRejectedAt = { ...this.syncRejectedAt, [facility.id]: now().getTime() };
+      },
       handleSyncAllSuccess() {
         this.showSyncAllModal = false;
       },
@@ -421,7 +428,7 @@
             this.handleStartSyncSuccess(task);
           })
           .catch(() => {
-            this.$emit('failure');
+            this.handleStartSyncFailure(facility);
           });
       },
       handlePeerSync(peerData, facility) {
@@ -434,7 +441,7 @@
             this.handleStartSyncSuccess(task);
           })
           .catch(() => {
-            this.$emit('failure');
+            this.handleStartSyncFailure(facility);
           });
       },
       handleSelect(option) {

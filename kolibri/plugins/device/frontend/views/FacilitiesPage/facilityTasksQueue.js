@@ -19,8 +19,8 @@ function isActiveTask(task) {
   );
 }
 
-function syncHasFailed(syncTasks, facility) {
-  let lastFailed = 0;
+function syncHasFailed(syncTasks, facility, rejectedAt) {
+  let lastFailed = rejectedAt || 0;
   let lastNotFailed = Date.parse(facility.last_successful_sync) || 0;
   for (const task of syncTasks) {
     const status = taskDisplayStatus(task);
@@ -79,10 +79,11 @@ export default {
         );
     },
     facilitySyncHasFailed() {
-      return facility =>
+      return (facility, rejectedAt) =>
         syncHasFailed(
           this.facilityTasks.filter(task => isSyncTask(task) && taskFacilityMatch(task, facility)),
           facility,
+          rejectedAt,
         );
     },
     facilityIsDeleting() {
