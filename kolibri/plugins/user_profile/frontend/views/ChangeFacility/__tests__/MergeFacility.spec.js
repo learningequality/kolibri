@@ -1,6 +1,9 @@
 import { fireEvent, render, screen } from '@testing-library/vue';
+import escapeRegExp from 'lodash/escapeRegExp';
 import TaskResource from 'kolibri/apiResources/TaskResource';
-import { TaskStatuses } from 'kolibri-common/utils/syncTaskUtils';
+import { SyncTaskStatuses, TaskStatuses } from 'kolibri-common/utils/syncTaskUtils';
+import { getTaskString } from 'kolibri-common/uiText/tasks';
+import { coreStrings } from 'kolibri/uiText/commonCoreStrings';
 import { createTranslator } from 'kolibri/utils/i18n';
 import redirectBrowser from 'kolibri/utils/redirectBrowser';
 import client from 'kolibri/client';
@@ -62,6 +65,11 @@ const task = {
   facility_id: 'facility_id1',
   extra_metadata: { facility_name: 'Test Facility', remote_user_pk: 'remote-user-id' },
 };
+const failedMessage = () =>
+  coreStrings.labelColonThenDetails$({
+    label: getTaskString('taskFailedStatus'),
+    details: 'MorangoError',
+  });
 const incompleteTask = { ...task, status: TaskStatuses.PENDING };
 const completedTask = { ...task, status: TaskStatuses.COMPLETED };
 
@@ -100,6 +108,25 @@ describe(`ChangeFacility/ConfirmMerge`, () => {
     expect(screen.getByTestId('finishButton')).toBeInTheDocument();
     expect(screen.getByTestId('completedMessage')).toHaveTextContent(
       success$({ target_facility: TARGET_FACILITY_NAME }),
+    );
+  });
+
+  it.each([
+    [TaskStatuses.FAILED, SyncTaskStatuses.PENDING, failedMessage],
+    [TaskStatuses.FAILED, SyncTaskStatuses.PULLING, failedMessage],
+    [TaskStatuses.CANCELED, SyncTaskStatuses.PENDING, () => getTaskString('taskCanceledStatus')],
+  ])('a %s task at sync_state %s reads its status', async (status, syncState, expected) => {
+    TaskResource.retrieve.mockResolvedValue({
+      ...task,
+      status,
+      exception: 'MorangoError',
+      extra_metadata: { ...task.extra_metadata, sync_state: syncState },
+    });
+
+    renderComponent();
+    await flushUi();
+    expect(screen.getByTestId('statusMessage')).toHaveTextContent(
+      new RegExp(`^${escapeRegExp(expected())}$`),
     );
   });
 
