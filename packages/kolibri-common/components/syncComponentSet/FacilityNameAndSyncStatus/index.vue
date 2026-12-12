@@ -122,12 +122,10 @@
     },
     computed: {
       syncFailed() {
+        const { last_successful_sync, last_failed_sync } = this.facility;
         const lastSyncFailed =
-          this.facility &&
-          this.facility.last_successful_sync &&
-          this.facility.last_failed_sync &&
-          new Date(this.facility.last_successful_sync).getTime() <
-          new Date(this.facility.last_failed_sync).getTime();
+          Boolean(last_failed_sync) &&
+          (!last_successful_sync || new Date(last_successful_sync) < new Date(last_failed_sync));
         return this.syncTaskHasFailed || lastSyncFailed;
       },
       neverSynced() {
