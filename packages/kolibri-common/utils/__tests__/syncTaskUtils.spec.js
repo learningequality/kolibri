@@ -111,6 +111,19 @@ describe('syncTaskUtils.syncFacilityTaskDisplayInfo', () => {
     });
   });
 
+  it.each([
+    [TaskStatuses.FAILED, SyncTaskStatuses.PENDING, 'Failed'],
+    [TaskStatuses.FAILED, SyncTaskStatuses.PULLING, 'Failed'],
+    [TaskStatuses.CANCELED, SyncTaskStatuses.PENDING, 'Canceled'],
+    [TaskStatuses.CANCELED, SyncTaskStatuses.PULLING, 'Canceled'],
+  ])('statusMsg of a %s task at sync_state %s is %s', (status, syncState, msg) => {
+    const task = makeTask(status);
+    task.extra_metadata.sync_state = syncState;
+    expect(syncFacilityTaskDisplayInfo(task)).toMatchObject({
+      statusMsg: msg,
+    });
+  });
+
   const orderedStatusesMsgTests = [
     ['SESSION_CREATION', '1 of 7: Establishing connection'],
     ['REMOTE_QUEUING', '2 of 7: Remotely preparing data'],
