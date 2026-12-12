@@ -21,7 +21,7 @@
               <FacilityNameAndSyncStatus
                 :facility="selectedFacility"
                 :isSyncing="isSyncing"
-                :syncHasFailed="syncHasFailed"
+                :syncTaskHasFailed="syncHasFailed"
                 :goToRoute="manageSyncRoute"
               />
             </td>
@@ -237,6 +237,7 @@
             if (status === TaskStatuses.FAILED) {
               this.syncHasFailed = true;
             } else if (status === TaskStatuses.COMPLETED) {
+              this.syncHasFailed = false;
               this.fetchFacility();
             }
           } else if (this.syncTaskId) {
