@@ -37,6 +37,7 @@
       <p
         v-if="!loading && managedTasks.length === 0"
         class="empty-tasks-message"
+        data-testid="empty-tasks-message"
       >
         {{ deviceString('emptyTasksMessage') }}
       </p>
@@ -72,6 +73,7 @@
 <script>
 
   import { computed, ref, watch } from 'vue';
+  import { useTimeout } from '@vueuse/core';
   import some from 'lodash/some';
   import { mapGetters } from 'vuex';
   import { createTranslator } from 'kolibri/utils/i18n';
@@ -120,6 +122,10 @@
         { deep: true },
       );
 
+      // Wait some time for first poll from Tasks API
+      const timedOut = useTimeout(2000);
+      const loading = computed(() => !tasksChanged.value && !timedOut.value);
+
       const pageTitle = computed(() => {
         if (!tasksChanged.value) {
           return pageTitleStrings.appBarTitle$();
@@ -165,11 +171,7 @@
         windowIsLarge,
         pageLoading,
         pageTitleStrings,
-      };
-    },
-    data() {
-      return {
-        loading: true,
+        loading,
       };
     },
     computed: {
@@ -196,26 +198,7 @@
         return this.$route.query && this.$route.query.last;
       },
     },
-    watch: {
-      managedTasks: {
-        handler: 'updateManagedTasks',
-        deep: true,
-      },
-    },
-    mounted() {
-      // Wait some time for first poll from Tasks API
-      if (this.managedTasks.length === 0) {
-        setTimeout(() => {
-          this.loading = false;
-        }, 2000);
-      }
-    },
     methods: {
-      updateManagedTasks(val) {
-        if (val.length > 0) {
-          this.loading = false;
-        }
-      },
       handleClickClear(task) {
         TaskResource.clear(task.id).catch(() => {
           // error silently
