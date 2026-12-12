@@ -2,6 +2,8 @@ import { fireEvent, render, screen } from '@testing-library/vue';
 import '@testing-library/jest-dom';
 import VueRouter from 'vue-router';
 import useUser, { useUserMock } from 'kolibri/composables/useUser'; // eslint-disable-line import-x/named
+import { coreStrings } from 'kolibri/uiText/commonCoreStrings';
+import { enhancedQuizManagementStrings } from 'kolibri-common/strings/enhancedQuizManagementStrings';
 import OverlayHeading from '../../../common/OverlayHeading';
 import makeStore from '../../../../__tests__/utils/makeStore';
 import { PageNames } from '../../../../constants';
@@ -29,7 +31,7 @@ jest.mock('../../../../composables/useQuizCreation', () => ({
       quiz: ref({
         title: 'Quiz 1',
         draft: false,
-        learners_see_fixed_order: false,
+        learners_see_fixed_order: true,
         assignments: [],
         learner_ids: [],
       }),
@@ -58,7 +60,15 @@ async function renderCreateExamPage(routeName = PageNames.EXAM_CREATION_ROOT) {
         path: '/:classId/quizzes/:quizId/edit/:sectionIndex',
         name: PageNames.EXAM_CREATION_ROOT,
         component: CreateExamPage,
-        children: [{ path: 'details', name: PageNames.QUIZ_SECTION_EDITOR, component: PanelStub }],
+        children: [
+          { path: 'details', name: PageNames.QUIZ_SECTION_EDITOR, component: PanelStub },
+          {
+            path: 'section-order',
+            name: PageNames.QUIZ_SECTION_ORDER,
+            component: PanelStub,
+            meta: { panel: true },
+          },
+        ],
       },
       { path: '/:classId/quizzes', name: PageNames.EXAMS_ROOT },
     ],
@@ -95,6 +105,17 @@ describe('CreateExamPage', () => {
     expect(headings).toHaveLength(1);
     expect(headings[0]).toHaveAttribute('data-testid', 'panel');
     expect(document.title).toBe('Create new quiz - Kolibri');
+  });
+
+  it('keeps focus on the section order control while it opens the section order panel', async () => {
+    const router = await renderCreateExamPage();
+    const EDIT_SECTION_ORDER = `${coreStrings.editAction$()} - ${enhancedQuizManagementStrings.sectionOrderLabel$()}`;
+    const control = screen.getByRole('link', { name: EDIT_SECTION_ORDER });
+    control.focus();
+    await fireEvent.click(control);
+    await global.flushPromises();
+    expect(router.currentRoute.name).toBe(PageNames.QUIZ_SECTION_ORDER);
+    expect(control).toHaveFocus();
   });
 
   describe('without a title conflict', () => {

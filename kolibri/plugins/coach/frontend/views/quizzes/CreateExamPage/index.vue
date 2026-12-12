@@ -57,12 +57,12 @@
                 :description="fixedSectionOptionDescription$()"
                 @input="value => updateQuiz({ learners_see_fixed_order: value })"
               />
-              <KButton
+              <KRouterLink
                 v-if="quiz.learners_see_fixed_order"
                 :text="coreString('editAction') + ' - ' + sectionOrderLabel$()"
                 class="edit-section-order-btn"
                 appearance="basic-link"
-                @click="editSectionOrder"
+                :to="sectionOrderRoute"
               />
             </KGridItem>
           </KRadioButtonGroup>
@@ -243,6 +243,16 @@
       };
     },
     computed: {
+      sectionOrderRoute() {
+        return {
+          name: PageNames.QUIZ_SECTION_ORDER,
+          params: {
+            classId: this.$route.params.classId,
+            quizId: this.$route.params.quizId,
+            sectionIndex: this.$route.params.sectionIndex,
+          },
+        };
+      },
       backRoute() {
         const lastRoute = get(this.$route, ['query', 'last']);
         if (lastRoute) {
@@ -320,16 +330,6 @@
       window.removeEventListener('beforeunload', this.beforeUnload);
     },
     methods: {
-      editSectionOrder() {
-        this.$router.push({
-          name: PageNames.QUIZ_SECTION_ORDER,
-          params: {
-            classId: this.$route.params.classId,
-            quizId: this.$route.params.quizId,
-            sectionIndex: this.$route.params.sectionIndex,
-          },
-        });
-      },
       beforeUnload(e) {
         if (this.quizHasChanged) {
           if (!window.confirm(this.closeConfirmationTitle$())) {
