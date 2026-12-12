@@ -1,9 +1,11 @@
 import logging
+from functools import wraps
 from typing import ClassVar
 
 from django.http import Http404
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import cache_page
+from django.views.decorators.cache import never_cache
 from le_utils.constants import languages
 from le_utils.constants import library as library_constants
 from rest_framework import status
@@ -14,6 +16,7 @@ from rest_framework.response import Response
 from kolibri.core.content import models
 from kolibri.core.content.permissions import CanManageContent
 from kolibri.core.content.utils.cache import no_cache_on_method
+from kolibri.core.content.utils.cache import REMOTE_URL_PARAM
 from kolibri.core.content.utils.paths import get_channel_lookup_url
 from kolibri.core.content.utils.paths import get_v2_channel_lookup_url
 from kolibri.core.discovery.utils.network.client import NetworkClient
@@ -26,8 +29,21 @@ from kolibri.core.discovery.well_known import CENTRAL_CONTENT_BASE_URL
 logger = logging.getLogger(__name__)
 
 
-@method_decorator(cache_page(60 * 5), name="list")
-@method_decorator(cache_page(60 * 5), name="retrieve")
+def cache_studio_channels(view):
+    cached_view = cache_page(60 * 5)(view)
+    peer_view = never_cache(view)
+
+    @wraps(view)
+    def wrapped_view(request, *args, **kwargs):
+        if REMOTE_URL_PARAM in request.GET:
+            return peer_view(request, *args, **kwargs)
+        return cached_view(request, *args, **kwargs)
+
+    return wrapped_view
+
+
+@method_decorator(cache_studio_channels, name="list")
+@method_decorator(cache_studio_channels, name="retrieve")
 class RemoteChannelViewSet(viewsets.ViewSet):
     permission_classes = (CanManageContent,)
 
@@ -112,7 +128,7 @@ class RemoteChannelViewSet(viewsets.ViewSet):
         """
         Gets metadata about all public channels on kolibri studio.
         """
-        baseurl = request.GET.get("baseurl", None)
+        baseurl = request.GET.get(REMOTE_URL_PARAM)
         keyword = request.GET.get("keyword", None)
         language = request.GET.get("language", None)
         token = request.GET.get("token", None)
@@ -160,7 +176,7 @@ class RemoteChannelViewSet(viewsets.ViewSet):
         """
         Gets metadata about a channel through a token or channel id.
         """
-        baseurl = request.GET.get("baseurl", None)
+        baseurl = request.GET.get(REMOTE_URL_PARAM)
         keyword = request.GET.get("keyword", None)
         language = request.GET.get("language", None)
         token = request.GET.get("token", None)

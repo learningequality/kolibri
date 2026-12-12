@@ -6,6 +6,7 @@ from uuid import uuid4
 
 from django.conf import settings
 from django.db import models
+from django.db import transaction
 from django.db.models import F
 from django.db.models import QuerySet
 from django.db.utils import IntegrityError
@@ -221,8 +222,22 @@ class DeviceSettings(models.Model):
         _device_settings_memo.clear()
         self.pk = 1
         self.full_clean()
+        previous_allow_unlisted = (
+            type(self)
+            .objects.filter(pk=1)
+            .values_list("allow_peer_unlisted_channel_import", flat=True)
+            .first()
+        )
+        if previous_allow_unlisted is None:
+            previous_allow_unlisted = self._meta.get_field(
+                "allow_peer_unlisted_channel_import"
+            ).get_default()
         out = super().save(*args, **kwargs)
         cache.set(DEVICE_SETTINGS_CACHE_KEY, self, 600)
+        if previous_allow_unlisted != self.allow_peer_unlisted_channel_import:
+            transaction.on_commit(
+                ContentCacheKey.update_cache_key, using=self._state.db
+            )
         return out
 
     def delete(self, *args, **kwargs):
