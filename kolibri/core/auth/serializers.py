@@ -1,8 +1,11 @@
 from django.db.models import Q
 from rest_framework.serializers import PrimaryKeyRelatedField
+from rest_framework.serializers import ValidationError
 
+from kolibri.core import error_constants
 from kolibri.core.auth.constants import role_kinds
 from kolibri.core.auth.constants.collection_kinds import ADHOCLEARNERSGROUP
+from kolibri.core.auth.constants.collection_kinds import CLASSROOM
 from kolibri.core.auth.models import Collection
 from kolibri.core.auth.models import FacilityUser
 from kolibri.core.auth.models import Role
@@ -28,6 +31,25 @@ class AssignableCollectionField(PrimaryKeyRelatedField):
             Q(id__in=role_collection_ids)
             | Q(parent_id__in=role_collection_ids)
             | Q(parent__parent_id__in=role_collection_ids)
+        )
+
+
+def is_in_classroom(collection, classroom):
+    return classroom.kind == CLASSROOM and classroom.id in (
+        collection.id,
+        collection.parent_id,
+    )
+
+
+def validate_classroom_assignments(classroom, assignments):
+    if not all(is_in_classroom(c, classroom) for c in assignments):
+        raise ValidationError(
+            {
+                "assignments": [
+                    "Assignments must be the classroom or one of its learner groups"
+                ]
+            },
+            code=error_constants.INVALID,
         )
 
 

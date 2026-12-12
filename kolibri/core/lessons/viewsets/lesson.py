@@ -23,6 +23,7 @@ from kolibri.core.auth.permissions import KolibriAuthPermissions
 from kolibri.core.auth.permissions import KolibriAuthPermissionsFilter
 from kolibri.core.auth.serializers import AssignableCollectionField
 from kolibri.core.auth.serializers import consolidate_assignments
+from kolibri.core.auth.serializers import validate_classroom_assignments
 from kolibri.core.auth.utils.users import bulk_create_adhoc_group_memberships
 from kolibri.core.auth.utils.users import create_adhoc_group_for_learners
 from kolibri.core.content.models import ContentNode
@@ -104,6 +105,7 @@ class LessonSerializer(ModelSerializer):
         title = attrs.get("title")
         # first condition is for creating object, second is for updating
         collection = attrs.get("collection") or self.instance.collection
+        validate_classroom_assignments(collection, attrs.get("assignments", []))
 
         learner_ids = attrs.get("learner_ids")
         if learner_ids and (

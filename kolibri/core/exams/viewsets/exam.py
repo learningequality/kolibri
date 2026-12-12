@@ -32,6 +32,8 @@ from kolibri.core.auth.permissions import KolibriAuthPermissions
 from kolibri.core.auth.permissions import KolibriAuthPermissionsFilter
 from kolibri.core.auth.serializers import AssignableCollectionField
 from kolibri.core.auth.serializers import consolidate_assignments
+from kolibri.core.auth.serializers import is_in_classroom
+from kolibri.core.auth.serializers import validate_classroom_assignments
 from kolibri.core.auth.utils.users import bulk_create_adhoc_group_memberships
 from kolibri.core.auth.utils.users import create_adhoc_group_for_learners
 from kolibri.core.content.models import ContentNode
@@ -201,6 +203,7 @@ class ExamSerializer(ModelSerializer):
         # first condition is for creating object, second is for updating
         collection = attrs.get("collection") or self.instance.collection
         self._validate_learner_ids(collection)
+        validate_classroom_assignments(collection, attrs.get("assignments", []))
 
         self._validate_disallowed_draft_fields(attrs)
 
@@ -371,11 +374,13 @@ class ExamSerializer(ModelSerializer):
         if "assignments" not in validated_data:
             # Silently ignores assignments for collections deleted since draft was created,
             # or that the user can't assign to
-            validated_data["assignments"] = (
-                self.fields["assignments"]
+            validated_data["assignments"] = [
+                collection
+                for collection in self.fields["assignments"]
                 .child.get_queryset()
                 .filter(id__in=instance.assignments)
-            )
+                if is_in_classroom(collection, instance.collection)
+            ]
         if "learner_ids" not in validated_data:
             # Silently ignores learners deleted since draft was created
             validated_data["learner_ids"] = FacilityUser.objects.filter(
