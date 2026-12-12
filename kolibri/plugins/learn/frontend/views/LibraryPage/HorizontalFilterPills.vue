@@ -152,9 +152,6 @@
             icon: key ? getCategoryIcon(key) : null,
           };
         }
-        if (termKey === 'languages') {
-          return { type: 'language', termKey, value, label, icon: null };
-        }
         return { type: termKey, termKey, value, label, icon: null };
       }
 

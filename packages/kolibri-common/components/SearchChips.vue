@@ -5,6 +5,7 @@
       v-for="item in items"
       :key="item.key + item.value"
       class="filter-chip"
+      data-testid="search-chip"
       :style="{ backgroundColor: 'var(--palette-grey-v200)' }"
     >
       <span>
@@ -13,6 +14,7 @@
           icon="delete"
           size="mini"
           class="filter-chip-button"
+          :ariaLabel="coreString('removeAction')"
           @click="$emit('removeItem', item, { isLast: items.length === 1 })"
         />
       </span>
@@ -32,23 +34,14 @@
 
   import flatMap from 'lodash/flatMap';
   import commonCoreStrings from 'kolibri/uiText/commonCoreStrings';
-  import useChannels from 'kolibri-common/composables/useChannels';
   import { injectBaseSearch } from 'kolibri-common/composables/useBaseSearch';
 
   export default {
     name: 'SearchChips',
     mixins: [commonCoreStrings],
     setup() {
-      const { availableLanguages } = injectBaseSearch();
-      const languagesMap = availableLanguages.value.reduce((map, lang) => {
-        map[lang.id] = lang;
-        return map;
-      }, {});
-      const { channelsMap } = useChannels();
-      return {
-        channelsMap,
-        languagesMap,
-      };
+      const { labelForFilter } = injectBaseSearch();
+      return { labelForFilter };
     },
     props: {
       searchTerms: {
@@ -72,21 +65,10 @@
             return {
               value: val,
               key,
-              text: this.translate(key, val),
+              text: this.labelForFilter(key, val),
             };
           });
         });
-      },
-    },
-    methods: {
-      translate(key, value) {
-        if (key === 'languages') {
-          return this.languagesMap[value].lang_name;
-        }
-        if (key === 'channels') {
-          return this.channelsMap[value].name;
-        }
-        return this.coreString(value);
       },
     },
   };

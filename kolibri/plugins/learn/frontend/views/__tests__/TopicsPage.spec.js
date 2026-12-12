@@ -11,12 +11,8 @@ import { useDevicesWithFilter } from 'kolibri-common/components/syncComponentSet
 import ContentNodeResource from 'kolibri-common/apiResources/ContentNodeResource';
 import useKResponsiveWindow from 'kolibri-design-system/lib/composables/useKResponsiveWindow';
 import plugin_data from 'kolibri-plugin-data';
-/* eslint-disable import-x/named */
-import useBaseSearch, {
-  useBaseSearchMock,
-  injectBaseSearch,
-} from 'kolibri-common/composables/useBaseSearch';
-/* eslint-enable import-x/named */
+// eslint-disable-next-line import-x/named
+import useBaseSearch, { useBaseSearchMock } from 'kolibri-common/composables/useBaseSearch';
 // eslint-disable-next-line import-x/named
 import useChannels, { useChannelsMock } from 'kolibri-common/composables/useChannels';
 // eslint-disable-next-line import-x/named
@@ -377,27 +373,6 @@ describe('TopicsPage', () => {
             searchError: null,
           }),
         );
-
-        // Re-mock injectBaseSearch after clearAllMocks so SearchChips
-        // can access availableLanguages.value without TypeError.
-        injectBaseSearch.mockReturnValue({
-          availableLearningActivities: ref([]),
-          availableLibraryCategories: ref([]),
-          availableResourcesNeeded: ref([]),
-          availableGradeLevels: ref([]),
-          availableAccessibilityOptions: ref([]),
-          availableLanguages: ref([]),
-          availableChannels: ref([]),
-          searchableLabels: ref([]),
-          activeSearchTerms: ref([]),
-          searchLoading: ref(false),
-          isFilterActive: jest.fn(() => false),
-          isLabelAvailable: jest.fn(() => true),
-          toggleFilter: jest.fn(),
-          appliedFilters: jest.fn(() => []),
-          keyWordAutoCompleteHandler: jest.fn(),
-          autoCompleteSuggestions: ref([]),
-        });
 
         useChannels.mockImplementation(() =>
           useChannelsMock({
