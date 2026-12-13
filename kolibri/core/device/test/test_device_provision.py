@@ -4,7 +4,9 @@ import tempfile
 
 from django.core.exceptions import ValidationError
 from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.test import TestCase
+from parameterized import parameterized
 
 from kolibri.core.auth.constants.facility_presets import mappings
 from kolibri.core.auth.constants.facility_presets import presets
@@ -13,6 +15,7 @@ from kolibri.core.auth.models import FacilityUser
 from kolibri.core.auth.test.helpers import clear_process_cache
 from kolibri.core.auth.test.helpers import setup_device
 from kolibri.core.device.utils import create_facility
+from kolibri.core.device.utils import device_provisioned
 from kolibri.core.device.utils import LANDING_PAGE_LEARN
 from kolibri.core.device.utils import provision_device
 from kolibri.core.device.utils import provision_from_file
@@ -112,6 +115,81 @@ class DeviceProvisionCommandTestCase(TestCase):
         self.assertEqual(
             DeviceSettings.objects.get().default_facility, default_facility
         )
+
+
+class DeviceProvisionCommandValidationTestCase(TestCase):
+    """
+    Tests that provisiondevice checks settings before changing anything.
+    """
+
+    def setUp(self):
+        clear_process_cache()
+
+    def provision(self, **options):
+        options = {
+            "facility": "Test",
+            "superusername": "admin",
+            "superuserpassword": "password",
+            "preset": next(iter(presets.keys())),
+            "language_id": "en",
+            "interactive": False,
+            **options,
+        }
+        call_command("provisiondevice", **options)
+
+    @parameterized.expand(
+        [
+            ("not_an_object", ["landing_page"], "Device settings"),
+            ("wrong_type", {"allow_guest_access": "maybe"}, "allow_guest_access"),
+            ("invalid_value", {"landing_page": "bogus"}, "landing_page"),
+        ]
+    )
+    def test_invalid_device_settings(self, _, device_settings, field):
+        with self.assertRaisesRegex(CommandError, field):
+            self.provision(device_settings=device_settings)
+        self.assertFalse(device_provisioned())
+        self.assertFalse(Facility.objects.exists())
+
+    @parameterized.expand(
+        [
+            ("not_an_object", ["learner_can_sign_up"], "Facility settings"),
+            ("wrong_type", {"learner_can_sign_up": ["yes"]}, "learner_can_sign_up"),
+            ("invalid_value", {"learner_can_sign_up": "maybe"}, "learner_can_sign_up"),
+        ]
+    )
+    def test_invalid_facility_settings(self, _, facility_settings, field):
+        with self.assertRaisesRegex(CommandError, field):
+            self.provision(facility_settings=facility_settings)
+        self.assertFalse(device_provisioned())
+        self.assertFalse(Facility.objects.exists())
+
+    def test_valid_settings(self):
+        self.provision(
+            device_settings={"landing_page": LANDING_PAGE_LEARN, "name": "My Device"},
+            facility_settings={"learner_can_sign_up": False},
+        )
+        device_settings = DeviceSettings.objects.get()
+        self.assertEqual(device_settings.landing_page, LANDING_PAGE_LEARN)
+        self.assertEqual(device_settings.name, "My Device")
+        self.assertFalse(Facility.objects.get().dataset.learner_can_sign_up)
+
+    @parameterized.expand(
+        [
+            ("option_only", "en", {}, "en"),
+            ("settings_only", None, {"language_id": "es-es"}, "es-es"),
+            ("option_overrides_settings", "en", {"language_id": "es-es"}, "en"),
+            ("neither", None, {}, None),
+        ]
+    )
+    def test_language(self, _, language_id, device_settings, expected):
+        self.provision(language_id=language_id, device_settings=device_settings)
+        self.assertEqual(DeviceSettings.objects.get().language_id, expected)
+
+    def test_provisioned_device(self):
+        self.provision()
+        with self.assertRaisesRegex(CommandError, "already been provisioned"):
+            self.provision(facility="Other")
+        self.assertFalse(Facility.objects.filter(name="Other").exists())
 
 
 class DeviceProvisionFileTestCase(TestCase):
@@ -246,3 +324,58 @@ class DeviceProvisionFileUnhappyTestCase(TestCase):
         self.provisioning["facility_settings"]["not_a_setting"] = False
         with self.assertRaises(ValidationError):
             self.provision()
+
+    @parameterized.expand(
+        [
+            (
+                "device_settings_not_an_object",
+                "device_settings",
+                ["name"],
+                "device settings",
+            ),
+            (
+                "device_setting_wrong_type",
+                "device_settings",
+                {"allow_guest_access": "maybe"},
+                "allow_guest_access",
+            ),
+            (
+                "device_setting_invalid_value",
+                "device_settings",
+                {"landing_page": "bogus"},
+                "landing_page",
+            ),
+            (
+                "facility_settings_not_an_object",
+                "facility_settings",
+                ["learner_can_sign_up"],
+                "facility settings",
+            ),
+            (
+                "facility_setting_wrong_type",
+                "facility_settings",
+                {"learner_can_sign_up": ["yes"]},
+                "learner_can_sign_up",
+            ),
+            (
+                "facility_setting_invalid_value",
+                "facility_settings",
+                {"learner_can_sign_up": "maybe"},
+                "learner_can_sign_up",
+            ),
+            ("superuser_not_an_object", "superuser", None, "superuser"),
+            ("unknown_preset", "preset", "bogus", "preset"),
+        ]
+    )
+    def test_invalid_input_raises_error(self, _, key, value, field):
+        self.provisioning[key] = value
+        with self.assertRaisesRegex(ValidationError, field):
+            self.provision()
+        self.assertFalse(device_provisioned())
+        self.assertFalse(Facility.objects.exists())
+
+    def test_file_not_an_object_raises_error(self):
+        self.provisioning = []
+        with self.assertRaisesRegex(ValidationError, "JSON object"):
+            self.provision()
+        self.assertFalse(device_provisioned())

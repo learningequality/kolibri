@@ -203,6 +203,9 @@ def check_facility_setting(name):
 
 
 def check_device_setting(name):
+    # Cycle: device.models imports this module.
+    from .models import extra_settings_schema  # noqa: PLC0415
+
     AVAILABLE_SETTINGS = [
         "language_id",
         "landing_page",
@@ -211,6 +214,7 @@ def check_device_setting(name):
         "allow_learner_unassigned_resource_access",
         "name",
         "allow_other_browsers_to_connect",
+        *extra_settings_schema["properties"],
     ]
     _check_setting(
         name,
@@ -219,21 +223,90 @@ def check_device_setting(name):
     )
 
 
+def _invalid_setting(kind, name, messages):
+    return ValueError(f"{kind} setting '{name}' is not valid: {' '.join(messages)}")
+
+
 def validate_facility_settings(new_settings):
-    # Override any settings passed in
+    """
+    Check facility settings from the command line or a provisioning file as
+    the facility settings API does, and return the values to save.
+    Raises ValueError, naming the setting, if one isn't valid.
+    """
+    # Cycle: the viewset imports this module.
+    from kolibri.core.auth.viewsets.facility_dataset import FacilityDatasetSerializer  # noqa: PLC0415
+
+    if not isinstance(new_settings, dict):
+        raise ValueError("Facility settings must be a JSON object")
     for key in new_settings:
         check_facility_setting(key)
-    return new_settings
+
+    serializer = FacilityDatasetSerializer(data=new_settings, partial=True)
+    if not serializer.is_valid():
+        raise _invalid_setting("Facility", *next(iter(serializer.errors.items())))
+    return dict(serializer.validated_data)
 
 
-def validate_device_settings(facility=None, **new_settings):
-    # Override any settings passed in
+def _check_extra_setting(name, value):
+    """
+    Check a setting kept in extra_settings with the model field's validators.
+    """
+    # Cycle: device.models imports this module.
+    from .models import DeviceSettings  # noqa: PLC0415
+
+    extra_settings = {**get_device_setting("extra_settings"), name: value}
+    try:
+        # One at a time, so that a value of the wrong shape fails the schema
+        # check before it reaches validators that expect the right shape.
+        for validator in DeviceSettings._meta.get_field("extra_settings").validators:
+            validator(extra_settings)
+    except ValidationError as e:
+        raise _invalid_setting("Device", name, e.messages) from e
+
+    # The schema allows any integer, but the device settings page only
+    # allows a limit of 0 or more.
+    if name == "limit_for_autodownload" and value < 0:
+        raise _invalid_setting("Device", name, ["It can't be negative."])
+    return value
+
+
+def validate_device_settings(new_settings, facility=None):
+    """
+    Check device settings from the command line or a provisioning file as
+    the device settings API does, and return the values to save.
+    Raises ValueError, naming the setting, if one isn't valid.
+    """
+    # Cycle: device.models imports this module.
+    from .models import DeviceSettings  # noqa: PLC0415
+    from .models import extra_settings_schema  # noqa: PLC0415
+
+    # Cycle: the viewset imports device.models, which imports this module.
+    from .viewsets.device_settings import DeviceSettingsSerializer  # noqa: PLC0415
+
+    if not isinstance(new_settings, dict):
+        raise ValueError("Device settings must be a JSON object")
     for key in new_settings:
         check_device_setting(key)
 
-    settings_to_set = dict(new_settings)
-    if "language_id" in new_settings:
-        settings_to_set["language_id"] = new_settings["language_id"]
+    serializer = DeviceSettingsSerializer(data=new_settings, partial=True)
+    if not serializer.is_valid():
+        raise _invalid_setting("Device", *next(iter(serializer.errors.items())))
+    settings_to_set = dict(serializer.validated_data)
+
+    # The serializer has no fields for the device name or for the settings
+    # kept in extra_settings, so check those as saving the model would.
+    if "name" in new_settings:
+        try:
+            settings_to_set["name"] = DeviceSettings._meta.get_field("name").clean(
+                new_settings["name"], None
+            )
+        except ValidationError as e:
+            raise _invalid_setting("Device", "name", e.messages) from e
+
+    for key, value in new_settings.items():
+        if key in extra_settings_schema["properties"]:
+            settings_to_set[key] = _check_extra_setting(key, value)
+
     if facility is not None:
         settings_to_set["default_facility"] = facility
 
@@ -384,15 +457,18 @@ def provision_from_file(file_path):
     except ValueError as e:
         raise ValidationError(f"File {file_path} did not contain valid JSON") from e
 
+    if not isinstance(options, dict):
+        raise ValidationError(f"File {file_path} did not contain a JSON object")
+
     facility_name = options.get("facility_name")
 
     facility = get_facility_by_name(facility_name)
 
     try:
-        device_settings = validate_device_settings(**options.get("device_settings", {}))
+        device_settings = validate_device_settings(options.get("device_settings", {}))
     except ValueError as e:
         raise ValidationError(
-            f"Invalid device settings specified in {file_path}."
+            f"Invalid device settings specified in {file_path}: {e}"
         ) from e
 
     try:
@@ -401,12 +477,22 @@ def provision_from_file(file_path):
         )
     except ValueError as e:
         raise ValidationError(
-            f"Invalid facility settings specified in {file_path}."
+            f"Invalid facility settings specified in {file_path}: {e}"
         ) from e
 
     preset = options.get("preset")
-    username = options.get("superuser", {}).get("username")
-    password = options.get("superuser", {}).get("password")
+    if preset is not None and preset not in mappings:
+        raise ValidationError(
+            f"Invalid preset specified in {file_path}: '{preset}' is not one of {', '.join(mappings)}"
+        )
+
+    superuser = options.get("superuser", {})
+    if not isinstance(superuser, dict):
+        raise ValidationError(
+            f"Invalid superuser specified in {file_path}: it must be a JSON object"
+        )
+    username = superuser.get("username")
+    password = superuser.get("password")
 
     setup_device_and_facility(
         facility,
