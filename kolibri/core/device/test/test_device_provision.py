@@ -1,6 +1,7 @@
 import json
 import os
 import tempfile
+from unittest import mock
 
 from django.core.exceptions import ValidationError
 from django.core.management import call_command
@@ -20,6 +21,8 @@ from kolibri.core.device.utils import LANDING_PAGE_LEARN
 from kolibri.core.device.utils import provision_device
 from kolibri.core.device.utils import provision_from_file
 from kolibri.core.device.utils import setup_device_and_facility
+from kolibri.utils import main
+from kolibri.utils.tests.helpers import override_option
 
 from ..models import DeviceSettings
 
@@ -378,4 +381,47 @@ class DeviceProvisionFileUnhappyTestCase(TestCase):
         self.provisioning = []
         with self.assertRaisesRegex(ValidationError, "JSON object"):
             self.provision()
+        self.assertFalse(device_provisioned())
+
+
+class AutomaticProvisionTestCase(TestCase):
+    """
+    Tests that a provisioning file that can't be used doesn't stop Kolibri
+    from starting.
+    """
+
+    def setUp(self):
+        clear_process_cache()
+        file_handle, self.provision_file = tempfile.mkstemp(suffix=".json")
+        os.close(file_handle)
+        self.addCleanup(os.remove, self.provision_file)
+
+    @parameterized.expand(
+        [
+            (
+                "invalid_setting",
+                {"device_settings": {"landing_page": "bogus"}},
+                "landing_page",
+            ),
+            ("superuser_not_an_object", {"superuser": None}, "superuser"),
+            ("unknown_preset", {"facility_name": "Test", "preset": "bogus"}, "preset"),
+        ]
+    )
+    def test_startup_logs_error_and_continues(self, _, provisioning, logged):
+        with open(self.provision_file, "w") as f:
+            json.dump(provisioning, f)
+        with override_option("Paths", "AUTOMATIC_PROVISION_FILE", self.provision_file):
+            with self.assertLogs("kolibri.utils.main", "ERROR") as logs:
+                main._upgrades_after_django_setup(False, None)
+        self.assertIn(logged, "\n".join(logs.output))
+        self.assertFalse(device_provisioned())
+        self.assertFalse(Facility.objects.exists())
+
+    def test_startup_logs_unexpected_error_and_continues(self):
+        with override_option("Paths", "AUTOMATIC_PROVISION_FILE", self.provision_file):
+            with mock.patch.object(
+                main, "provision_from_file", side_effect=RuntimeError("Unexpected")
+            ), self.assertLogs("kolibri.utils.main", "ERROR") as logs:
+                main._upgrades_after_django_setup(False, None)
+        self.assertIsInstance(logs.records[0].exc_info[1], RuntimeError)
         self.assertFalse(device_provisioned())
