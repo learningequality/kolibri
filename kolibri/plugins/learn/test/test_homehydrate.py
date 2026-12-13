@@ -95,8 +95,6 @@ class HomeHydrateLessonProgressTestCase(APITestCase):
             summarylog=summary_log,
             mastery_criterion={"type": "num_correct_in_a_row_3", "m": 3, "n": 3},
             mastery_level=1,
-            totalattempts=1,
-            correctattempts=1,
             start_timestamp=now,
         )
         AttemptLog.objects.create(
