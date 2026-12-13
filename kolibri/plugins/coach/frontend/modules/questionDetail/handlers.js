@@ -44,6 +44,9 @@ function showQuestionDetailView(params) {
     // Additionally the questionId is actually the unique item value, made
     // of a combination of 'question_id:exercise_id'
     const baseExam = store.state.classSummary.examMap[quizId];
+    if (!baseExam) {
+      return Promise.resolve();
+    }
     promise = fetchExamWithContent(baseExam).then(({ exam }) => {
       questions = exam.question_sources.reduce((acc, sec) => [...acc, ...sec.questions], []);
       exerciseNodeId = questions.find(question => question.item === questionId).exercise_id;
@@ -52,7 +55,11 @@ function showQuestionDetailView(params) {
   } else {
     // Passed in exerciseId is the content_id of the contentNode
     // Map this to the id of the content node to do this fetch
-    exerciseNodeId = store.state.classSummary.contentMap[exerciseId].node_id;
+    const content = store.state.classSummary.contentMap[exerciseId];
+    if (!content) {
+      return Promise.resolve();
+    }
+    exerciseNodeId = content.node_id;
     questions = [];
     promise = Promise.resolve();
   }

@@ -1,36 +1,59 @@
-import store from '../../store';
-import { checkClassSummaryRecords } from '../useClassSummary';
+import { reactive } from 'vue';
+import { getReactiveRoute } from 'kolibri/router';
+import { handleApiError } from 'kolibri/utils/appError';
+import useClassSummary from '../useClassSummary';
+
+jest.mock('kolibri/router', () => ({
+  getReactiveRoute: jest.fn(),
+}));
+
+jest.mock('kolibri/utils/appError', () => ({
+  handleApiError: jest.fn(),
+}));
 
 jest.mock('../../store', () => ({
   state: {
     classSummary: {
       id: 'class_1',
-      learnerMap: { learner_1: { id: 'learner_1' } },
-      lessonMap: { lesson_1: { id: 'lesson_1' } },
-      examMap: { quiz_1: { id: 'quiz_1' } },
-      groupMap: { group_1: { id: 'group_1' } },
-      contentMap: { resource_1: { id: 'resource_1' } },
+      name: 'Class 1',
+      learnerMap: { learner_1: { id: 'learner_1', name: 'Learner 1' } },
+      lessonMap: { lesson_1: { id: 'lesson_1', title: 'Lesson 1' } },
+      examMap: { quiz_1: { id: 'quiz_1', title: 'Quiz 1' } },
+      groupMap: { group_1: { id: 'group_1', name: 'Group 1' } },
+      contentMap: { resource_1: { content_id: 'resource_1', title: 'Resource 1' } },
     },
   },
-  dispatch: jest.fn(),
+  getters: {
+    'classSummary/getRecipientNamesForExam': jest.fn(),
+  },
 }));
 
-describe('checkClassSummaryRecords', () => {
+describe('useClassSummary', () => {
   beforeEach(() => {
-    store.dispatch.mockClear();
+    handleApiError.mockClear();
   });
 
-  it('returns true when all present route params exist in classSummary', () => {
-    const result = checkClassSummaryRecords({
-      classId: 'class_1',
-      learnerId: 'learner_1',
-      lessonId: 'lesson_1',
-      quizId: 'quiz_1',
-      groupId: 'group_1',
-      resourceId: 'resource_1',
-    });
-    expect(result).toBe(true);
-    expect(store.dispatch).not.toHaveBeenCalled();
+  it('returns reactive records when all route params exist in classSummary', () => {
+    getReactiveRoute.mockReturnValue(
+      reactive({
+        params: {
+          classId: 'class_1',
+          learnerId: 'learner_1',
+          lessonId: 'lesson_1',
+          quizId: 'quiz_1',
+          groupId: 'group_1',
+          resourceId: 'resource_1',
+        },
+      }),
+    );
+
+    const { learner, lesson, quiz, group, content } = useClassSummary();
+    expect(learner.value).toEqual({ id: 'learner_1', name: 'Learner 1' });
+    expect(lesson.value).toEqual({ id: 'lesson_1', title: 'Lesson 1' });
+    expect(quiz.value).toEqual({ id: 'quiz_1', title: 'Quiz 1' });
+    expect(group.value).toEqual({ id: 'group_1', name: 'Group 1' });
+    expect(content.value).toEqual({ content_id: 'resource_1', title: 'Resource 1' });
+    expect(handleApiError).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -39,21 +62,18 @@ describe('checkClassSummaryRecords', () => {
     ['quizId', 'missing_quiz'],
     ['groupId', 'missing_group'],
     ['resourceId', 'missing_resource'],
-  ])('dispatches handleError and returns false when %s is missing', (param, value) => {
-    const result = checkClassSummaryRecords({
-      classId: 'class_1',
-      [param]: value,
-    });
-    expect(result).toBe(false);
-    expect(store.dispatch).toHaveBeenCalledWith('handleError', `Missing ${param}: ${value}`);
-  });
+    ['exerciseId', 'missing_exercise'],
+  ])('calls handleApiError when %s is missing from classSummary', (param, value) => {
+    getReactiveRoute.mockReturnValue(
+      reactive({
+        params: {
+          classId: 'class_1',
+          [param]: value,
+        },
+      }),
+    );
 
-  it('returns true without dispatching when classSummary is for a different class', () => {
-    const result = checkClassSummaryRecords({
-      classId: 'other_class',
-      learnerId: 'missing_learner',
-    });
-    expect(result).toBe(true);
-    expect(store.dispatch).not.toHaveBeenCalled();
+    useClassSummary();
+    expect(handleApiError).toHaveBeenCalledWith({ error: '', shouldThrow: false });
   });
 });
