@@ -23,12 +23,14 @@
   import AppBarPage from 'kolibri/components/pages/AppBarPage';
   import NotificationsRoot from 'kolibri/components/pages/NotificationsRoot';
   import useCoreCoach from '../composables/useCoreCoach';
+  import useClassSummary from '../composables/useClassSummary';
 
   export default {
     name: 'CoachAppBarPage',
     components: { AppBarPage, NotificationsRoot },
     setup() {
       const { authorized, appBarTitle, classId } = useCoreCoach();
+      useClassSummary();
 
       return {
         authorized,
