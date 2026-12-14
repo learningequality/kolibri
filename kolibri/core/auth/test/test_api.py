@@ -3972,6 +3972,49 @@ class KolibriDataPortalViewSetTestCase(APITestCase):
             format="json",
         )
 
+    def _login_as_new_user(self, facility):
+        user = FacilityUserFactory.create(facility=facility)
+        user.set_password(DUMMY_PASSWORD)
+        user.save()
+        self.client.logout()
+        self.client.login(
+            username=user.username, password=DUMMY_PASSWORD, facility=facility
+        )
+        return user
+
+    @patch("kolibri.core.api.registerfacility")
+    def test_register_anonymous_forbidden(self, mock_registerfacility):
+        self.client.logout()
+        response = self._register()
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        mock_registerfacility.assert_not_called()
+
+    @patch("kolibri.core.api.registerfacility")
+    def test_register_learner_forbidden(self, mock_registerfacility):
+        self._login_as_new_user(self.facility)
+        response = self._register()
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        mock_registerfacility.assert_not_called()
+
+    @patch("kolibri.core.api.registerfacility")
+    def test_register_other_facility_admin_forbidden(self, mock_registerfacility):
+        other_facility = FacilityFactory.create()
+        other_facility.add_admin(self._login_as_new_user(other_facility))
+        response = self._register()
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        mock_registerfacility.assert_not_called()
+
+    @patch("kolibri.core.api.enqueue_automatic_kdp_sync")
+    @patch("kolibri.core.api.registerfacility")
+    def test_register_facility_admin_allowed(
+        self, mock_registerfacility, mock_enqueue_sync
+    ):
+        mock_registerfacility.return_value.status_code = 200
+        self.facility.add_admin(self._login_as_new_user(self.facility))
+        response = self._register()
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        mock_registerfacility.assert_called_once_with("test-token", self.facility)
+
     @patch(
         "kolibri.core.api.registerfacility",
         side_effect=NetworkLocationConnectionFailure,
@@ -4065,6 +4108,28 @@ class KolibriDataPortalViewSetTestCase(APITestCase):
         response = self._validate_token()
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.json(), {"name": "My Project"})
+
+    @patch.object(NetworkClient, "get")
+    def test_validate_token_anonymous_forbidden(self, mock_get):
+        self.client.logout()
+        response = self._validate_token()
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        mock_get.assert_not_called()
+
+    @patch.object(NetworkClient, "get")
+    def test_validate_token_learner_forbidden(self, mock_get):
+        self._login_as_new_user(self.facility)
+        response = self._validate_token()
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        mock_get.assert_not_called()
+
+    @patch.object(NetworkClient, "get")
+    def test_validate_token_facility_admin_allowed(self, mock_get):
+        mock_get.return_value = Mock(status_code=200)
+        mock_get.return_value.json.return_value = {"name": "My Project"}
+        self.facility.add_admin(self._login_as_new_user(self.facility))
+        response = self._validate_token()
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
 
 
 class PicturePasswordSerializerTestCase(APITestCase):

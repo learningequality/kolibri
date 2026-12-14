@@ -32,6 +32,7 @@ from rest_framework.status import HTTP_503_SERVICE_UNAVAILABLE
 
 from kolibri.core import error_constants
 from kolibri.core.auth.models import Facility
+from kolibri.core.auth.permissions.general import IsFacilityAdmin
 from kolibri.core.auth.tasks import enqueue_automatic_kdp_sync
 from kolibri.core.discovery.utils.network.client import NetworkClient
 from kolibri.core.discovery.utils.network.errors import NetworkClientError
@@ -76,9 +77,13 @@ def _portal_error_response(response):
 
 
 class KolibriDataPortalViewSet(viewsets.ViewSet):
+    permission_classes = (IsFacilityAdmin,)
+
     @action(detail=False, methods=["post"])
     def register(self, request):
         facility = Facility.objects.get(id=request.data.get("facility_id"))
+        if not request.user.can_update(facility):
+            self.permission_denied(request)
         try:
             response = registerfacility(request.data.get("token"), facility)
         except NetworkLocationResponseFailure as e:
