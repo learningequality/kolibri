@@ -5,7 +5,10 @@ from kolibri.core.auth.models import FacilityUser
 from kolibri.core.auth.test.helpers import DUMMY_PASSWORD
 from kolibri.core.auth.test.helpers import KolibriAPITestCase as APITestCase
 from kolibri.core.auth.test.helpers import setup_device
-from kolibri.core.utils.token_generator import TokenGenerator
+from kolibri.core.tasks.job import Job
+from kolibri.core.tasks.main import job_storage
+from kolibri.plugins.user_profile.tasks import MERGED_USER_ID
+from kolibri.plugins.user_profile.tasks import MergedUserTokenGenerator
 
 
 class OnMyOwnSetupViewsetTestCase(APITestCase):
@@ -66,7 +69,14 @@ class LoginMergedUserViewsetTestCase(APITestCase):
 
     def setUp(self):
         self.url = reverse("kolibri:kolibri.plugins.user_profile:loginmergeduser")
-        self.token = TokenGenerator().make_token(self.user.id)
+        job_id = job_storage.enqueue_job(
+            Job(
+                "kolibri.plugins.user_profile.tasks.mergeuser",
+                extra_metadata={MERGED_USER_ID: self.user.id},
+            )
+        )
+        job_storage.complete_job(job_id)
+        self.token = MergedUserTokenGenerator().make_token(job_id, self.user.id)
 
     def test_login_with_valid_token_succeeds(self):
         response = self.client.post(

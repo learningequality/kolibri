@@ -176,11 +176,21 @@
           // first, try to see if there's already one running
           TaskResource.list()
             .then(allTasks => {
-              const tasks = allTasks.filter(
-                t => t.type === 'kolibri.plugins.user_profile.tasks.mergeuser',
+              const userTasks = allTasks.filter(
+                t =>
+                  t.type === 'kolibri.plugins.user_profile.tasks.mergeuser' &&
+                  t.args[1] === state.value.userId,
               );
-              if (tasks.length > 0) {
-                updateMachineContext(tasks[0]);
+              const isForCurrentTarget = t =>
+                t.facility_id === state.value.targetFacility.id &&
+                t.extra_metadata.username === state.value.targetAccount.username;
+              userTasks
+                .filter(t => t.clearable && !isForCurrentTarget(t))
+                .forEach(t => TaskResource.clear(t.id));
+              const existingTask =
+                userTasks.find(t => !t.clearable) || userTasks.find(isForCurrentTarget);
+              if (existingTask) {
+                updateMachineContext(existingTask);
               } else {
                 // if not, start a new one or wait for the previous request to finish
                 if (!isTaskRequested) {
@@ -247,9 +257,8 @@
               if (startedTask.status == TaskStatuses.COMPLETED) {
                 isPolling = false;
               } else if (startedTask.status === TaskStatuses.FAILED) {
-                TaskResource.clear(taskId.value); // start a new one
-                isTaskRequested = false;
                 taskError.value = true;
+                isPolling = false;
               }
             })
             .catch(err => {
@@ -279,33 +288,49 @@
 
       function to_finish() {
         const token = task.value.extra_metadata.token;
-        TaskResource.clear(taskId.value);
         changeFacilityService.send({ type: 'FINISH' });
         // use the token to login in the device using the new user in the target facility
         const params = {
-          pk: state.value.targetAccount.id,
+          pk: task.value.extra_metadata.remote_user_pk,
           token,
         };
-        // if the user was created in the target facility, we need to gets its id:
-        if (params.pk === undefined) {
-          params.pk = task.value.extra_metadata.remote_user_pk;
-        }
         client({
           url: urls['kolibri:kolibri.plugins.user_profile:loginmergeduser'](),
           method: 'POST',
           data: params,
-        }).then(response => {
-          if (
-            response.data?.picture_password ||
-            state.value.targetFacility?.picture_password_settings
-          ) {
-            picturePasswordPending.value = true;
-          }
-          redirectBrowser();
-        });
+        })
+          .then(response => {
+            if (
+              response.data?.picture_password ||
+              state.value.targetFacility?.picture_password_settings
+            ) {
+              picturePasswordPending.value = true;
+            }
+          })
+          .catch(() => {})
+          .then(() => {
+            redirectBrowser();
+          });
       }
 
       function to_retry() {
+        if (
+          task.value?.status === TaskStatuses.FAILED &&
+          task.value.extra_metadata.remote_user_verified
+        ) {
+          TaskResource.restart(task.value.id)
+            .then(restartedTask => {
+              task.value = restartedTask;
+              taskError.value = false;
+              isPolling = true;
+              pollTask();
+            })
+            .catch(() => {
+              taskError.value = false;
+              changeFacilityService.send('TASKERROR');
+            });
+          return;
+        }
         if (taskId.value !== null) {
           TaskResource.clear(taskId.value);
         }
@@ -323,7 +348,7 @@
       const successfullyJoined = computed({
         get() {
           return this.$tr('success', {
-            target_facility: get(state, 'value.targetFacility.name', ''),
+            target_facility: get(task, 'value.extra_metadata.facility_name', ''),
           });
         },
       });

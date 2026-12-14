@@ -1,10 +1,14 @@
+import uuid
+
 from django.core.management import call_command
 from morango.errors import MorangoError
 from rest_framework import serializers
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.exceptions import ValidationError
 
 from kolibri.core import error_constants
 from kolibri.core.auth.constants import role_kinds
+from kolibri.core.auth.constants.demographics import NOT_SPECIFIED
 from kolibri.core.auth.middleware import clear_user_cache_on_delete
 from kolibri.core.auth.models import FacilityUser
 from kolibri.core.auth.tasks import enqueue_soud_sync_processing
@@ -19,16 +23,53 @@ from kolibri.core.discovery.models import NetworkLocation
 from kolibri.core.discovery.utils.network.client import NetworkClient
 from kolibri.core.discovery.utils.network.errors import NetworkLocationResponseFailure
 from kolibri.core.tasks.decorators import register_task
+from kolibri.core.tasks.exceptions import JobNotFound
 from kolibri.core.tasks.job import JobStatus
 from kolibri.core.tasks.job import Priority
+from kolibri.core.tasks.job import State
+from kolibri.core.tasks.main import job_storage
 from kolibri.core.tasks.permissions import BasePermission
-from kolibri.core.tasks.permissions import IsFacilityAdmin
 from kolibri.core.tasks.permissions import IsSuperAdmin
 from kolibri.core.tasks.permissions import PermissionsFromAny
 from kolibri.core.tasks.utils import get_current_job
 from kolibri.core.utils.token_generator import TokenGenerator
 from kolibri.core.utils.urls import reverse_path
 from kolibri.utils.translation import gettext as _
+
+REMOTE_USER_VERIFIED = "remote_user_verified"
+MERGED_USER_ID = "merged_user_id"
+
+
+class MergedUserTokenGenerator(TokenGenerator):
+    key_salt = "kolibri.plugins.user_profile.tasks.MergedUserTokenGenerator"
+
+    def make_token(self, job_id, user_id):
+        return f"{job_id}-{super().make_token(job_id + user_id)}"
+
+    def _completed_merge_job(self, user_id, token):
+        job_id, _, user_token = str(token).partition("-")
+        if not super().check_token(job_id + str(user_id), user_token):
+            return None
+        try:
+            job = job_storage.get_job(job_id)
+        except JobNotFound:
+            return None
+        if (
+            job.state == State.COMPLETED
+            and job.extra_metadata.get(MERGED_USER_ID) == user_id
+        ):
+            return job
+        return None
+
+    def check_token(self, user_id, token):
+        return self._completed_merge_job(user_id, token) is not None
+
+    def use_token(self, user_id, token):
+        job = self._completed_merge_job(user_id, token)
+        if job is None:
+            return False
+        job_storage.clear(job_id=job.job_id)
+        return True
 
 
 class MergeUserValidator(PeerImportSingleSyncJobValidator):
@@ -40,8 +81,26 @@ class MergeUserValidator(PeerImportSingleSyncJobValidator):
     )
     facility_name = serializers.CharField(default="")
     set_as_super_user = serializers.BooleanField(required=False)
+    command = serializers.ChoiceField(choices=["sync"], default="sync")
+
+    def validate_local_user_id(self, local_user):
+        user = self.context["user"]
+        if user.is_superuser:
+            return local_user
+        if user.id != local_user.id or not local_user.facility.on_my_own_setup:
+            raise PermissionDenied()
+        return local_user
 
     def validate(self, data):
+        new_superuser = data.get("new_superuser_id")
+        if (
+            new_superuser is not None
+            and new_superuser.facility_id != data["local_user_id"].facility_id
+        ):
+            raise ValidationError(
+                "new_superuser_id must be in the same facility as local_user_id",
+                code=error_constants.INVALID,
+            )
         try:
             job_data = super().validate(data)
         except ValidationError as e:
@@ -59,12 +118,24 @@ class MergeUserValidator(PeerImportSingleSyncJobValidator):
                 # If we didn't break out of the loop, then we need to raise the original error
                 raise
 
+        remote_user_pk = job_data["kwargs"]["user"]
+        existing_remote_user = FacilityUser.objects.filter(id=remote_user_pk).first()
+        if existing_remote_user is not None:
+            if not self._is_returning_remote_user(existing_remote_user, data, job_data):
+                raise ValidationError(
+                    "Remote user already exists on this device",
+                    code=error_constants.UNIQUE,
+                )
+            job_data["extra_metadata"][REMOTE_USER_VERIFIED] = True
+
         job_data["args"].append(data["local_user_id"].id)
         job_data["extra_metadata"].update(user_fullname=data["local_user_id"].full_name)
         # create token to validate user in the new facility
         # after it's deleted in the current facility:
-        remote_user_pk = job_data["kwargs"]["user"]
-        token = TokenGenerator().make_token(remote_user_pk)
+        job_data["job_id"] = uuid.uuid4().hex
+        token = MergedUserTokenGenerator().make_token(
+            job_data["job_id"], remote_user_pk
+        )
         job_data["extra_metadata"]["token"] = token
         job_data["extra_metadata"]["remote_user_pk"] = remote_user_pk
         if data.get("new_superuser_id"):
@@ -73,6 +144,14 @@ class MergeUserValidator(PeerImportSingleSyncJobValidator):
             job_data["kwargs"]["set_as_super_user"] = data["set_as_super_user"]
 
         return job_data
+
+    def _is_returning_remote_user(self, remote_user, data, job_data):
+        return (
+            remote_user.facility_id == job_data["kwargs"]["facility"]
+            and not data.get("using_admin")
+            and data["password"] != NOT_SPECIFIED
+            and remote_user.check_password(data["password"])
+        )
 
     def create_remote_user(self, data):
         baseurl = data["baseurl"]
@@ -123,14 +202,10 @@ def start_soud_sync(user_id):
 class IsSelf(BasePermission):
     def user_can_run_job(self, user, job):
         # args[1] is the local_user_id argument
-        return user.id == job.args[1] or user.id == job.kwargs.get(
-            "remote_user_pk", None
-        )
+        return user.id == job.args[1]
 
     def user_can_read_job(self, user, job):
-        return user.id == job.args[1] or user.id == job.kwargs.get(
-            "remote_user_pk", None
-        )
+        return user.id == job.args[1]
 
 
 @register_task(
@@ -139,9 +214,7 @@ class IsSelf(BasePermission):
     priority=Priority.HIGH,
     cancellable=False,
     track_progress=True,
-    permission_classes=[
-        PermissionsFromAny(IsSelf(), IsSuperAdmin(), IsFacilityAdmin())
-    ],
+    permission_classes=[PermissionsFromAny(IsSelf(), IsSuperAdmin())],
     status_fn=status_fn,
 )
 def mergeuser(
@@ -166,17 +239,35 @@ def mergeuser(
 
     local_user = FacilityUser.objects.get(id=local_user_id)
     job = get_current_job()
+    remote_user_id = kwargs["user"]
+
+    if (
+        not job.extra_metadata.get(REMOTE_USER_VERIFIED)
+        and FacilityUser.objects.filter(id=remote_user_id).exists()
+    ):
+        raise ValidationError(
+            "Remote user already exists on this device",
+            code=error_constants.UNIQUE,
+        )
+    job.update_metadata(
+        token=MergedUserTokenGenerator().make_token(job.job_id, remote_user_id)
+    )
 
     # Sync with the server to get the remote user:
     kwargs["no_push"] = True
     try:
         call_command(command, **kwargs)
-    except MorangoError:
-        # error syncing with the server, probably a networking issue
-        raise
+    finally:
+        remote_user = FacilityUser.objects.filter(
+            id=remote_user_id, facility_id=kwargs["facility"]
+        ).first()
+        if remote_user is not None:
+            job.update_metadata(**{REMOTE_USER_VERIFIED: True})
 
-    remote_user = FacilityUser.objects.get(id=kwargs["user"])
+    if remote_user is None:
+        raise FacilityUser.DoesNotExist("Remote user was not imported")
     merge_users(local_user, remote_user)
+    job.update_metadata(**{MERGED_USER_ID: remote_user.id})
     set_device_settings(subset_of_users_device=True)
 
     # Resync with the server to update the merged records
