@@ -34,6 +34,21 @@ from ..permissions import KolibriAuthPermissionsFilter
 logger = logging.getLogger(__name__)
 
 
+MASKED_PIN_CODE = "****"
+
+
+def mask_pin_codes(user, datasets):
+    updatable_ids = set(
+        user.filter_updatable(
+            FacilityDataset.objects.filter(id__in=[d["id"] for d in datasets])
+        ).values_list("id", flat=True)
+    )
+    for dataset in datasets:
+        extra_fields = dataset["extra_fields"] or {}
+        if dataset["id"] not in updatable_ids and extra_fields.get("pin_code"):
+            extra_fields["pin_code"] = MASKED_PIN_CODE
+
+
 def validate_pin_code(value):
     if not value.isdigit():
         raise serializers.ValidationError("A Pin must be number")
@@ -134,6 +149,10 @@ class FacilityDatasetViewSet(ValuesViewset):
             collection__kind=collection_kinds.FACILITY
         )
 
+    def consolidate(self, items, queryset):
+        mask_pin_codes(self.request.user, items)
+        return items
+
     @decorators.action(methods=["post"], detail=True)
     def resetsettings(self, request, pk):
         try:
@@ -158,6 +177,8 @@ class FacilityDatasetViewSet(ValuesViewset):
 
         try:
             dataset = FacilityDataset.objects.get(pk=pk)
+            if not request.user.can_update(dataset):
+                raise PermissionDenied("You cannot change this facility's PIN")
             if dataset.extra_fields is None:
                 dataset.extra_fields = {}
             dataset.extra_fields["pin_code"] = pin_code

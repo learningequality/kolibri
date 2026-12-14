@@ -1,6 +1,7 @@
 from unittest.mock import Mock
 
 from django.test import TestCase
+from rest_framework.test import APIRequestFactory
 
 from ..models import Facility
 from ..models import FacilityUser
@@ -9,6 +10,7 @@ from ..permissions import KolibriAuthPermissions
 from ..permissions.base import BasePermissions
 from ..permissions.general import AllowAll
 from ..permissions.general import DenyAll
+from ..viewsets.facility_user import FacilityUserViewSet
 from .helpers import create_superuser
 
 
@@ -149,3 +151,18 @@ class KolibriAuthPermissionsTestCase(TestCase):
         obj = Mock()
         perm_obj = KolibriAuthPermissions()
         self.assertFalse(perm_obj.has_object_permission(request, view, obj))
+
+
+class KolibriAuthPermissionsFilterTestCase(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        FacilityUser.objects.create(
+            username="learner", facility=Facility.objects.create()
+        )
+
+    def test_anonymous_list_is_empty_for_safe_methods(self):
+        view = FacilityUserViewSet.as_view({"get": "list"})
+        for method in ("get", "head"):
+            with self.subTest(method=method):
+                request = getattr(APIRequestFactory(), method)("/")
+                self.assertEqual(view(request).data, [])

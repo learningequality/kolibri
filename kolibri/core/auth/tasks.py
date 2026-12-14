@@ -134,6 +134,9 @@ class ImportUsersFromCSVValidator(JobValidator):
         return value
 
     def validate(self, data):
+        user = self.context.get("user")
+        if user is None or not user.is_authenticated:
+            raise serializers.ValidationError("A signed-in user is required")
         if data.get("csvfile") and data.get("csvfilename"):
             raise serializers.ValidationError(
                 "Only one of csvfile or csvfilename can be specified"
@@ -144,12 +147,7 @@ class ImportUsersFromCSVValidator(JobValidator):
             )
 
         facility = data.get("facility")
-        if facility:
-            facility_id = facility.id
-        elif not facility and "user" in self.context:
-            facility_id = self.context["user"].facility_id
-        else:
-            raise serializers.ValidationError("Facility must be specified")
+        facility_id = facility.id if facility else user.facility_id
 
         if "csvfile" in data:
             tmp_path = data["csvfile"].temporary_file_path()
@@ -166,10 +164,9 @@ class ImportUsersFromCSVValidator(JobValidator):
             "facility": facility_id,
             "dryrun": data.get("dryrun", False),
             "delete": data.get("delete", False),
+            "userid": user.id,
         }
 
-        if "user" in self.context:
-            kwargs["userid"] = self.context["user"].id
         return {
             "args": args,
             "kwargs": kwargs,

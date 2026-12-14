@@ -1025,6 +1025,39 @@ class FacilityAPITestCase(APITestCase):
             },
         )
 
+    def set_stored_pin(self, pin_code):
+        dataset = self.facility1.dataset
+        dataset.extra_fields = {**(dataset.extra_fields or {}), "pin_code": pin_code}
+        dataset.save()
+
+    def get_facility_dataset(self):
+        response = self.client.get(
+            reverse("kolibri:core:facility-detail", kwargs={"pk": self.facility1.pk}),
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200)
+        return response.data["dataset"]
+
+    def test_learner_facility_read_masks_pin(self):
+        self.set_stored_pin("4729")
+        self.client.login(
+            username=self.user1.username,
+            password=DUMMY_PASSWORD,
+            facility=self.facility1,
+        )
+        dataset = self.get_facility_dataset()
+        self.assertEqual(dataset["extra_fields"]["pin_code"], "****")
+
+    def test_superuser_facility_read_includes_pin(self):
+        self.set_stored_pin("4729")
+        self.client.login(
+            username=self.superuser.username,
+            password=DUMMY_PASSWORD,
+            facility=self.facility1,
+        )
+        dataset = self.get_facility_dataset()
+        self.assertEqual(dataset["extra_fields"]["pin_code"], "4729")
+
     def test_facility_response_has_num_classrooms(self):
         self.client.login(
             username=self.user1.username,
@@ -1332,6 +1365,60 @@ class UserUpdateTestCase(APITestCase):
 
 
 @patch("kolibri.core.auth.viewsets.facility_user.cleanup_expired_deleted_users")
+class FacilityAdminWriteSuperuserTestCase(APITestCase):
+    databases = "__all__"
+
+    @classmethod
+    def setUpTestData(cls):
+        provision_device()
+        cls.facility = FacilityFactory.create()
+        cls.superuser = create_superuser(cls.facility)
+        cls.admin = FacilityUserFactory.create(facility=cls.facility)
+        cls.facility.add_admin(cls.admin)
+
+    def setUp(self):
+        self.client.login(
+            username=self.admin.username,
+            password=DUMMY_PASSWORD,
+            facility=self.facility,
+        )
+
+    def test_admin_cannot_change_superuser_password(self, mock_cleanup_task):
+        response = self.client.patch(
+            reverse(
+                "kolibri:core:facilityuser-detail", kwargs={"pk": self.superuser.pk}
+            ),
+            {"password": "attacker"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.superuser.refresh_from_db()
+        self.assertFalse(self.superuser.check_password("attacker"))
+
+    def test_admin_cannot_delete_superuser(self, mock_cleanup_task):
+        response = self.client.delete(
+            reverse(
+                "kolibri:core:facilityuser-detail", kwargs={"pk": self.superuser.pk}
+            )
+        )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertTrue(
+            models.FacilityUser.objects.filter(id=self.superuser.id).exists()
+        )
+
+    def test_admin_bulk_delete_skips_superuser(self, mock_cleanup_task):
+        learner = FacilityUserFactory.create(facility=self.facility)
+        self.client.delete(
+            reverse("kolibri:core:facilityuser-list")
+            + f"?by_ids={learner.id},{self.superuser.id}"
+        )
+        self.assertFalse(models.FacilityUser.objects.filter(id=learner.id).exists())
+        self.assertTrue(
+            models.FacilityUser.objects.filter(id=self.superuser.id).exists()
+        )
+
+
+@patch("kolibri.core.auth.viewsets.facility_user.cleanup_expired_deleted_users")
 class UserDeleteTestCase(APITestCase):
     databases = "__all__"
 
@@ -1594,6 +1681,378 @@ class UserDeleteTestCase(APITestCase):
         )
 
         self.assertEqual(response.status_code, 405)
+
+
+class BulkWritePermissionsTestCase(APITestCase):
+    databases = "__all__"
+
+    @classmethod
+    def setUpTestData(cls):
+        provision_device()
+        cls.facility = FacilityFactory.create()
+        cls.other_facility = FacilityFactory.create()
+        cls.superuser = create_superuser(cls.facility)
+        cls.admin = FacilityUserFactory.create(facility=cls.facility)
+        cls.facility.add_admin(cls.admin)
+        cls.other_admin = FacilityUserFactory.create(facility=cls.other_facility)
+        cls.other_facility.add_admin(cls.other_admin)
+        cls.coach = FacilityUserFactory.create(facility=cls.facility)
+        cls.learner = FacilityUserFactory.create(facility=cls.facility)
+        cls.classroom = ClassroomFactory.create(parent=cls.facility)
+        cls.classroom.add_coach(cls.coach)
+        cls.group = LearnerGroupFactory.create(parent=cls.classroom)
+        cls.users = [
+            FacilityUserFactory.create(facility=cls.facility) for _ in range(3)
+        ]
+        for user in cls.users:
+            cls.classroom.add_member(user)
+            cls.group.add_learner(user)
+        cls.deleted_users = [
+            FacilityUserFactory.create(facility=cls.facility, date_deleted=local_now())
+            for _ in range(3)
+        ]
+
+    def _login(self, user):
+        self.client.login(
+            username=user.username, password=DUMMY_PASSWORD, facility=user.facility
+        )
+
+    def _ids(self, objects):
+        return ",".join(str(obj.id) for obj in objects)
+
+    def _active_user_count(self):
+        return models.FacilityUser.objects.filter(
+            id__in=[user.id for user in [self.admin, self.learner, *self.users]]
+        ).count()
+
+    def _deleted_user_count(self):
+        return models.FacilityUser.soft_deleted_objects.filter(
+            id__in=[user.id for user in self.deleted_users]
+        ).count()
+
+    def test_anonymous_bulk_delete_users_deletes_nothing(self):
+        for query in (
+            "?search=",
+            "?search=user",
+            "?by_ids=" + self._ids([self.admin, self.learner, *self.users]),
+        ):
+            with self.subTest(query=query):
+                self.client.delete(reverse("kolibri:core:facilityuser-list") + query)
+                self.assertEqual(self._active_user_count(), 5)
+
+    def test_learner_bulk_delete_own_facility_admin_deletes_nothing(self):
+        self._login(self.learner)
+        self.client.delete(
+            reverse("kolibri:core:facilityuser-list") + "?by_ids=" + str(self.admin.id)
+        )
+        self.assertTrue(models.FacilityUser.objects.filter(id=self.admin.id).exists())
+
+    def test_other_facility_admin_bulk_delete_users_deletes_nothing(self):
+        self._login(self.other_admin)
+        self.client.delete(
+            reverse("kolibri:core:facilityuser-list")
+            + "?by_ids="
+            + self._ids(self.users)
+        )
+        self.assertEqual(self._active_user_count(), 5)
+
+    def test_facility_admin_bulk_delete_users(self):
+        self._login(self.admin)
+        response = self.client.delete(
+            reverse("kolibri:core:facilityuser-list")
+            + "?by_ids="
+            + self._ids(self.users)
+        )
+        self.assertEqual(response.status_code, 204)
+        self.assertFalse(
+            models.FacilityUser.objects.filter(
+                id__in=[user.id for user in self.users]
+            ).exists()
+        )
+
+    def test_other_facility_admin_bulk_delete_roles_keeps_admin_role(self):
+        self._login(self.other_admin)
+        self.client.delete(reverse("kolibri:core:role-list") + "?kind=admin")
+        self.assertTrue(
+            models.Role.objects.filter(
+                user=self.admin, collection=self.facility, kind=role_kinds.ADMIN
+            ).exists()
+        )
+
+    def test_anonymous_bulk_hard_delete_deletes_nothing(self):
+        self.client.delete(
+            reverse("kolibri:core:deletedfacilityuser-list")
+            + "?by_ids="
+            + self._ids(self.deleted_users)
+        )
+        self.assertEqual(self._deleted_user_count(), 3)
+
+    def test_anonymous_restore_restores_nothing(self):
+        self.client.post(
+            reverse("kolibri:core:deletedfacilityuser-restore")
+            + "?by_ids="
+            + self._ids(self.deleted_users)
+        )
+        self.assertEqual(self._deleted_user_count(), 3)
+
+    def test_other_facility_admin_restore_restores_nothing(self):
+        self._login(self.other_admin)
+        self.client.post(
+            reverse("kolibri:core:deletedfacilityuser-restore")
+            + "?by_ids="
+            + self._ids(self.deleted_users)
+        )
+        self.assertEqual(self._deleted_user_count(), 3)
+
+    def test_facility_admin_restore_users(self):
+        self._login(self.admin)
+        response = self.client.post(
+            reverse("kolibri:core:deletedfacilityuser-restore")
+            + "?by_ids="
+            + self._ids(self.deleted_users)
+        )
+        self.assertEqual(response.status_code, 204)
+        self.assertEqual(self._deleted_user_count(), 0)
+        self.assertEqual(
+            models.FacilityUser.objects.filter(
+                id__in=[user.id for user in self.deleted_users]
+            ).count(),
+            3,
+        )
+
+    @patch("kolibri.core.auth.viewsets.facility_user.cleanup_expired_deleted_users")
+    def test_facility_admin_bulk_hard_delete_users(self, mock_cleanup_task):
+        self._login(self.admin)
+        response = self.client.delete(
+            reverse("kolibri:core:deletedfacilityuser-list")
+            + "?by_ids="
+            + self._ids(self.deleted_users)
+        )
+        self.assertEqual(response.status_code, 204)
+        self.assertFalse(
+            models.FacilityUser.all_objects.filter(
+                id__in=[user.id for user in self.deleted_users]
+            ).exists()
+        )
+
+    def test_empty_filter_values_rejected(self):
+        self._login(self.superuser)
+        for method, url_name, query in (
+            ("delete", "facilityuser-list", "?search="),
+            ("delete", "facilityuser-list", "?search=,"),
+            ("delete", "facilityuser-list", "?by_ids="),
+            ("delete", "facilityuser-list", "?by_ids=&search="),
+            ("delete", "deletedfacilityuser-list", "?by_ids="),
+            ("post", "deletedfacilityuser-restore", "?by_ids="),
+            ("delete", "role-list", "?kind="),
+            ("delete", "membership-list", "?by_ids="),
+        ):
+            with self.subTest(url_name=url_name, query=query):
+                response = getattr(self.client, method)(
+                    reverse(f"kolibri:core:{url_name}") + query
+                )
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(self._active_user_count(), 5)
+                self.assertEqual(self._deleted_user_count(), 3)
+                self.assertTrue(models.Role.objects.filter(user=self.admin).exists())
+                self.assertEqual(
+                    models.Membership.objects.filter(
+                        user__in=self.users, collection=self.group
+                    ).count(),
+                    3,
+                )
+
+    def test_coach_bulk_delete_group_memberships(self):
+        self._login(self.coach)
+        response = self.client.delete(
+            reverse("kolibri:core:membership-list")
+            + f"?user_ids={self._ids(self.users)}&collection={self.group.id}"
+        )
+        self.assertEqual(response.status_code, 204)
+        self.assertFalse(
+            models.Membership.objects.filter(
+                user__in=self.users, collection=self.group
+            ).exists()
+        )
+        self.assertEqual(
+            models.Membership.objects.filter(
+                user__in=self.users, collection=self.classroom
+            ).count(),
+            3,
+        )
+
+    def test_coach_bulk_delete_classroom_memberships_deletes_nothing(self):
+        self._login(self.coach)
+        self.client.delete(
+            reverse("kolibri:core:membership-list") + f"?collection={self.classroom.id}"
+        )
+        self.assertEqual(
+            models.Membership.objects.filter(
+                user__in=self.users, collection=self.classroom
+            ).count(),
+            3,
+        )
+
+    def test_coach_bulk_delete_users_deletes_nothing(self):
+        self._login(self.coach)
+        self.client.delete(
+            reverse("kolibri:core:facilityuser-list")
+            + "?by_ids="
+            + self._ids([self.admin, self.learner, *self.users])
+        )
+        self.assertEqual(self._active_user_count(), 5)
+
+    def test_coach_bulk_delete_roles_deletes_nothing(self):
+        self._login(self.coach)
+        for kind in (role_kinds.ADMIN, role_kinds.COACH):
+            self.client.delete(reverse("kolibri:core:role-list") + f"?kind={kind}")
+        self.assertTrue(models.Role.objects.filter(user=self.admin).exists())
+        self.assertTrue(models.Role.objects.filter(user=self.coach).exists())
+
+    def test_coach_bulk_hard_delete_deletes_nothing(self):
+        self._login(self.coach)
+        self.client.delete(
+            reverse("kolibri:core:deletedfacilityuser-list")
+            + "?by_ids="
+            + self._ids(self.deleted_users)
+        )
+        self.assertEqual(self._deleted_user_count(), 3)
+
+    def test_coach_restore_restores_nothing(self):
+        self._login(self.coach)
+        self.client.post(
+            reverse("kolibri:core:deletedfacilityuser-restore")
+            + "?by_ids="
+            + self._ids(self.deleted_users)
+        )
+        self.assertEqual(self._deleted_user_count(), 3)
+
+    def test_other_facility_admin_bulk_hard_delete_deletes_nothing(self):
+        self._login(self.other_admin)
+        self.client.delete(
+            reverse("kolibri:core:deletedfacilityuser-list")
+            + "?by_ids="
+            + self._ids(self.deleted_users)
+        )
+        self.assertEqual(self._deleted_user_count(), 3)
+
+    def test_other_facility_admin_bulk_delete_memberships_deletes_nothing(self):
+        self._login(self.other_admin)
+        for collection in (self.classroom, self.group):
+            with self.subTest(collection=collection.kind):
+                self.client.delete(
+                    reverse("kolibri:core:membership-list")
+                    + f"?collection={collection.id}"
+                )
+                self.assertEqual(
+                    models.Membership.objects.filter(
+                        user__in=self.users, collection=collection
+                    ).count(),
+                    3,
+                )
+
+
+class CoachGroupManagementTestCase(APITestCase):
+    databases = "__all__"
+
+    @classmethod
+    def setUpTestData(cls):
+        provision_device()
+        cls.facility = FacilityFactory.create()
+        cls.classroom = ClassroomFactory.create(parent=cls.facility)
+        cls.coach = FacilityUserFactory.create(facility=cls.facility)
+        cls.classroom.add_coach(cls.coach)
+        cls.member = FacilityUserFactory.create(facility=cls.facility)
+        cls.new_member = FacilityUserFactory.create(facility=cls.facility)
+        cls.classroom.add_member(cls.member)
+        cls.classroom.add_member(cls.new_member)
+        cls.learner_group = LearnerGroupFactory.create(parent=cls.classroom)
+        cls.learner_group_membership = cls.learner_group.add_member(cls.member)
+        cls.adhoc_group = models.AdHocGroup.objects.create(
+            parent=cls.classroom, name="Ad hoc"
+        )
+        cls.adhoc_membership = cls.adhoc_group.add_member(cls.member)
+
+    def setUp(self):
+        self.client.login(
+            username=self.coach.username,
+            password=DUMMY_PASSWORD,
+            facility=self.facility,
+        )
+
+    def test_coach_can_write_learner_group(self):
+        response = self.client.post(
+            reverse("kolibri:core:learnergroup-list"),
+            {"name": "New group", "parent": self.classroom.id},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201)
+        response = self.client.patch(
+            reverse(
+                "kolibri:core:learnergroup-detail", kwargs={"pk": self.learner_group.id}
+            ),
+            {"name": "Renamed"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200)
+        response = self.client.delete(
+            reverse(
+                "kolibri:core:learnergroup-detail", kwargs={"pk": self.learner_group.id}
+            )
+        )
+        self.assertEqual(response.status_code, 204)
+
+    def test_coach_can_write_learner_group_membership(self):
+        response = self.client.post(
+            reverse("kolibri:core:membership-list"),
+            {"user": self.new_member.id, "collection": self.learner_group.id},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201)
+        response = self.client.delete(
+            reverse(
+                "kolibri:core:membership-detail",
+                kwargs={"pk": self.learner_group_membership.id},
+            )
+        )
+        self.assertEqual(response.status_code, 204)
+        response = self.client.delete(
+            reverse("kolibri:core:membership-list")
+            + f"?collection={self.learner_group.id}"
+        )
+        self.assertEqual(response.status_code, 204)
+        self.assertFalse(
+            models.Membership.objects.filter(collection=self.learner_group).exists()
+        )
+
+    def test_coach_cannot_create_adhoc_group_membership(self):
+        response = self.client.post(
+            reverse("kolibri:core:membership-list"),
+            {"user": self.new_member.id, "collection": self.adhoc_group.id},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(
+            models.Membership.objects.filter(
+                user=self.new_member, collection=self.adhoc_group
+            ).exists()
+        )
+
+    def test_coach_cannot_delete_adhoc_group_membership(self):
+        response = self.client.delete(
+            reverse(
+                "kolibri:core:membership-detail",
+                kwargs={"pk": self.adhoc_membership.id},
+            )
+        )
+        self.assertEqual(response.status_code, 403)
+        self.client.delete(
+            reverse("kolibri:core:membership-list")
+            + f"?collection={self.adhoc_group.id}"
+        )
+        self.assertTrue(
+            models.Membership.objects.filter(id=self.adhoc_membership.id).exists()
+        )
 
 
 class UserRetrieveTestCase(APITestCase):
@@ -2863,6 +3322,90 @@ class FacilityDatasetAPITestCase(APITestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data["extra_fields"]["pin_code"], None)
+
+    def set_stored_pin(self, pin_code):
+        dataset = self.facility.dataset
+        dataset.extra_fields = {**(dataset.extra_fields or {}), "pin_code": pin_code}
+        dataset.save()
+
+    def stored_pin(self):
+        self.facility.dataset.refresh_from_db()
+        return self.facility.dataset.extra_fields.get("pin_code")
+
+    def patch_pin(self, payload):
+        return self.client.patch(
+            reverse(
+                "kolibri:core:facilitydataset-update-pin",
+                kwargs={"pk": self.facility.dataset_id},
+            ),
+            payload,
+            format="json",
+        )
+
+    def test_anonymous_cannot_change_pin(self):
+        self.set_stored_pin("4729")
+        response = self.patch_pin({"pin_code": "0000"})
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(self.stored_pin(), "4729")
+
+    def test_anonymous_cannot_unset_pin(self):
+        self.set_stored_pin("4729")
+        response = self.patch_pin({})
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(self.stored_pin(), "4729")
+
+    def test_learner_cannot_change_pin(self):
+        self.set_stored_pin("4729")
+        self.client.login(username=self.user.username, password=DUMMY_PASSWORD)
+        response = self.patch_pin({"pin_code": "0000"})
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(self.stored_pin(), "4729")
+
+    def test_other_facility_admin_cannot_change_pin(self):
+        self.set_stored_pin("4729")
+        other_admin = FacilityUserFactory.create(facility=self.facility2)
+        self.facility2.add_admin(other_admin)
+        self.client.login(username=other_admin.username, password=DUMMY_PASSWORD)
+        response = self.patch_pin({"pin_code": "0000"})
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(self.stored_pin(), "4729")
+
+    def test_facility_admin_can_change_pin(self):
+        self.set_stored_pin("4729")
+        self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
+        response = self.patch_pin({"pin_code": "0000"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.stored_pin(), "0000")
+
+    def get_own_dataset(self):
+        response = self.client.get(
+            reverse("kolibri:core:facilitydataset-list"),
+            {"facility_id": self.facility.id},
+        )
+        self.assertEqual(response.status_code, 200)
+        return response.data[0]
+
+    def test_anonymous_read_masks_pin(self):
+        self.set_stored_pin("4729")
+        dataset = self.get_own_dataset()
+        self.assertEqual(dataset["extra_fields"]["pin_code"], "****")
+
+    def test_learner_read_masks_pin(self):
+        self.set_stored_pin("4729")
+        self.client.login(username=self.user.username, password=DUMMY_PASSWORD)
+        dataset = self.get_own_dataset()
+        self.assertEqual(dataset["extra_fields"]["pin_code"], "****")
+
+    def test_facility_admin_read_includes_pin(self):
+        self.set_stored_pin("4729")
+        self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
+        dataset = self.get_own_dataset()
+        self.assertEqual(dataset["extra_fields"]["pin_code"], "4729")
+
+    def test_anonymous_read_leaves_unset_pin_empty(self):
+        self.set_stored_pin(None)
+        dataset = self.get_own_dataset()
+        self.assertIsNone(dataset["extra_fields"]["pin_code"])
 
 
 class SaveFacilityLoginSettingsAPITestCase(APITestCase):

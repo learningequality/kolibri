@@ -22,6 +22,7 @@ from kolibri.core.auth.constants.morango_sync import State as FacilitySyncState
 from kolibri.core.auth.models import Facility
 from kolibri.core.auth.models import FacilityDataset
 from kolibri.core.auth.models import FacilityUser
+from kolibri.core.auth.models import KolibriAnonymousUser
 from kolibri.core.auth.tasks import cleanup_expired_deleted_users
 from kolibri.core.auth.tasks import cleanupsync
 from kolibri.core.auth.tasks import CleanUpSyncsValidator
@@ -173,6 +174,32 @@ class FacilityTasksAPITestCase(APITestCase):
         self.assertEqual(
             mock_job_storage.enqueue_job.call_args_list[0][0][0].job_id,
             kdp_sync_job_id(self.facility.id),
+        )
+
+    def test_startimportusersfromcsv_runs_as_the_requesting_user(
+        self, mock_job_storage
+    ):
+        mock_job_storage.enqueue_job.return_value = 123
+        mock_job_storage.get_job.return_value = fake_job(job_id=123)
+        mock_job_storage.get_orm_job.return_value = dummy_orm_job_data
+        filepath = private_storage.save("temp/users.csv", ContentFile(b"username\n"))
+        self.addCleanup(private_storage.delete, filepath)
+
+        response = self.client.post(
+            reverse("kolibri:core:task-list"),
+            {
+                "type": "kolibri.core.auth.tasks.importusersfromcsv",
+                "csvfilename": os.path.basename(filepath),
+                "facility": self.facility.id,
+                "locale": "en",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(
+            mock_job_storage.enqueue_job.call_args_list[0][0][0].kwargs["userid"],
+            self.superuser.id,
         )
 
     def test_startdataportalbulksync(self, mock_job_storage):
@@ -469,6 +496,23 @@ class FacilityTaskHelperTestCase(TestCase):
                 }
             ).is_valid(raise_exception=True)
 
+    def test_import_users_without_a_signed_in_user__validation_error(self):
+        filepath = private_storage.save("temp/users.csv", ContentFile(b"username\n"))
+        self.addCleanup(private_storage.delete, filepath)
+        for context in ({}, {"user": KolibriAnonymousUser()}):
+            with self.subTest(context=context), self.assertRaises(
+                serializers.ValidationError
+            ):
+                ImportUsersFromCSVValidator(
+                    data={
+                        "type": "kolibri.core.auth.tasks.importusersfromcsv",
+                        "csvfilename": os.path.basename(filepath),
+                        "facility": self.facility.id,
+                        "locale": "en",
+                    },
+                    context=context,
+                ).is_valid(raise_exception=True)
+
     def test_validate_require_sync_session_id_for_resume(self):
         with self.assertRaises(serializers.ValidationError):
             SyncJobValidator(
@@ -524,7 +568,12 @@ class FacilityTaskHelperTestCase(TestCase):
                 "facility": self.facility.id,
                 "locale": "en",
                 "csvfilename": os.path.basename(filepath),
-            }
+            },
+            context={
+                "user": FacilityUser.objects.create(
+                    username="admin", facility=self.facility
+                )
+            },
         )
         validator.is_valid(raise_exception=True)
         self.assertEqual(validator.validated_data["args"], [filepath])

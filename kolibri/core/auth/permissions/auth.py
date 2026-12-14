@@ -2,16 +2,18 @@
 The permissions classes in this module define the specific permissions that govern access to the models in the auth app.
 """
 
+from django.db.models import F
 from django.db.models import Q
 
-from ..constants.collection_kinds import ADHOCLEARNERSGROUP
 from ..constants.collection_kinds import FACILITY
 from ..constants.collection_kinds import LEARNERGROUP
 from ..constants.role_kinds import ADMIN
 from ..constants.role_kinds import COACH
 from .base import BasePermissions
 from .base import q_none
+from .base import role_filter
 from .base import RoleBasedPermissions
+from .general import AllowAll
 from .general import DenyAll
 
 
@@ -51,6 +53,9 @@ class CollectionSpecificRoleBasedPermissions(RoleBasedPermissions):
             return False
         # for non-Facility Collections, defer to the roles to determine delete permissions
         return super().user_can_update_object(user, obj.parent)
+
+    def deletable_by_user_filter(self, user):
+        return self.updatable_by_user_filter(user) & ~Q(kind=FACILITY)
 
 
 class AnyUserCanReadFacilities(DenyAll):
@@ -105,6 +110,25 @@ class FacilityAdminCanEditForOwnFacilityDataset(BasePermissions):
     def readable_by_user_filter(self, user):
         return q_none
 
+    def updatable_by_user_filter(self, user):
+        if self._user_is_admin_for_related_facility(user):
+            return Q(id=user.dataset_id)
+        return q_none
+
+
+class OnlySuperusersCanWriteSuperusers(AllowAll):
+    def user_can_update_object(self, user, obj):
+        return not obj.is_superuser
+
+    def user_can_delete_object(self, user, obj):
+        return not obj.is_superuser
+
+    def updatable_by_user_filter(self, user):
+        return ~Q(devicepermissions__is_superuser=True)
+
+    def deletable_by_user_filter(self, user):
+        return ~Q(devicepermissions__is_superuser=True)
+
 
 class AllCanReadFacilityDataset(BasePermissions):
     """
@@ -130,9 +154,9 @@ class AllCanReadFacilityDataset(BasePermissions):
 class CoachesCanManageGroupsForTheirClasses(BasePermissions):
     def _user_is_coach_for_classroom(self, user, obj):
         # make sure the target object is a group and user is a coach for the group's classroom
-        return (
-            obj.kind == LEARNERGROUP or obj.kind == ADHOCLEARNERSGROUP
-        ) and user.has_role_for_collection(COACH, obj.parent)
+        return obj.kind == LEARNERGROUP and user.has_role_for_collection(
+            COACH, obj.parent
+        )
 
     def user_can_create_object(self, user, obj):
         return self._user_is_coach_for_classroom(user, obj)
@@ -149,13 +173,22 @@ class CoachesCanManageGroupsForTheirClasses(BasePermissions):
     def readable_by_user_filter(self, user):
         return q_none
 
+    def _coached_groups_filter(self, user):
+        return Q(kind=LEARNERGROUP) & role_filter(
+            user, (COACH,), "parent", "parent__parent"
+        )
+
+    def updatable_by_user_filter(self, user):
+        return self._coached_groups_filter(user)
+
+    def deletable_by_user_filter(self, user):
+        return self._coached_groups_filter(user)
+
 
 class CoachesCanManageMembershipsForTheirGroups(BasePermissions):
     def _user_is_coach_for_group(self, user, group):
         # make sure the target object is a group and user is a coach for the group
-        return (
-            group.kind == LEARNERGROUP or group.kind == ADHOCLEARNERSGROUP
-        ) and user.has_role_for_collection(COACH, group)
+        return group.kind == LEARNERGROUP and user.has_role_for_collection(COACH, group)
 
     def _user_should_be_able_to_manage(self, user, obj):
         # Requesting user must be a coach for the group
@@ -179,3 +212,10 @@ class CoachesCanManageMembershipsForTheirGroups(BasePermissions):
 
     def readable_by_user_filter(self, user):
         return q_none
+
+    def deletable_by_user_filter(self, user):
+        return (
+            Q(collection__kind=LEARNERGROUP)
+            & role_filter(user, (COACH,), "collection", "collection__parent")
+            & Q(user__memberships__collection_id=F("collection__parent_id"))
+        )

@@ -26,6 +26,8 @@ class BasePermissions:
         - `user_can_delete_object`
     - The queryset-filtering `readable_by_user_filter` method, which takes in a queryset and returns a queryset
       filtered down to just objects that should be readable by the user.
+    - The queryset-filtering `updatable_by_user_filter` and `deletable_by_user_filter` methods, which return
+      Q objects for the objects the user may update or delete. These default to matching nothing.
 
     """
 
@@ -60,6 +62,12 @@ class BasePermissions:
             "Override `readable_by_user_filter` in your permission class before you use it."
         )
 
+    def updatable_by_user_filter(self, user):
+        return q_none
+
+    def deletable_by_user_filter(self, user):
+        return q_none
+
     def __or__(self, other):
         """
         Allow two instances of BasePermission to be joined together with "|", which returns a permissions class
@@ -73,6 +81,55 @@ class BasePermissions:
         that grants permission for an object when *both* of the instances grant permission for that object.
         """
         return PermissionsFromAll(self, other)
+
+
+def role_filter(
+    user, kinds, collection_field, parent_collection_field, dataset_field="dataset_id"
+):
+    # Cycle: auth.models imports this module.
+    from kolibri.core.auth.models import Role  # noqa: PLC0415
+
+    if user.is_anonymous or not kinds:
+        return q_none
+
+    roles = list(
+        Role.objects.filter(user=user.id, kind__in=kinds)
+        .values("collection_id", "kind")
+        .order_by()
+    )
+    # If the user has any of these roles at the facility level, then we know they have
+    # this permission for anything in the facility.
+    if any(r["collection_id"] == user.facility_id for r in roles):
+        # Everything in the facility shares the same dataset_id so use this for quick filtering.
+        return Q(**{dataset_field: user.dataset_id})
+
+    # If we've got to this point, we've already checked for facility admins, and we currently only allow
+    # admins to be set at the facility level, so if we're not allowing coaches here, we can return none
+    if role_kinds.COACH not in kinds:
+        return q_none
+
+    # Use this to default to an empty queryset, equivalent to doing queryset.none() if there are no applicable
+    # roles in the query below.
+    # Django is also seemingly smart enough to know that this would resolve to nothing, and does not bother
+    # doing a query in this case.
+    q_filter = q_none
+
+    # User is not a facility admin or a class admin. Find the classes for which they are coaches.
+    collection_ids = [
+        r["collection_id"] for r in roles if r["kind"] == role_kinds.COACH
+    ]
+
+    if collection_ids:
+        # Filter the queryset based on the field that identifies
+        # which collection an object is associated with.
+        q_filter = Q(
+            Q(**{f"{collection_field}__in": collection_ids})
+            | Q(**{f"{parent_collection_field}__in": collection_ids})
+        )
+        # Also filter by the parents of collections, so that objects associated with LearnerGroup
+        # or AdHocGroups will also be readable by those with coach permissions on the parent Classroom
+
+    return q_filter
 
 
 class RoleBasedPermissions(BasePermissions):
@@ -173,54 +230,28 @@ class RoleBasedPermissions(BasePermissions):
         return user.has_role_for(roles, target_object)
 
     def readable_by_user_filter(self, user):
-        # Cycle: auth.models imports this module.
-        from kolibri.core.auth.models import Role  # noqa: PLC0415
+        return self._role_filter(user, self.can_be_read_by)
 
-        if user.is_anonymous:
-            return q_none
+    def updatable_by_user_filter(self, user):
+        return self._role_filter(user, self.can_be_updated_by)
 
-        roles = list(
-            Role.objects.filter(user=user.id, kind__in=self.can_be_read_by)
-            .values("collection_id", "kind")
-            .order_by()
-        )
-        # If the user has any of the can_be_read_by roles at the facility level, then we know they can read
-        # anything in the facility.
-        if any(r["collection_id"] == user.facility_id for r in roles):
-            # Everything in the facility shares the same dataset_id so use this for quick filtering.
-            if self.is_syncable:
-                # If it is a syncable model then it will have a dataset_id
-                return Q(dataset_id=user.dataset_id)
+    def deletable_by_user_filter(self, user):
+        return self._role_filter(user, self.can_be_deleted_by)
+
+    def _role_filter(self, user, kinds):
+        if self.is_syncable:
+            # If it is a syncable model then it will have a dataset_id
+            dataset_field = "dataset_id"
+        else:
             # If it is not syncable, then reference the dataset_id from the target_field
-            return Q(**{f"{self.target_field}__dataset_id": user.dataset_id})
-
-        # If we've got to this point, we've already checked for facility admins, and we currently only allow
-        # admins to be set at the facility level, so if we're not allowing coaches to read this, we can return none
-        if role_kinds.COACH not in self.can_be_read_by:
-            return q_none
-
-        # Use this to default to an empty queryset, equivalent to doing queryset.none() if there are no applicable
-        # roles in the query below.
-        # Django is also seemingly smart enough to know that this would resolve to nothing, and does not bother
-        # doing a query in this case.
-        q_filter = q_none
-
-        # User is not a facility admin or a class admin. Find the classes for which they are coaches.
-        collection_ids = [
-            r["collection_id"] for r in roles if r["kind"] == role_kinds.COACH
-        ]
-
-        if collection_ids:
-            # Filter the queryset based on the field that identifies
-            # which collection an object is associated with.
-            q_filter = Q(
-                Q(**{f"{self.collection_field}__in": collection_ids})
-                | Q(**{f"{self.parent_collection_field}__in": collection_ids})
-            )
-            # Also filter by the parents of collections, so that objects associated with LearnerGroup
-            # or AdHocGroups will also be readable by those with coach permissions on the parent Classroom
-
-        return q_filter
+            dataset_field = f"{self.target_field}__dataset_id"
+        return role_filter(
+            user,
+            kinds,
+            self.collection_field,
+            self.parent_collection_field,
+            dataset_field,
+        )
 
 
 ####################################################################################################################
@@ -265,12 +296,21 @@ class PermissionsFromAny(BasePermissions):
     def user_can_delete_object(self, user, obj):
         return self._permissions_from_any(user, obj, "user_can_delete_object")
 
-    def readable_by_user_filter(self, user):
+    def _filter_from_any(self, user, method_name):
         # call each of the children permissions instances in turn, performing an "OR" on the filters
         union_filter = q_none
         for perm in self.perms:
-            union_filter = union_filter | perm.readable_by_user_filter(user)
+            union_filter = union_filter | getattr(perm, method_name)(user)
         return union_filter
+
+    def readable_by_user_filter(self, user):
+        return self._filter_from_any(user, "readable_by_user_filter")
+
+    def updatable_by_user_filter(self, user):
+        return self._filter_from_any(user, "updatable_by_user_filter")
+
+    def deletable_by_user_filter(self, user):
+        return self._filter_from_any(user, "deletable_by_user_filter")
 
 
 class PermissionsFromAll(BasePermissions):
@@ -310,14 +350,21 @@ class PermissionsFromAll(BasePermissions):
     def user_can_delete_object(self, user, obj):
         return self._permissions_from_all(user, obj, "user_can_delete_object")
 
-    def readable_by_user_filter(self, user):
+    def _filter_from_all(self, user, method_name):
         # call each of the children permissions instances in turn, conjoining each filter
         intersection_filter = Q()
         for perm in self.perms:
-            intersection_filter = intersection_filter & perm.readable_by_user_filter(
-                user
-            )
+            intersection_filter = intersection_filter & getattr(perm, method_name)(user)
         return intersection_filter
+
+    def readable_by_user_filter(self, user):
+        return self._filter_from_all(user, "readable_by_user_filter")
+
+    def updatable_by_user_filter(self, user):
+        return self._filter_from_all(user, "updatable_by_user_filter")
+
+    def deletable_by_user_filter(self, user):
+        return self._filter_from_all(user, "deletable_by_user_filter")
 
 
 # helper functions

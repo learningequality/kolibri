@@ -93,6 +93,18 @@ def setup_device():
     return facility, superuser
 
 
+def assert_filter_matches_object_check(
+    testcase, users, queryset, filter_method, check_method
+):
+    for label, user in users.items():
+        with testcase.subTest(model=queryset.model.__name__, user=label):
+            expected = {obj.pk for obj in queryset if getattr(user, check_method)(obj)}
+            actual = set(
+                getattr(user, filter_method)(queryset).values_list("pk", flat=True)
+            )
+            testcase.assertSetEqual(expected, actual)
+
+
 def enable_picture_password(facility):
     dataset = facility.dataset
     dataset.learner_can_login_with_no_password = True

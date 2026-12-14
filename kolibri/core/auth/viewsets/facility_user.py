@@ -492,10 +492,12 @@ class FacilityUserViewSet(ValuesViewset, BulkDeleteMixin):
         # Bulk deletion
         return self.bulk_destroy(request, *args, **kwargs)
 
-    def perform_bulk_destroy(self, objects):
+    def check_bulk_destroy(self, queryset):
         # Prevents superuser self-deletion during bulk operations (#13483).
-        if objects.filter(id=self.request.user.id).exists():
+        if queryset.filter(id=self.request.user.id).exists():
             raise PermissionDenied("Super user cannot delete self")
+
+    def perform_bulk_destroy(self, objects):
         objects.update(date_deleted=now())
 
     def perform_update(self, serializer):
@@ -540,7 +542,7 @@ class DeletedFacilityUserViewSet(
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        users = self.filter_queryset(self.get_queryset())
+        users = request.user.filter_updatable(self.filter_queryset(self.get_queryset()))
         if not users.exists():
             raise Http404("No deleted users found to restore.")
 

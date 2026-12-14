@@ -32,6 +32,7 @@ from ..permissions import KolibriAuthPermissionsFilter
 from ..utils.picture_passwords import are_picture_passwords_exhausted
 from ..utils.picture_passwords import get_learner_count
 from .facility_dataset import FacilityDatasetSerializer
+from .facility_dataset import mask_pin_codes
 
 logger = logging.getLogger(__name__)
 
@@ -171,6 +172,10 @@ class FacilityViewSet(ValuesViewset):
                 )
             )
         )
+
+    def consolidate(self, items, queryset):
+        mask_pin_codes(self.request.user, [item["dataset"] for item in items])
+        return items
 
     @decorators.action(methods=["post"], detail=False, permission_classes=[IsSuperuser])
     def create_facility(self, request):

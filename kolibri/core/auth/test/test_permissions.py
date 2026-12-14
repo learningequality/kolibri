@@ -7,6 +7,7 @@ from django.test import TestCase
 from kolibri.core.device.models import DevicePermissions
 
 from ..constants import role_kinds
+from ..models import AdHocGroup
 from ..models import Classroom
 from ..models import Facility
 from ..models import FacilityDataset
@@ -499,6 +500,44 @@ class LearnerGroupPermissionsTestCase(TestCase):
         )
 
 
+class AdHocGroupPermissionsTestCase(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.data = create_dummy_facility_data()
+        cls.classroom = cls.data["classrooms"][0]
+        cls.learner = cls.data["learners_one_group"][0][0]
+        cls.adhoc_group = AdHocGroup.objects.create(parent=cls.classroom)
+        cls.membership = cls.adhoc_group.add_member(cls.learner)
+        cls.coaches = [cls.data["classroom_coaches"][0], cls.data["facility_coach"]]
+
+    def test_coaches_cannot_write_adhoc_group(self):
+        new_adhoc_group_data = {"name": "Ad hoc", "parent": self.classroom}
+        for coach in self.coaches:
+            with self.subTest(coach=coach.username):
+                self.assertFalse(coach.can_create(AdHocGroup, new_adhoc_group_data))
+                self.assertFalse(coach.can_update(self.adhoc_group))
+                self.assertFalse(coach.can_delete(self.adhoc_group))
+
+    def test_coaches_cannot_write_adhoc_group_membership(self):
+        new_membership_data = {
+            "user": self.data["learner_all_groups"],
+            "collection": self.adhoc_group,
+        }
+        for coach in self.coaches:
+            with self.subTest(coach=coach.username):
+                self.assertFalse(coach.can_create(Membership, new_membership_data))
+                self.assertFalse(coach.can_delete(self.membership))
+
+    def test_facility_admin_can_write_adhoc_group(self):
+        admin = self.data["facility_admin"]
+        self.assertTrue(
+            admin.can_create(AdHocGroup, {"name": "Ad hoc", "parent": self.classroom})
+        )
+        self.assertTrue(admin.can_update(self.adhoc_group))
+        self.assertTrue(admin.can_delete(self.adhoc_group))
+        self.assertTrue(admin.can_delete(self.membership))
+
+
 class FacilityUserPermissionsTestCase(TestCase):
     """
     Tests of permissions for reading/modifying FacilityUser instances
@@ -801,6 +840,25 @@ class SuperuserPermissionsTestCase(TestCase):
             )
         )
         self.assertFalse(self.anon_user.can_delete(self.superuser.devicepermissions))
+
+    def test_non_superusers_cannot_update_or_delete_superuser(self):
+        users = FacilityUser.objects.filter(id=self.superuser.id)
+        for user in [
+            self.data["facility_admin"],
+            self.data["facility_coach"],
+            self.own_classroom_coach,
+            self.member,
+            self.anon_user,
+        ]:
+            with self.subTest(user=user):
+                self.assertFalse(user.can_update(self.superuser))
+                self.assertFalse(user.can_delete(self.superuser))
+                self.assertFalse(user.filter_updatable(users).exists())
+                self.assertFalse(user.filter_deletable(users).exists())
+
+    def test_superuser_can_update_and_delete_other_superuser(self):
+        self.assertTrue(self.superuser.can_update(self.superuser2))
+        self.assertTrue(self.superuser.can_delete(self.superuser2))
 
     def test_superuser_can_do_anything_to_other_devicepermission(self):
         """Superuser can do anything to DevicePermissions"""

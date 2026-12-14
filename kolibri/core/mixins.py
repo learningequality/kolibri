@@ -13,6 +13,7 @@ from django.db.models import ManyToManyField
 from django.db.models import Q
 from django.db.models import QuerySet
 from django.db.models.lookups import In
+from django_filters.constants import EMPTY_VALUES
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import filters
 from rest_framework import status
@@ -69,35 +70,43 @@ class BulkDeleteMixin:
         """
         Hook to ensure that the bulk destroy should be allowed.
         By default this checks that the destroy is only applied to
-        filtered querysets.
+        querysets narrowed by a non-empty filter value.
         """
-        qs = self.get_queryset()
-        filter_fields = set()
+        return any(
+            self._backend_narrows_queryset(backend_class())
+            for backend_class in self.filter_backends
+        )
 
-        for backend in list(self.filter_backends):
-            if issubclass(backend, DjangoFilterBackend):
-                filterset_class = backend.get_filterset_class(backend, self, qs)
-                if filterset_class:
-                    filter_fields.update(filterset_class.get_fields().keys())
-
-            if issubclass(backend, filters.SearchFilter):
-                search_param = backend.search_param
-                if search_param:
-                    filter_fields.add(search_param)
-
-        # Only let a bulk destroy if the queryset is being filtered by a valid filter_field parameter
-        return any(key in filter_fields for key in self.request.query_params)
+    def _backend_narrows_queryset(self, backend):
+        if isinstance(backend, DjangoFilterBackend):
+            filterset = backend.get_filterset(self.request, self.get_queryset(), self)
+            return (
+                filterset is not None
+                and filterset.is_valid()
+                and any(
+                    value not in EMPTY_VALUES
+                    for value in filterset.form.cleaned_data.values()
+                )
+            )
+        if isinstance(backend, filters.SearchFilter):
+            return bool(
+                backend.get_search_fields(self, self.request)
+                and backend.get_search_terms(self.request)
+            )
+        return False
 
     def bulk_destroy(self, request, *args, **kwargs):
-        qs = self.get_queryset()
-
-        filtered = self.filter_queryset(qs)
         if not self.allow_bulk_destroy():
             return Response(status=status.HTTP_400_BAD_REQUEST)
 
-        self.perform_bulk_destroy(filtered)
+        filtered = self.filter_queryset(self.get_queryset())
+        self.check_bulk_destroy(filtered)
+        self.perform_bulk_destroy(request.user.filter_deletable(filtered))
 
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+    def check_bulk_destroy(self, queryset):
+        pass
 
     def perform_destroy(self, instance):
         instance.delete()

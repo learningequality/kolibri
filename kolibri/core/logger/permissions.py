@@ -28,3 +28,6 @@ class AnyoneCanWriteAnonymousLogs(BasePermissions):
 
     def readable_by_user_filter(self, user):
         return q_none
+
+    def updatable_by_user_filter(self, user):
+        return q_none

@@ -65,6 +65,7 @@ FILE_WRITE_ERROR = 9
 REQUIRED_PASSWORD = 10
 NON_EXISTENT_UUID = 11
 INVALID_UUID = 12
+UPDATE_NOT_PERMITTED = 13
 
 MESSAGES = {
     UNEXPECTED_EXCEPTION: pgettext_lazy(
@@ -101,6 +102,9 @@ MESSAGES = {
         "Cannot update user with ID: '{}' because no user with that database ID exists in this facility"
     ),
     INVALID_UUID: _("Database ID is not valid"),
+    UPDATE_NOT_PERMITTED: _(
+        "You do not have permission to change the user with ID: '{}'"
+    ),
 }
 
 # Validators ###
@@ -603,6 +607,21 @@ class Command(AsyncCommand):
                         per_line_errors.append(error)
                         continue
                 if self.compare_fields(user_obj, values):
+                    if self.executing_user and not self.executing_user.can_update(
+                        user_obj
+                    ):
+                        per_line_errors.append(
+                            {
+                                "row": users[user]["position"],
+                                "username": user,
+                                "message": MESSAGES[UPDATE_NOT_PERMITTED].format(
+                                    values["uuid"]
+                                ),
+                                "field": "UUID",
+                                "value": values["uuid"],
+                            }
+                        )
+                        continue
                     update_users.append(user_obj)
             else:
                 # If UUID is not specified, check for a username clash
@@ -749,6 +768,8 @@ class Command(AsyncCommand):
         users_to_delete = FacilityUser.all_objects.filter(
             facility=self.default_facility
         ).exclude(id__in=users_not_to_delete)
+        if self.executing_user:
+            users_to_delete = self.executing_user.filter_deletable(users_to_delete)
         # Classes not included in the csv will be cleared of users,
         # but not deleted to keep possible lessons and quizzes created for them:
         classes_not_to_clear = [c.id for c in update_classes]
@@ -879,6 +900,11 @@ class Command(AsyncCommand):
 
     def handle_async(self, *args, **options):
         self.default_facility = self.get_facility(options)
+        self.executing_user = (
+            FacilityUser.objects.get(id=options["userid"])
+            if options["userid"]
+            else None
+        )
 
         storage_filepath = None
         local_filepath = None

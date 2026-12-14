@@ -6,8 +6,11 @@ from django.test.client import RequestFactory
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import serializers
 from rest_framework import status
+from rest_framework.test import force_authenticate
 from rest_framework.viewsets import ModelViewSet
 
+from kolibri.core.auth.models import Facility
+from kolibri.core.auth.test.helpers import create_superuser
 from kolibri.core.content.models import Language
 from kolibri.core.mixins import BulkCreateMixin
 from kolibri.core.mixins import BulkDeleteMixin
@@ -105,9 +108,30 @@ class TestBulkAPIMixins(TestCase):
         view = BulkDeleteView.as_view({"delete": "bulk_destroy"})
         Language.objects.create(**self.lang1)
         Language.objects.create(**self.lang2)
+        superuser = create_superuser(Facility.objects.create())
+        request = self.request.delete("?id=" + self.lang1["id"])
+        force_authenticate(request, user=superuser)
+
+        response = view(request)
+
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertEqual(Language.objects.count(), 1)
+        self.assertEqual(Language.objects.get().id, self.lang2["id"])
+
+    def test_delete_filtered_without_permission(self):
+        view = BulkDeleteView.as_view({"delete": "bulk_destroy"})
+        Language.objects.create(**self.lang1)
 
         response = view(self.request.delete("?id=" + self.lang1["id"]))
 
         self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
         self.assertEqual(Language.objects.count(), 1)
-        self.assertEqual(Language.objects.get().id, self.lang2["id"])
+
+    def test_delete_empty_filter_value(self):
+        view = BulkDeleteView.as_view({"delete": "bulk_destroy"})
+        Language.objects.create(**self.lang1)
+
+        response = view(self.request.delete("?id="))
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(Language.objects.count(), 1)

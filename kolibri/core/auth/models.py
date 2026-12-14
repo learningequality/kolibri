@@ -86,6 +86,7 @@ from .permissions.auth import CoachesCanManageGroupsForTheirClasses
 from .permissions.auth import CoachesCanManageMembershipsForTheirGroups
 from .permissions.auth import CollectionSpecificRoleBasedPermissions
 from .permissions.auth import FacilityAdminCanEditForOwnFacilityDataset
+from .permissions.auth import OnlySuperusersCanWriteSuperusers
 from .permissions.base import BasePermissions
 from .permissions.base import RoleBasedPermissions
 from .permissions.general import IsAdminForOwnFacility
@@ -194,6 +195,14 @@ dataset_cache = DatasetCache()
 
 def _has_permissions_class(obj):
     return hasattr(obj, "permissions") and isinstance(obj.permissions, BasePermissions)
+
+
+def _filter_by_permissions(user, queryset, filter_method):
+    if _has_permissions_class(queryset.model):
+        return queryset.filter(
+            getattr(queryset.model.permissions, filter_method)(user)
+        ).distinct()
+    return queryset.none()
 
 
 class FacilityDataSyncableModel(SyncableModel):
@@ -649,7 +658,29 @@ class KolibriBaseUserMixin:
         :return: Filtered ``QuerySet`` including only elements that are readable by this user.
         """
         raise NotImplementedError(
-            "Subclasses of KolibriBaseUserMixin must override the `can_delete` method."
+            "Subclasses of KolibriBaseUserMixin must override the `filter_readable` method."
+        )
+
+    def filter_updatable(self, queryset):
+        """
+        Filters a queryset down to only the elements that this user should have permission to update.
+
+        :param queryset: A ``QuerySet`` instance that the filtering should be applied to.
+        :return: Filtered ``QuerySet`` including only elements that are updatable by this user.
+        """
+        raise NotImplementedError(
+            "Subclasses of KolibriBaseUserMixin must override the `filter_updatable` method."
+        )
+
+    def filter_deletable(self, queryset):
+        """
+        Filters a queryset down to only the elements that this user should have permission to delete.
+
+        :param queryset: A ``QuerySet`` instance that the filtering should be applied to.
+        :return: Filtered ``QuerySet`` including only elements that are deletable by this user.
+        """
+        raise NotImplementedError(
+            "Subclasses of KolibriBaseUserMixin must override the `filter_deletable` method."
         )
 
 
@@ -709,11 +740,13 @@ class KolibriAnonymousUser(AnonymousUser, KolibriBaseUserMixin):
 
     def filter_readable(self, queryset):
         # check the object permissions, if available, just in case permissions are granted to anon users
-        if _has_permissions_class(queryset.model):
-            return queryset.filter(
-                queryset.model.permissions.readable_by_user_filter(self)
-            ).distinct()
-        return queryset.none()
+        return _filter_by_permissions(self, queryset, "readable_by_user_filter")
+
+    def filter_updatable(self, queryset):
+        return _filter_by_permissions(self, queryset, "updatable_by_user_filter")
+
+    def filter_deletable(self, queryset):
+        return _filter_by_permissions(self, queryset, "deletable_by_user_filter")
 
 
 class FacilityUserQuerySet(SyncableModelQuerySet):
@@ -922,7 +955,7 @@ class FacilityUser(AbstractBaseUser, KolibriBaseUserMixin, AbstractFacilityDataM
         can_be_deleted_by=(),  # don't want a classroom admin deleting a user completely, just removing them from the class
         collection_field="memberships__collection",
     )
-    permissions = own | admin | role
+    permissions = (own | admin | role) & OnlySuperusersCanWriteSuperusers()
 
     all_objects = AllObjectsFacilityUserModelManager()
     objects = FacilityUserModelManager()
@@ -1178,11 +1211,28 @@ class FacilityUser(AbstractBaseUser, KolibriBaseUserMixin, AbstractFacilityDataM
     def filter_readable(self, queryset):
         if self.is_superuser:
             return queryset
-        if _has_permissions_class(queryset.model):
-            return queryset.filter(
-                queryset.model.permissions.readable_by_user_filter(self)
-            ).distinct()
-        return queryset.none()
+        return _filter_by_permissions(self, queryset, "readable_by_user_filter")
+
+    def filter_updatable(self, queryset):
+        if self.is_superuser:
+            return self._exclude_own_devicepermissions(queryset)
+        return _filter_by_permissions(self, queryset, "updatable_by_user_filter")
+
+    def filter_deletable(self, queryset):
+        if queryset.model._meta.concrete_model is FacilityUser:
+            queryset = queryset.exclude(pk=self.pk)
+        if self.is_superuser:
+            return self._exclude_own_devicepermissions(queryset)
+        return _filter_by_permissions(self, queryset, "deletable_by_user_filter")
+
+    def _exclude_own_devicepermissions(self, queryset):
+        devicepermissions = self.devicepermissions
+        if (
+            queryset.model._meta.concrete_model
+            is devicepermissions._meta.concrete_model
+        ):
+            return queryset.exclude(pk=devicepermissions.pk)
+        return queryset
 
     def __str__(self):
         return f'"{self.full_name or self.username}"@"{self.facility}"'

@@ -20,6 +20,7 @@ from kolibri.core.utils.csv import open_csv_for_writing
 from ..management.commands import bulkimportusers as b
 from ..management.commands.bulkexportusers import labels
 from .helpers import create_dummy_facility_data
+from .helpers import create_superuser
 from .helpers import enable_picture_password
 
 CLASSROOMS = 2
@@ -763,3 +764,71 @@ class ImportTestCase(TestCase):
         )
 
         self.assertIsNone(self._picture_password("existing"))
+
+
+@override_settings(LANGUAGE_CODE="en")
+class ImportSuperuserTestCase(TestCase):
+    databases = "__all__"
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.data = create_dummy_facility_data()
+        cls.facility = cls.data["facility"]
+        cls.superuser = cls.data["superuser"]
+        cls.admin = cls.data["facility_admin"]
+
+    def import_rows(self, rows, executing_user, *args):
+        _, filename = tempfile.mkstemp(suffix=".csv")
+        with open_csv_for_writing(local_filepath=filename) as f:
+            writer = csv.writer(f)
+            writer.writerow(labels.values())
+            writer.writerows(rows)
+        errorlines = StringIO()
+        call_command(
+            "bulkimportusers",
+            filename,
+            *args,
+            facility=self.facility.id,
+            userid=executing_user.id,
+            errorlines=errorlines,
+        )
+        return errorlines.getvalue()
+
+    def user_row(self, user_id, username, password):
+        return [
+            user_id,
+            username,
+            password,
+            None,
+            "LEARNER",
+            None,
+            None,
+            None,
+            None,
+            None,
+        ]
+
+    def test_admin_cannot_change_superuser_password(self):
+        errors = self.import_rows(
+            [self.user_row(self.superuser.id, self.superuser.username, "attacker")],
+            self.admin,
+        )
+        self.superuser.refresh_from_db()
+        self.assertFalse(self.superuser.check_password("attacker"))
+        self.assertIn(f"'username': '{self.superuser.username}'", errors)
+
+    def test_admin_delete_import_keeps_superuser(self):
+        self.import_rows(
+            [self.user_row(None, "new_learner", "password")], self.admin, "--delete"
+        )
+        self.assertTrue(FacilityUser.objects.filter(id=self.superuser.id).exists())
+        self.assertTrue(FacilityUser.objects.filter(username="new_learner").exists())
+
+    def test_superuser_can_change_other_superuser_password(self):
+        other_superuser = create_superuser(self.facility, username="other_superuser")
+        self.import_rows(
+            [self.user_row(self.superuser.id, self.superuser.username, "new_password")],
+            other_superuser,
+        )
+        self.superuser.refresh_from_db()
+        self.assertTrue(self.superuser.check_password("new_password"))

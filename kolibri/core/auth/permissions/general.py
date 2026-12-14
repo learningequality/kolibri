@@ -52,6 +52,12 @@ class AllowAll(BasePermissions):
     def readable_by_user_filter(self, user):
         return ~q_none
 
+    def updatable_by_user_filter(self, user):
+        return ~q_none
+
+    def deletable_by_user_filter(self, user):
+        return ~q_none
+
 
 class IsSelf(BasePermissions):
     """
@@ -79,6 +85,17 @@ class IsSelf(BasePermissions):
         if user.id is None:
             return q_none
         return Q(id=user.id)
+
+    def _writable_by_user_filter(self, user):
+        if self.read_only:
+            return q_none
+        return self.readable_by_user_filter(user)
+
+    def updatable_by_user_filter(self, user):
+        return self._writable_by_user_filter(user)
+
+    def deletable_by_user_filter(self, user):
+        return self._writable_by_user_filter(user)
 
 
 class IsOwn(BasePermissions):
@@ -113,6 +130,17 @@ class IsOwn(BasePermissions):
         if user.is_anonymous:
             return q_none
         return Q(**{self.field_name: user.id})
+
+    def _writable_by_user_filter(self, user):
+        if self.read_only:
+            return q_none
+        return self.readable_by_user_filter(user)
+
+    def updatable_by_user_filter(self, user):
+        return self._writable_by_user_filter(user)
+
+    def deletable_by_user_filter(self, user):
+        return self._writable_by_user_filter(user)
 
 
 def _user_is_admin_for_own_facility(user, obj=None):
@@ -157,6 +185,17 @@ class IsAdminForOwnFacility(BasePermissions):
         if _user_is_admin_for_own_facility(user):
             return Q(dataset=user.dataset)
         return q_none
+
+    def _writable_by_user_filter(self, user):
+        if self.read_only:
+            return q_none
+        return self.readable_by_user_filter(user)
+
+    def updatable_by_user_filter(self, user):
+        return self._writable_by_user_filter(user)
+
+    def deletable_by_user_filter(self, user):
+        return self._writable_by_user_filter(user)
 
 
 class IsFacilityAdmin(DenyAll):
