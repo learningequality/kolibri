@@ -7,6 +7,7 @@ from django.utils import timezone
 from le_utils.constants import content_kinds
 from le_utils.constants import exercises
 from le_utils.constants import modalities
+from parameterized import parameterized
 from rest_framework import status
 
 from kolibri.core.auth.constants import collection_kinds
@@ -103,6 +104,63 @@ class CourseSessionAPITestCase(APITestCase):
             title=cls.course.title,
             description=cls.course.description,
         )
+
+    @parameterized.expand(
+        [
+            (method, individual)
+            for method in ("patch", "put")
+            for individual in (False, True)
+        ]
+    )
+    def test_second_coach_preserves_creator_and_authors_new_assignments(
+        self, method, individual
+    ):
+        other_coach = FacilityUser.objects.create(
+            username="other_coach", facility=self.facility
+        )
+        self.classroom.add_coach(other_coach)
+        group = LearnerGroup.objects.create(name="Group", parent=self.classroom)
+        self.client.force_authenticate(self.coach)
+        payload = {
+            "collection": self.classroom.id,
+            "course": self.course.id,
+            "created_by": other_coach.id,
+            "assignments": [self.classroom.id],
+            "learner_ids": [self.classroom_learner.id] if individual else [],
+        }
+        response = self.client.post(
+            reverse("kolibri:core:coursesession-list"), payload, format="json"
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        session = models.CourseSession.objects.get(pk=response.data["id"])
+        self.assertEqual(session.created_by, self.coach)
+        self.assertNotIn("created_by", response.data)
+        original_ids = list(session.assignments.values_list("id", flat=True))
+        self.assertEqual(len(original_ids), 2 if individual else 1)
+        for assignment in session.assignments.all():
+            self.assertEqual(assignment.assigned_by, self.coach)
+
+        self.client.force_authenticate(other_coach)
+        payload.update(
+            active=True,
+            assignments=[self.classroom.id, group.id],
+            learner_ids=[self.classroom_learner.id],
+        )
+        response = getattr(self.client, method)(
+            reverse("kolibri:core:coursesession-detail", kwargs={"pk": session.id}),
+            payload,
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        session.refresh_from_db()
+        self.assertTrue(session.is_active)
+        self.assertEqual(session.created_by, self.coach)
+        self.assertEqual(session.assignments.count(), 3)
+        for assignment in session.assignments.all():
+            expected_author = (
+                self.coach if assignment.id in original_ids else other_coach
+            )
+            self.assertEqual(assignment.assigned_by, expected_author)
 
     def test_logged_in_user_course_session_no_delete(self):
         user = FacilityUser.objects.create(username="learner", facility=self.facility)

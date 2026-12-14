@@ -3,6 +3,7 @@ import uuid
 from django.db import IntegrityError
 from django.db.models.signals import pre_save
 from django.urls import reverse
+from parameterized import parameterized
 from rest_framework import status
 
 from kolibri.core import error_constants
@@ -51,6 +52,75 @@ class LessonAPITestCase(APITestCase):
             collection=cls.classroom,
             created_by=cls.admin,
         )
+
+    @parameterized.expand(
+        [
+            (method, individual)
+            for method in ("patch", "put")
+            for individual in (False, True)
+        ]
+    )
+    def test_second_coach_preserves_creator_and_authors_new_assignments(
+        self, method, individual
+    ):
+        coach = FacilityUser.objects.create(username="coach", facility=self.facility)
+        other_coach = FacilityUser.objects.create(
+            username="other_coach", facility=self.facility
+        )
+        for user in (coach, other_coach):
+            self.classroom.add_coach(user)
+        learner = FacilityUser.objects.create(
+            username="learner", facility=self.facility
+        )
+        self.classroom.add_member(learner)
+        group = LearnerGroup.objects.create(name="Group", parent=self.classroom)
+        self.client.force_authenticate(coach)
+        payload = {
+            "title": "Coach lesson",
+            "collection": self.classroom.id,
+            "created_by": other_coach.id,
+            "assignments": [self.classroom.id],
+            "learner_ids": [learner.id] if individual else [],
+        }
+        response = self.client.post(
+            reverse("kolibri:core:lesson-list"), payload, format="json"
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        lesson = models.Lesson.objects.get(pk=response.data["id"])
+        self.assertEqual(lesson.created_by, coach)
+        self.assertNotIn("created_by", response.data)
+        original_ids = list(lesson.lesson_assignments.values_list("id", flat=True))
+        self.assertEqual(len(original_ids), 2 if individual else 1)
+        for assignment in lesson.lesson_assignments.all():
+            self.assertEqual(assignment.assigned_by, coach)
+
+        self.client.force_authenticate(other_coach)
+        payload.update(
+            title="Edited lesson",
+            assignments=[self.classroom.id, group.id],
+            learner_ids=[learner.id],
+        )
+        response = getattr(self.client, method)(
+            reverse("kolibri:core:lesson-detail", kwargs={"pk": lesson.id}),
+            payload,
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        lesson.refresh_from_db()
+        self.assertEqual(lesson.title, "Edited lesson")
+        self.assertEqual(lesson.created_by, coach)
+        self.assertEqual(lesson.lesson_assignments.count(), 3)
+        for assignment in lesson.lesson_assignments.all():
+            expected_author = coach if assignment.id in original_ids else other_coach
+            self.assertEqual(assignment.assigned_by, expected_author)
+
+    def test_anonymous_cannot_create_lesson(self):
+        response = self.client.post(
+            reverse("kolibri:core:lesson-list"),
+            {"title": "Lesson", "collection": self.classroom.id},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 403)
 
     def test_logged_in_user_lesson_no_delete(self):
         user = FacilityUser.objects.create(username="learner", facility=self.facility)
