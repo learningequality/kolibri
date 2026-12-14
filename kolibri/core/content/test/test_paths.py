@@ -71,10 +71,12 @@ class ContentStorageFilePathTest(TestCase):
     checksum = "0123456789abcdef0123456789abcdef"
 
     def setUp(self):
-        self.content_dir = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, self.content_dir)
-        self.outside_dir = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, self.outside_dir)
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root)
+        self.content_dir = os.path.join(root, "content")
+        os.mkdir(self.content_dir)
+        self.outside_dir = os.path.join(root, "outside")
+        os.mkdir(self.outside_dir)
 
     def test_valid_filename_is_inside_storage(self):
         filename = f"{self.checksum}.mp4"
