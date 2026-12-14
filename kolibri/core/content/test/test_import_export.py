@@ -3020,6 +3020,29 @@ class ImportContentTestCase(TestCase):
         FileCopy_mock.assert_not_called()
 
     @patch("kolibri.core.content.utils.resource_import.transfer.FileCopy")
+    def test_start_file_transfer_skips_traversing_extension(
+        self,
+        FileCopy_mock,
+        get_import_export_mock,
+        channel_list_status_mock,
+    ):
+        local_file = (
+            LocalFile.objects.filter(files__contentnode__channel_id=self.the_channel_id)
+            .values(*LOCALFILE_TRANSFER_FIELDS)
+            .order_by("id")
+            .first()
+        )
+        local_file["extension"] = "mp4/../../../../../../../tmp/notallowed.txt"
+        get_import_export_mock.return_value = (1, [local_file], 1)
+        manager = DiskChannelResourceImportManager(
+            self.the_channel_id,
+            path=tempfile.mkdtemp(),
+        )
+        manager.run()
+        FileCopy_mock.assert_not_called()
+        self.assertEqual(manager.number_of_skipped_files, 1)
+
+    @patch("kolibri.core.content.utils.resource_import.transfer.FileCopy")
     @patch(
         "kolibri.core.content.utils.resource_import.os.path.getsize",
         return_value=99,  # wrong size — expected is 1

@@ -10,6 +10,8 @@ from kolibri.utils import conf
 from kolibri.utils.server import get_zip_port
 
 # valid storage filenames consist of 32-char hex plus a file extension
+# Filenames are built from imported channel database values, so they must match in full:
+# the restricted character set is what keeps storage paths inside the storage directory.
 VALID_STORAGE_FILENAME = re.compile(r"[0-9a-f]{32}(-data)?\.[0-9a-z]+")
 
 
@@ -163,11 +165,22 @@ def get_content_storage_dir_path(datafolder=None, contentfolder=None):
 
 
 def get_content_storage_file_path(filename, datafolder=None, contentfolder=None):
-    if not VALID_STORAGE_FILENAME.match(filename):
+    if not VALID_STORAGE_FILENAME.fullmatch(filename):
         raise InvalidStorageFilenameError(
             f"'{filename}' is not a valid content storage filename"
         )
     suffix = os.path.join(filename[0], filename[1], filename)
+    # The suffix is joined under the primary storage directory and under each fallback
+    # directory, so containment is checked on the suffix itself. A suffix can climb out
+    # and back into one storage directory while landing outside another.
+    normalized_suffix = os.path.normpath(suffix)
+    if (
+        os.path.isabs(normalized_suffix)
+        or normalized_suffix.split(os.sep)[0] == os.pardir
+    ):
+        raise InvalidStorageFilenameError(
+            f"'{filename}' resolves outside of content storage"
+        )
     primary_path = os.path.join(
         get_content_storage_dir_path(
             datafolder=datafolder, contentfolder=contentfolder
