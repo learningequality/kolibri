@@ -37,7 +37,9 @@ from kolibri.core.auth.models import FacilityDataset
 from kolibri.core.auth.models import FacilityUser
 from kolibri.core.auth.signals import cascade_delete_user
 from kolibri.core.auth.tasks import assign_picture_passwords_to_facility
+from kolibri.core.device.models import DeviceAppKey
 from kolibri.core.device.models import OSUser
+from kolibri.core.device.utils import APP_KEY_COOKIE_NAME
 from kolibri.core.device.utils import set_device_settings
 from kolibri.core.discovery.utils.network.client import NetworkClient
 from kolibri.core.discovery.utils.network.errors import NetworkLocationConnectionFailure
@@ -46,6 +48,7 @@ from kolibri.core.discovery.utils.network.errors import NetworkLocationResponseT
 from kolibri.core.tasks.job import Job
 from kolibri.core.test.model_factory import ModelFactory
 from kolibri.core.test.model_factory import sequence
+from kolibri.core.utils.token_generator import TokenGenerator
 from kolibri.utils.time_utils import local_now
 
 from .. import models
@@ -2971,12 +2974,37 @@ class AnonSignUpTestCase(SignUpBase, APITestCase):
         self.post_to_sign_up({"username": "user", "password": DUMMY_PASSWORD})
         self.assertNotEqual(session_key, self.client.session.session_key)
 
+    def test_sign_up_refused_without_app_key_when_other_browsers_disallowed(self):
+        set_device_settings(allow_other_browsers_to_connect=False)
+        response = self.post_to_sign_up(
+            {"username": "user", "password": DUMMY_PASSWORD}
+        )
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertFalse(models.FacilityUser.objects.exists())
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+    def test_sign_up_with_app_key_succeeds_when_other_browsers_disallowed(self):
+        set_device_settings(allow_other_browsers_to_connect=False)
+        self.client.cookies[APP_KEY_COOKIE_NAME] = DeviceAppKey.get_app_key()
+        response = self.post_to_sign_up(
+            {"username": "user", "password": DUMMY_PASSWORD}
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertIn("_auth_user_id", self.client.session)
+
 
 class PublicSignUpTestCase(SignUpBase, APITestCase):
     def post_to_sign_up(self, data):
         return self.client.post(
             reverse("kolibri:core:publicsignup-list"), data=data, format="json"
         )
+
+    def test_sign_up_allowed_when_other_browsers_disallowed(self):
+        set_device_settings(allow_other_browsers_to_connect=False)
+        response = self.post_to_sign_up(
+            {"username": "user", "password": DUMMY_PASSWORD}
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
 
 
 class FacilityDatasetAPITestCase(APITestCase):
@@ -4431,11 +4459,11 @@ class RemoteAccessSessionTestCase(APITestCase):
         )
 
     @patch(
-        "kolibri.core.auth.viewsets.session.valid_app_key_on_request",
+        "kolibri.core.device.utils.valid_app_key_on_request",
         return_value=False,
     )
     @patch(
-        "kolibri.core.auth.viewsets.session.allow_other_browsers_to_connect",
+        "kolibri.core.device.utils.allow_other_browsers_to_connect",
         return_value=False,
     )
     def test_login_blocked_when_remote_access_disabled_in_app_context(
@@ -4446,11 +4474,11 @@ class RemoteAccessSessionTestCase(APITestCase):
         self.assertEqual(response.data[0]["id"], error_constants.INVALID_CREDENTIALS)
 
     @patch(
-        "kolibri.core.auth.viewsets.session.valid_app_key_on_request",
+        "kolibri.core.device.utils.valid_app_key_on_request",
         return_value=False,
     )
     @patch(
-        "kolibri.core.auth.viewsets.session.allow_other_browsers_to_connect",
+        "kolibri.core.device.utils.allow_other_browsers_to_connect",
         return_value=True,
     )
     def test_login_allowed_when_remote_access_enabled_in_app_context(
@@ -4459,11 +4487,9 @@ class RemoteAccessSessionTestCase(APITestCase):
         response = self._login()
         self.assertEqual(response.status_code, status.HTTP_200_OK)
 
+    @patch("kolibri.core.device.utils.valid_app_key_on_request", return_value=True)
     @patch(
-        "kolibri.core.auth.viewsets.session.valid_app_key_on_request", return_value=True
-    )
-    @patch(
-        "kolibri.core.auth.viewsets.session.allow_other_browsers_to_connect",
+        "kolibri.core.device.utils.allow_other_browsers_to_connect",
         return_value=False,
     )
     def test_login_allowed_with_app_key_when_remote_access_disabled(
@@ -4473,16 +4499,42 @@ class RemoteAccessSessionTestCase(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
 
     @patch(
-        "kolibri.core.auth.viewsets.session.valid_app_key_on_request",
+        "kolibri.core.device.utils.valid_app_key_on_request",
         return_value=False,
     )
     @patch(
-        "kolibri.core.auth.viewsets.session.allow_other_browsers_to_connect",
+        "kolibri.core.device.utils.allow_other_browsers_to_connect",
         return_value=True,
     )
     def test_login_allowed_when_not_in_app_context(self, mock_allow, mock_app_key):
         response = self._login()
         self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+
+class SessionAuthTokenTestCase(APITestCase):
+    databases = "__all__"
+
+    @classmethod
+    def setUpTestData(cls):
+        provision_device()
+        cls.facility = FacilityFactory.create()
+        cls.user = FacilityUserFactory.create(facility=cls.facility)
+
+    def _login(self, auth_token):
+        return self.client.post(
+            reverse("kolibri:core:session-list"),
+            data={
+                "user_id": self.user.id,
+                "auth_token": auth_token,
+                "facility": self.facility.id,
+            },
+            format="json",
+        )
+
+    def test_login_with_server_minted_token_succeeds(self):
+        response = self._login(TokenGenerator().make_token(self.user.id))
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["user_id"], self.user.id)
 
 
 class KolibriDataPortalViewSetTestCase(APITestCase):

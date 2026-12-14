@@ -207,6 +207,9 @@ class IsSelf(BasePermission):
     def user_can_read_job(self, user, job):
         return user.id == job.args[1]
 
+    def user_may_run_job(self, user):
+        return not user.is_anonymous
+
 
 @register_task(
     queue="soud",

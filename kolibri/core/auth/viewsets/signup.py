@@ -12,6 +12,9 @@ from rest_framework import viewsets
 from rest_framework.mixins import CreateModelMixin
 from rest_framework.response import Response
 
+from kolibri.core import error_constants
+from kolibri.core.device.utils import login_allowed_from_request
+
 from .facility_user import FacilityUserSerializer
 
 logger = logging.getLogger(__name__)
@@ -43,7 +46,13 @@ class BaseSignUpViewSet(viewsets.GenericViewSet, CreateModelMixin):
 
 @method_decorator(csrf_protect, name="dispatch")
 class SignUpViewSet(BaseSignUpViewSet):
-    pass
+    def create(self, request, *args, **kwargs):
+        if not login_allowed_from_request(request):
+            return Response(
+                [{"id": error_constants.INVALID_CREDENTIALS, "metadata": {}}],
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+        return super().create(request, *args, **kwargs)
 
 
 @method_decorator(csrf_exempt, name="dispatch")

@@ -1,9 +1,11 @@
 import datetime
+import sqlite3
 import time
 from unittest.mock import patch
 
 import pytest
 import pytz
+from django.db import connections
 from requests.exceptions import HTTPError
 
 from kolibri.core.tasks.constants import DEFAULT_QUEUE
@@ -12,6 +14,7 @@ from kolibri.core.tasks.decorators import register_task
 from kolibri.core.tasks.exceptions import JobNotRestartable
 from kolibri.core.tasks.job import Job
 from kolibri.core.tasks.job import State
+from kolibri.core.tasks.models import Job as ORMJob
 from kolibri.core.tasks.registry import TaskRegistry
 from kolibri.core.tasks.storage import Storage
 from kolibri.core.tasks.utils import callable_to_import_path
@@ -541,6 +544,49 @@ class TestBackend:
         defaultbackend.clear(force=False)
 
         assert defaultbackend.get_orm_job(job_id).state == State.QUEUED
+
+    def test_clear_job_ids_clears_only_those_jobs(self, defaultbackend):
+        job_ids = [defaultbackend.enqueue_job(Job(add), QUEUE) for _ in range(3)]
+        for job_id in job_ids:
+            defaultbackend.complete_job(job_id)
+
+        defaultbackend.clear(job_ids=job_ids[:2])
+
+        assert [job.job_id for job in defaultbackend.get_all_jobs()] == job_ids[2:]
+
+    def test_clear_empty_job_ids_clears_nothing(self, defaultbackend, simplejob):
+        job_id = defaultbackend.enqueue_job(simplejob, QUEUE)
+        defaultbackend.complete_job(job_id)
+
+        defaultbackend.clear(job_ids=[])
+
+        assert defaultbackend.get_orm_job(job_id).state == State.COMPLETED
+
+    def test_clear_more_job_ids_than_sqlite_allows_variables(
+        self, defaultbackend, simplejob
+    ):
+        connection = connections[ORMJob.objects.db]
+        if connection.vendor != "sqlite":
+            pytest.skip("SQLite only")
+        connection.ensure_connection()
+        if not hasattr(connection.connection, "setlimit"):
+            pytest.skip("sqlite3.Connection.setlimit needs Python 3.11")
+        variable_limit = 50
+        previous_limit = connection.connection.setlimit(
+            sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, variable_limit
+        )
+        try:
+            job_id = defaultbackend.enqueue_job(simplejob, QUEUE)
+            defaultbackend.complete_job(job_id)
+            unknown_ids = [f"unknown-{i}" for i in range(variable_limit)]
+
+            defaultbackend.clear(job_ids=[job_id, *unknown_ids])
+        finally:
+            connection.connection.setlimit(
+                sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, previous_limit
+            )
+
+        assert defaultbackend.get_all_jobs() == []
 
     def test_marking_running_clears_completed_run_fields(
         self, defaultbackend, simplejob

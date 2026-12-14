@@ -5,6 +5,9 @@ from kolibri.core.auth.models import FacilityUser
 from kolibri.core.auth.test.helpers import DUMMY_PASSWORD
 from kolibri.core.auth.test.helpers import KolibriAPITestCase as APITestCase
 from kolibri.core.auth.test.helpers import setup_device
+from kolibri.core.device.models import DeviceAppKey
+from kolibri.core.device.utils import APP_KEY_COOKIE_NAME
+from kolibri.core.device.utils import set_device_settings
 from kolibri.core.tasks.job import Job
 from kolibri.core.tasks.main import job_storage
 from kolibri.plugins.user_profile.tasks import MERGED_USER_ID
@@ -94,3 +97,55 @@ class LoginMergedUserViewsetTestCase(APITestCase):
             format="json",
         )
         self.assertEqual(response.status_code, 401)
+
+    def test_login_refused_without_app_key_when_other_browsers_disallowed(self):
+        set_device_settings(allow_other_browsers_to_connect=False)
+        response = self.client.post(
+            self.url,
+            {"pk": str(self.user.pk), "token": self.token},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 401)
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+    def test_login_with_app_key_succeeds_when_other_browsers_disallowed(self):
+        set_device_settings(allow_other_browsers_to_connect=False)
+        self.client.cookies[APP_KEY_COOKIE_NAME] = DeviceAppKey.get_app_key()
+        response = self.client.post(
+            self.url,
+            {"pk": str(self.user.pk), "token": self.token},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.data["success"])
+
+
+class MergeUserTaskEnqueueTestCase(APITestCase):
+    databases = "__all__"
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.facility, _ = setup_device()
+        cls.user = FacilityUser.objects.create(
+            username="learner", facility=cls.facility
+        )
+        cls.user.set_password(DUMMY_PASSWORD)
+        cls.user.save()
+
+    def _enqueue(self):
+        return self.client.post(
+            reverse("kolibri:core:task-list"),
+            {"type": "kolibri.plugins.user_profile.tasks.mergeuser"},
+            format="json",
+        )
+
+    def test_anonymous_enqueue_is_refused(self):
+        self.assertEqual(self._enqueue().status_code, 403)
+
+    def test_learner_enqueue_is_validated(self):
+        self.client.login(
+            username=self.user.username,
+            password=DUMMY_PASSWORD,
+            facility=self.facility,
+        )
+        self.assertEqual(self._enqueue().status_code, 400)

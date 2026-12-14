@@ -1,8 +1,10 @@
 from unittest import mock
 
+from django.test import override_settings
 from django.test import TestCase
 from django.utils.http import int_to_base36
 
+from kolibri.core.auth.test.helpers import PUBLISHED_SECRET_KEY
 from kolibri.core.utils.token_generator import TOKEN_EXPIRE_LIMIT
 from kolibri.core.utils.token_generator import TokenGenerator
 
@@ -15,6 +17,11 @@ class TokenGeneratorTestCase(TestCase):
     def test_token_validates_for_user_id(self):
         token = self.generator.make_token(self.user_id)
         self.assertTrue(self.generator.check_token(self.user_id, token))
+
+    def test_token_made_with_the_published_secret_key_is_rejected(self):
+        with override_settings(SECRET_KEY=PUBLISHED_SECRET_KEY):
+            token = TokenGenerator().make_token(self.user_id)
+        self.assertFalse(self.generator.check_token(self.user_id, token))
 
     @mock.patch("kolibri.core.utils.token_generator.time.time")
     def test_token_expires_after_limit(self, time_mock):

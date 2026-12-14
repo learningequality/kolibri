@@ -443,13 +443,15 @@ class Storage:
         for job in jobs:
             self.cancel(job.job_id)
 
-    def clear(self, queue=None, job_id=None, force=False):
+    def clear(self, queue=None, job_id=None, job_ids=None, force=False):
         """
         Clear the queue and the job data.
         If force is True, clear all jobs, otherwise only delete jobs that are in a finished state,
         COMPLETED, FAILED, or CANCELED.
         :type job_id: NoneType or str
         :param job_id: the job_id to clear. If None, clear all jobs.
+        :type job_ids: NoneType or list
+        :param job_ids: the job_ids to clear. An empty list clears nothing.
         :type force: bool
         :param force: If True, clear the job (or jobs), even if it hasn't completed, failed or been cancelled.
         """
@@ -459,6 +461,8 @@ class Storage:
                 queryset = queryset.filter(queue=queue)
             if job_id:
                 queryset = queryset.filter(id=job_id)
+            if job_ids is not None:
+                queryset = queryset.filter(id__inline_in=job_ids)
 
             # filter only by the finished jobs, if we are not specified to force
             if not force:

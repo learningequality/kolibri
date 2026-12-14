@@ -18,12 +18,17 @@ class BasePermission(metaclass=ABCMeta):
         - `user_can_read_job`
     - If a user can run a job, they will be able to create, cancel, and clear the job.
     - If a user can read a job, they will be able to see the job's status and progress.
+    - `user_may_run_job` is checked before a new job's data is validated, so it gets no job.
+      Override it when `user_can_run_job` reads the job.
     """
 
     def has_permission(self, user, job, view):
         if view.action == "list" or view.action == "retrieve":
             return self.user_can_read_job(user, job)
         return self.user_can_run_job(user, job)
+
+    def user_may_run_job(self, user):
+        return self.user_can_run_job(user, None)
 
     @abstractmethod
     def user_can_run_job(self, user, job):
@@ -79,6 +84,9 @@ class PermissionsFromAny(BasePermission):
     def user_can_read_job(self, user, job):
         return self._permissions_from_any(user, job, "user_can_read_job")
 
+    def user_may_run_job(self, user):
+        return any(perm.user_may_run_job(user) for perm in self.perms)
+
 
 class PermissionsFromAll(BasePermission):
     """
@@ -110,6 +118,9 @@ class PermissionsFromAll(BasePermission):
 
     def user_can_read_job(self, user, job):
         return self._permissions_from_all(user, job, "user_can_read_job")
+
+    def user_may_run_job(self, user):
+        return all(perm.user_may_run_job(user) for perm in self.perms)
 
 
 class IsSuperAdmin(BasePermission):
@@ -155,6 +166,9 @@ class HasSameFacilityAsJob(BasePermission):
     def user_can_read_job(self, user, job):
         return user.facility_id == job.facility_id
 
+    def user_may_run_job(self, user):
+        return True
+
 
 class IsFacilityAdminForJob(PermissionsFromAll):
     def __init__(self):
@@ -174,15 +188,12 @@ class NotProvisioned(BasePermission):
         return not device_provisioned()
 
 
-class FirstProvisioning(BasePermission):
-    def user_can_run_job(self, user, job):
-        return not device_provisioned()
-
-    def user_can_read_job(self, user, job):
-        return True
-
-
 class IsDeviceUnusable(BasePermission):
+    def has_permission(self, user, job, view):
+        if view.action == "clearall":
+            return True
+        return super().has_permission(user, job, view)
+
     def user_can_run_job(self, user, job):
         return get_device_unusable_reason() is not None
 

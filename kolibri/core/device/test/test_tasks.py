@@ -3,8 +3,11 @@ from unittest import mock
 
 import pytest
 from django.test import TestCase
+from django.urls import reverse
 from rest_framework.exceptions import ParseError
 from rest_framework.exceptions import ValidationError
+from rest_framework.test import APIClient
+from rest_framework.test import APITestCase
 
 from kolibri.core.auth.constants.role_kinds import ADMIN
 from kolibri.core.auth.models import Facility
@@ -15,11 +18,17 @@ from kolibri.core.auth.test.helpers import clear_process_cache
 from kolibri.core.device.models import DeviceAppKey
 from kolibri.core.device.models import DevicePermissions
 from kolibri.core.device.models import DeviceSettings
+from kolibri.core.device.tasks import DEPROVISION_TASK_QUEUE
+from kolibri.core.device.tasks import deprovisiondevice
 from kolibri.core.device.tasks import DeviceProvisionValidator
+from kolibri.core.device.tasks import PROVISION_TASK_QUEUE
 from kolibri.core.device.tasks import provisiondevice
 from kolibri.core.device.utils import APP_AUTH_TOKEN_COOKIE_NAME
 from kolibri.core.device.utils import app_initialize_url
 from kolibri.core.device.utils import APP_KEY_COOKIE_NAME
+from kolibri.core.tasks.job import Job
+from kolibri.core.tasks.main import job_storage
+from kolibri.core.tasks.registry import TaskRegistry
 from kolibri.plugins.utils.test.helpers import plugin_disabled
 
 
@@ -225,6 +234,33 @@ class DeviceProvisionTestCase(TestCase):
         self.assertEqual(settings.learner_can_edit_username, True)
         self.assertEqual(facility.on_my_own_setup, False)
 
+    @mock.patch("kolibri.core.device.tasks.get_current_job")
+    def test_imported_superuser_logs_in_with_provisioning_auth_token(
+        self, get_current_job
+    ):
+        facility = Facility.objects.create(name="Imported facility")
+        superuser = FacilityUser.objects.create(
+            username=self.superuser_data["username"], facility=facility
+        )
+        data = self._default_provision_data()
+        data["facility_id"] = facility.id
+        del data["facility"]
+        data["settings"] = {}
+        self._post_deviceprovision(data)
+
+        metadata = get_current_job.return_value.update_metadata.call_args[1]
+        response = self.client.post(
+            reverse("kolibri:core:session-list"),
+            {
+                "user_id": superuser.id,
+                "auth_token": metadata["auth_token"],
+                "facility": facility.id,
+            },
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["user_id"], superuser.id)
+
     def test_imported_facility_with_fake_facility_id(self):
         data = self._default_provision_data()
         # Fake facility_id
@@ -240,3 +276,92 @@ class DeviceProvisionTestCase(TestCase):
         del data["facility"]
         with pytest.raises(ParseError):
             self._post_deviceprovision(data)
+
+
+class ProvisioningJobSessionTestCase(APITestCase):
+    databases = "__all__"
+
+    def setUp(self):
+        registry = mock.patch.dict(
+            TaskRegistry, {provisiondevice.func_string: provisiondevice}
+        )
+        registry.start()
+        self.addCleanup(registry.stop)
+        clear_process_cache()
+        facility = Facility.objects.create(name="Imported facility")
+        FacilityUser.objects.create(username="superuser", facility=facility)
+        response = self.client.post(
+            reverse("kolibri:core:task-list"),
+            {
+                "type": "kolibri.core.device.tasks.provisiondevice",
+                "device_name": None,
+                "superuser": {"username": "superuser", "password": "password"},
+                "facility_id": facility.id,
+                "settings": {},
+                "language_id": "en",
+                "allow_guest_access": True,
+            },
+            format="json",
+        )
+        self.job_id = response.data["id"]
+        job_storage.get_job(self.job_id).execute()
+        clear_process_cache()
+
+    def _provisioning_job_ids(self, client):
+        response = client.get(
+            reverse("kolibri:core:task-list"), {"queue": PROVISION_TASK_QUEUE}
+        )
+        return [job["id"] for job in response.data]
+
+    def _clear_all(self, client):
+        client.post(
+            reverse("kolibri:core:task-clearall"),
+            {"queue": PROVISION_TASK_QUEUE},
+            format="json",
+        )
+
+    def test_starting_session_can_read_job(self):
+        self.assertEqual(self._provisioning_job_ids(self.client), [self.job_id])
+
+    def test_other_session_cannot_read_job(self):
+        self.assertEqual(self._provisioning_job_ids(APIClient()), [])
+
+    def test_starting_session_can_clear_job(self):
+        self._clear_all(self.client)
+        self.assertEqual(self._provisioning_job_ids(self.client), [])
+
+    def test_other_session_cannot_clear_job(self):
+        self._clear_all(APIClient())
+        self.assertEqual(self._provisioning_job_ids(self.client), [self.job_id])
+
+    def test_starting_session_cannot_restart_job_once_provisioned(self):
+        response = self.client.post(
+            reverse("kolibri:core:task-restart", kwargs={"pk": self.job_id})
+        )
+        self.assertEqual(response.status_code, 403)
+
+
+class DeprovisionJobTestCase(APITestCase):
+    databases = "__all__"
+
+    def setUp(self):
+        registry = mock.patch.dict(
+            TaskRegistry, {deprovisiondevice.func_string: deprovisiondevice}
+        )
+        registry.start()
+        self.addCleanup(registry.stop)
+        clear_process_cache()
+
+    def test_finished_job_is_cleared_once_device_is_deprovisioned(self):
+        job_id = job_storage.enqueue_job(
+            Job(deprovisiondevice.func_string), queue=DEPROVISION_TASK_QUEUE
+        )
+        job_storage.complete_job(job_id)
+
+        self.client.post(
+            reverse("kolibri:core:task-clearall"),
+            {"queue": DEPROVISION_TASK_QUEUE},
+            format="json",
+        )
+
+        self.assertEqual(job_storage.get_all_jobs(queue=DEPROVISION_TASK_QUEUE), [])

@@ -3,6 +3,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from kolibri.core.auth.models import FacilityUser
+from kolibri.core.device.utils import login_allowed_from_request
 from kolibri.plugins.user_profile.tasks import MergedUserTokenGenerator
 
 
@@ -29,6 +30,8 @@ class LoginMergedUserViewset(APIView):
     """
 
     def post(self, request):
+        if not login_allowed_from_request(request):
+            return Response({"error": "Unauthorized"}, status=401)
         pk = request.data.get("pk", None)
         token = request.data.get("token", None)
         new_user = FacilityUser.objects.get(pk=pk)

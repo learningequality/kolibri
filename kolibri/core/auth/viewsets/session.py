@@ -22,8 +22,8 @@ from rest_framework.response import Response
 
 from kolibri.core import error_constants
 from kolibri.core.auth.constants.demographics import NOT_SPECIFIED
-from kolibri.core.device.utils import allow_other_browsers_to_connect
 from kolibri.core.device.utils import APP_AUTH_TOKEN_COOKIE_NAME
+from kolibri.core.device.utils import login_allowed_from_request
 from kolibri.core.device.utils import valid_app_key_on_request
 from kolibri.core.logger.models import UserSessionLog
 from kolibri.core.serializers import HexOnlyUUIDField
@@ -229,9 +229,7 @@ class CreateSessionSerializer(serializers.Serializer):
 class SessionViewSet(viewsets.ViewSet):
     def create(self, request):
         # Only enforce this when running in an app
-        if not allow_other_browsers_to_connect() and not valid_app_key_on_request(
-            request
-        ):
+        if not login_allowed_from_request(request):
             return Response(
                 [{"id": error_constants.INVALID_CREDENTIALS, "metadata": {}}],
                 status=status.HTTP_401_UNAUTHORIZED,

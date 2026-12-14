@@ -9,6 +9,10 @@ if "KOLIBRI_HOME" not in os.environ:
 
 from .base import *  # noqa isort:skip @UnusedWildImport
 
+from django.core.management.utils import get_random_secret_key
+
+SECRET_KEY = get_random_secret_key()
+
 try:
     process_cache = CACHES["process_cache"]  # noqa F405
 except KeyError:

@@ -69,6 +69,8 @@ class TasksViewSet(viewsets.GenericViewSet):
             # Make sure the task is registered.
             registered_task = TaskRegistry.validate_task(request_data.get("type"))
 
+            registered_task.check_user_may_enqueue(request.user)
+
             # Make sure the job's data is valid along with `enqueue_args`.
             job, enqueue_args = registered_task.validate_job_data(
                 request.user, request_data, request=request
@@ -129,24 +131,13 @@ class TasksViewSet(viewsets.GenericViewSet):
 
         all_jobs = job_storage.get_all_jobs(queue=queue, repeating=repeating)
 
-        jobs_response = []
-        for job in all_jobs:
-            try:
-                registered_task = TaskRegistry[job.func]
-                registered_task.check_job_permissions(request.user, job, self)
-                jobs_response.append(self._job_to_response(job))
-            except KeyError:
-                # Note: Temporarily including unregistered tasks until we complete
-                # our transition to the new tasks API.
-                # After completing transition to the new tasks API, we won't be
-                # including unregistered tasks to the response list.
-                jobs_response.append(self._job_to_response(job))
-            except PermissionDenied:
-                # `request.user` do not have permission for this job hence
-                # we will NOT append this job to the list.
-                pass
-
-        return Response(jobs_response)
+        return Response(
+            [
+                self._job_to_response(job)
+                for job in all_jobs
+                if self._has_job_permission(request, job)
+            ]
+        )
 
     def _enqueue_job_based_on_enqueue_args(self, registered_task, job, enqueue_args):
         """
@@ -337,6 +328,23 @@ class TasksViewSet(viewsets.GenericViewSet):
         """
         Delete all tasks that have succeeded, failed, or been cancelled.
         """
-        queue = request.data.get("queue", None)
-        job_storage.clear(queue=queue)
+        finished_jobs = job_storage.filter_jobs(
+            queue=request.data.get("queue", None), state=list(State.FINISHED_STATES)
+        )
+        job_storage.clear(
+            job_ids=[
+                job.job_id
+                for job in finished_jobs
+                if self._has_job_permission(request, job)
+            ]
+        )
         return Response({})
+
+    def _has_job_permission(self, request, job):
+        try:
+            TaskRegistry[job.func].check_job_permissions(request.user, job, self)
+        except KeyError:
+            return request.user.is_superuser
+        except PermissionDenied:
+            return False
+        return True

@@ -36,6 +36,8 @@ from ..models import LearnerGroup
 
 DUMMY_PASSWORD = "password"
 
+PUBLISHED_SECRET_KEY = "f@ey3)y^03r9^@mou97apom*+c1m#b1!cwbm50^s4yk72xce27"
+
 
 def clear_process_cache():
     clear_device_settings_memo()

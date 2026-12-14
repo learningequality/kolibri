@@ -8,9 +8,11 @@ import json
 import logging
 import os
 import platform
+import threading
 from functools import lru_cache
 
 from django.conf import settings
+from django.core.exceptions import ImproperlyConfigured
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.utils import OperationalError
@@ -24,6 +26,9 @@ from kolibri.core.content.constants.schema_versions import MIN_CONTENT_SCHEMA_VE
 from kolibri.core.device.hooks import CheckIsMeteredHook
 from kolibri.utils.android import ANDROID_PLATFORM_SYSTEM_VALUE
 from kolibri.utils.android import on_android
+from kolibri.utils.stored_settings import get_or_create_secret_key
+from kolibri.utils.stored_settings import get_secret_key_for_instance
+from kolibri.utils.stored_settings import load_secret_key
 
 logger = logging.getLogger(__name__)
 
@@ -163,6 +168,10 @@ def valid_app_key_on_request(request):
     return APP_KEY_COOKIE_NAME in request.COOKIES and valid_app_key(
         request.COOKIES.get(APP_KEY_COOKIE_NAME)
     )
+
+
+def login_allowed_from_request(request):
+    return allow_other_browsers_to_connect() or valid_app_key_on_request(request)
 
 
 def set_app_key_on_response(response, auth_token):
@@ -556,3 +565,47 @@ def app_initialize_url(next_url=None, auth_token=None):
         query_dict["next"] = next_url
     query_string = query_dict.urlencode()
     return url + ("?" + query_string if query_string else "")
+
+
+def _current_instance_id():
+    # morango.models reads Django settings at import, and kolibri.utils.main
+    # imports this module before settings are configured.
+    from morango.models import InstanceIDModel  # noqa: PLC0415
+
+    return InstanceIDModel.get_or_create_current_instance()[0].id
+
+
+def rotate_secret_key_if_cloned():
+    """
+    Reads morango's InstanceIDModel, so the morango migrations must have run.
+    """
+    settings.SECRET_KEY = get_secret_key_for_instance(_current_instance_id())
+
+
+def _secret_key_is_set():
+    try:
+        return bool(settings.SECRET_KEY)
+    except ImproperlyConfigured:
+        return False
+
+
+_secret_key_lock = threading.Lock()
+
+
+def load_rotated_secret_key_if_unset():
+    if _secret_key_is_set():
+        return
+    with _secret_key_lock:
+        if not _secret_key_is_set():
+            settings.SECRET_KEY = load_secret_key(_current_instance_id)
+
+
+def load_stored_secret_key_if_unset():
+    """
+    Returns whether the stored key was loaded: False when the settings module
+    already set SECRET_KEY, which is then kept as is.
+    """
+    if _secret_key_is_set():
+        return False
+    settings.SECRET_KEY = get_or_create_secret_key()
+    return True

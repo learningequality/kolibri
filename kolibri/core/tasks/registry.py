@@ -12,6 +12,7 @@ from kolibri.core.tasks.exceptions import JobRunning
 from kolibri.core.tasks.job import Job
 from kolibri.core.tasks.main import job_storage
 from kolibri.core.tasks.permissions import BasePermission
+from kolibri.core.tasks.permissions import IsSuperAdmin
 from kolibri.core.tasks.schedules import Schedule
 from kolibri.core.tasks.utils import callable_to_import_path
 from kolibri.core.tasks.validation import JobValidator
@@ -185,7 +186,7 @@ class RegisteredTask:
         :param track_progress: Does this task track progress while it's executing, defaults to False
         :type track_progress: bool
         :param permission_classes: Classes that determine if a user has read and write access to
-        jobs of this task, defaults to None
+        jobs of this task, defaults to superusers only
         :type permission_classes: list of BasePermission derived classes or
         instantiated BasePermission derived classes.
         :param long_running: In regular operation should this task finish in under ten minutes,
@@ -198,8 +199,8 @@ class RegisteredTask:
         :param schedule: Schedule to apply at startup, defaults to None
         :type schedule: Schedule or None
         """
-        if permission_classes is None:
-            permission_classes = []
+        if not permission_classes:
+            permission_classes = [IsSuperAdmin]
         if not issubclass(validator, JobValidator):
             raise TypeError(f"Validators must be a subclass of {JobValidator}")
         if priority not in Priority.Priorities:
@@ -278,6 +279,12 @@ class RegisteredTask:
             if not issubclass(item, BaseException):
                 raise TypeError("Each item in retry_on must be an Exception subclass")
         return retry_on
+
+    def check_user_may_enqueue(self, user):
+        if not all(
+            permission.user_may_run_job(user) for permission in self.permissions
+        ):
+            raise PermissionDenied
 
     def check_job_permissions(self, user, job, view):
         for permission in self.permissions:

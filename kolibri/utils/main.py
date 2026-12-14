@@ -14,7 +14,9 @@ from django.db.utils import DatabaseError
 import kolibri
 import kolibri.dist
 from kolibri.core.device.utils import device_provisioned
+from kolibri.core.device.utils import load_stored_secret_key_if_unset
 from kolibri.core.device.utils import provision_from_file
+from kolibri.core.device.utils import rotate_secret_key_if_cloned
 from kolibri.core.deviceadmin.exceptions import IncompatibleDatabase
 from kolibri.core.deviceadmin.utils import dbbackup
 from kolibri.core.deviceadmin.utils import default_backup_folder
@@ -47,6 +49,7 @@ from kolibri.utils.sanity_checks import DatabaseInaccessible
 from kolibri.utils.sanity_checks import DatabaseNotMigrated
 from kolibri.utils.server import get_status
 from kolibri.utils.server import NotRunning
+from kolibri.utils.stored_settings import secret_key_instance_recorded
 
 logger = logging.getLogger(__name__)
 
@@ -145,6 +148,9 @@ def _setup_django():
     """
     try:
         django.setup()
+        # Loading the key is the first database read, so a corrupt SQLite file
+        # fails here.
+        return load_stored_secret_key_if_unset()
 
     except (DatabaseError, sqlite3.DatabaseError) as e:
         if "malformed" in str(e):
@@ -322,7 +328,7 @@ def initialize(
     set_django_settings_and_python_path(settings, pythonpath)
 
     if skip_update:
-        _setup_django()
+        uses_stored_secret_key = _setup_django()
         _post_django_initialization()
         check_content_directory_exists_and_writable()
     else:
@@ -331,7 +337,7 @@ def initialize(
                 version = get_version()
                 updated = version_updated(kolibri.__version__, version)
                 _upgrades_before_django_setup(updated, version)
-                _setup_django()
+                uses_stored_secret_key = _setup_django()
                 _post_django_initialization()
                 check_content_directory_exists_and_writable()
                 _run_updates(updated, version)
@@ -343,6 +349,12 @@ def initialize(
                 e.args[0],
             )
             sys.exit(1)
+
+    # Rotation reads morango's tables: this process has just migrated them, or
+    # a recorded instance ID shows an earlier initialize() did. A skip_update
+    # process can start first, e.g. Android's task worker, so it rotates too.
+    if uses_stored_secret_key and (not skip_update or secret_key_instance_recorded()):
+        rotate_secret_key_if_cloned()
 
 
 def update(old_version, new_version):

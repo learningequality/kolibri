@@ -26,6 +26,8 @@ from kolibri.deployment.default.sqlite_db_names import JOB_STORAGE
 from kolibri.plugins.utils.settings import apply_settings
 from kolibri.utils import conf
 from kolibri.utils import i18n
+from kolibri.utils.db_settings import get_postgres_ssl_options
+from kolibri.utils.db_settings import SQLITE_TIMEOUT
 from kolibri.utils.logger import get_logging_config
 
 try:
@@ -35,18 +37,6 @@ try:
     isolation_level = psycopg2.extensions.ISOLATION_LEVEL_SERIALIZABLE
 except ImportError:
     pass
-
-
-def _get_postgres_ssl_options(database_options):
-    ssl_mode = database_options["DATABASE_SSL_MODE"]
-    if ssl_mode == "disable":
-        return {}
-
-    ssl_options = {"sslmode": ssl_mode}
-    ssl_root_cert = database_options["DATABASE_SSL_ROOT_CERT"].strip()
-    if ssl_root_cert:
-        ssl_options["sslrootcert"] = ssl_root_cert
-    return ssl_options
 
 
 # ~608 days: the effectively-unlimited session length used when AUTO_LOGOUT_TIME
@@ -74,9 +64,6 @@ LOCALE_PATHS = [os.path.join(KOLIBRI_MODULE_PATH, "locale")]
 
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/3.2/howto/deployment/checklist/
-
-# SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = "f@ey3)y^03r9^@mou97apom*+c1m#b1!cwbm50^s4yk72xce27"
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = conf.OPTIONS["Server"]["DEBUG"]
@@ -114,6 +101,7 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    "kolibri.core.device.middleware.SecretKeyMiddleware",
     "kolibri.core.analytics.middleware.cherrypy_access_log_middleware",
     "kolibri.core.device.middleware.ProvisioningErrorHandler",
     "kolibri.core.device.middleware.DatabaseBusyErrorHandler",
@@ -171,7 +159,7 @@ if conf.OPTIONS["Database"]["DATABASE_ENGINE"] == "sqlite":
         "default": {
             "ENGINE": "kolibri.deployment.default.db.backends.sqlite3",
             "NAME": get_sqlite_database_path("default"),
-            "OPTIONS": {"timeout": 100},
+            "OPTIONS": {"timeout": SQLITE_TIMEOUT},
         }
     }
 
@@ -179,7 +167,7 @@ if conf.OPTIONS["Database"]["DATABASE_ENGINE"] == "sqlite":
         db_config = {
             "ENGINE": "kolibri.deployment.default.db.backends.sqlite3",
             "NAME": get_sqlite_database_path(additional_db),
-            "OPTIONS": {"timeout": 100},
+            "OPTIONS": {"timeout": SQLITE_TIMEOUT},
         }
 
         if additional_db == JOB_STORAGE:
@@ -200,7 +188,7 @@ if conf.OPTIONS["Database"]["DATABASE_ENGINE"] == "sqlite":
     )
 
 elif conf.OPTIONS["Database"]["DATABASE_ENGINE"] == "postgres":
-    postgres_ssl_options = _get_postgres_ssl_options(conf.OPTIONS["Database"])
+    postgres_ssl_options = get_postgres_ssl_options(conf.OPTIONS["Database"])
 
     default_db_options = {}
     if postgres_ssl_options:

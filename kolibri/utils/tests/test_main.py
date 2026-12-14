@@ -13,10 +13,13 @@ from unittest.mock import patch
 import pytest
 from django.conf import settings
 from django.db.utils import OperationalError
+from django.test import override_settings
 from morango.models import InstanceIDModel
 
 import kolibri
 from kolibri import plugins
+from kolibri.core.auth.test.helpers import PUBLISHED_SECRET_KEY
+from kolibri.core.device.utils import rotate_secret_key_if_cloned
 from kolibri.core.deviceadmin.utils import dbbackup
 from kolibri.core.deviceadmin.utils import default_backup_folder
 from kolibri.core.deviceadmin.utils import get_backup_files
@@ -24,6 +27,11 @@ from kolibri.utils import main
 from kolibri.utils.conf import KOLIBRI_HOME
 from kolibri.utils.migration_lock import MIGRATION_LOCK_FILE
 from kolibri.utils.migration_lock import MigrationLockTimeout
+from kolibri.utils.stored_settings import get_or_create_secret_key
+from kolibri.utils.stored_settings import get_secret_key_for_instance
+from kolibri.utils.tests.helpers import read_stored_secret_key
+from kolibri.utils.tests.helpers import run_in_kolibri_home
+from kolibri.utils.tests.helpers import use_sqlite_database
 from kolibri.utils.version import truncate_version
 
 # from django.conf import settings
@@ -285,3 +293,115 @@ def test_manage_command_initializes_a_fresh_home(tmp_path):
         timeout=300,
     )
     assert result.returncode == 0, result.stdout
+
+
+@pytest.mark.parametrize(
+    "updated,version",
+    [
+        (True, ""),
+        (True, "0.17.0"),
+        (False, kolibri.__version__),
+    ],
+    ids=["fresh install", "upgrade", "restart"],
+)
+def test_pre_django_setup_does_not_load_settings(tmp_path, updated, version):
+    output = run_in_kolibri_home(
+        tmp_path,
+        "from django.conf import settings; "
+        "from kolibri.utils import main; "
+        f"main._upgrades_before_django_setup({updated!r}, {version!r}); "
+        "print('settings configured:', settings.configured)",
+        DJANGO_SETTINGS_MODULE="settings_must_not_be_loaded",
+    )
+
+    assert "settings configured: False" in output
+
+
+def _initialize_secret_key(
+    kolibri_home,
+    skip_update=True,
+    settings_module="kolibri.deployment.default.settings.base",
+    setup="",
+    **env,
+):
+    output = run_in_kolibri_home(
+        kolibri_home,
+        f"{setup}"
+        "from kolibri.utils import main; "
+        f"main.initialize(skip_update={skip_update!r}); "
+        "from django.conf import settings; "
+        "print(settings.SECRET_KEY)",
+        DJANGO_SETTINGS_MODULE=settings_module,
+        **env,
+    )
+    return output.strip().splitlines()[-1]
+
+
+def test_initialize_loads_the_stored_secret_key(tmp_path):
+    key = _initialize_secret_key(tmp_path)
+
+    assert key != PUBLISHED_SECRET_KEY
+    assert key == read_stored_secret_key(tmp_path)
+    assert _initialize_secret_key(tmp_path) == key
+
+
+def test_initialize_without_updates_rotates_the_secret_key_of_a_cloned_database(
+    tmp_path,
+):
+    with use_sqlite_database(tmp_path / "db.sqlite3"):
+        get_secret_key_for_instance("instance-the-database-was-cloned-from")
+        cloned_key = get_or_create_secret_key()
+
+    key = _initialize_secret_key(
+        tmp_path,
+        setup="import kolibri, django; django.setup(); "
+        "from django.core.management import call_command; "
+        "call_command('migrate', 'morango', verbosity=0); ",
+    )
+
+    assert key != cloned_key
+    assert key == read_stored_secret_key(tmp_path)
+
+
+def test_initialize_keeps_a_secret_key_set_by_the_settings_module(tmp_path):
+    settings_dir = tmp_path / "settings"
+    settings_dir.mkdir()
+    (settings_dir / "configured_key_settings.py").write_text(
+        "from kolibri.deployment.default.settings.base import *\n"
+        "SECRET_KEY = 'configured-key'\n"
+    )
+    kolibri_home = tmp_path / "home"
+    kolibri_home.mkdir()
+
+    key = _initialize_secret_key(
+        kolibri_home,
+        skip_update=False,
+        settings_module="configured_key_settings",
+        PYTHONPATH=os.pathsep.join(
+            filter(None, [str(settings_dir), os.environ.get("PYTHONPATH")])
+        ),
+    )
+
+    assert key == "configured-key"
+
+
+@pytest.mark.django_db
+@override_settings()
+def test_cloned_instance_gets_a_new_secret_key(tmp_path):
+    def start_as(instance_id):
+        with patch.object(
+            InstanceIDModel,
+            "get_or_create_current_instance",
+            return_value=(MagicMock(id=instance_id), False),
+        ):
+            rotate_secret_key_if_cloned()
+        return settings.SECRET_KEY
+
+    with use_sqlite_database(tmp_path / "db.sqlite3"):
+        original_key = start_as("original")
+        assert start_as("original") == original_key
+
+        clone_key = start_as("clone")
+
+    assert clone_key != original_key
+    assert clone_key == read_stored_secret_key(tmp_path)

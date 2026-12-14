@@ -23,6 +23,7 @@ rm -rf kolibri/dist/home
 mkdir -p kolibri/dist/home
 cp $KOLIBRI_HOME/*.sqlite3 kolibri/dist/home/
 rm -rf $KOLIBRI_HOME
+sqlite3 kolibri/dist/home/db.sqlite3 "DROP TABLE IF EXISTS kolibri_setting;"
 
 # disable command echoing
 set +x
@@ -31,6 +32,7 @@ set +x
 declare -A QUERY_MATRIX
 QUERY_MATRIX["select count(*) from morango_databaseidmodel;"]="db.sqlite3"
 QUERY_MATRIX["select count(*) from morango_instanceidmodel;"]="db.sqlite3"
+QUERY_MATRIX["select count(*) from sqlite_master where name = 'kolibri_setting';"]="db.sqlite3"
 QUERY_MATRIX["select count(*) from discovery_networklocation where location_type != 'reserved';"]="networklocation.sqlite3"
 QUERY_MATRIX["select count(*) from jobs;"]="job_storage.sqlite3"
 

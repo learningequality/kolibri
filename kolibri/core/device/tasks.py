@@ -1,4 +1,5 @@
 import logging
+import secrets
 
 from django.db import transaction
 from rest_framework import serializers
@@ -16,23 +17,48 @@ from kolibri.core.device.hooks import GetOSUserHook
 from kolibri.core.device.models import DevicePermissions
 from kolibri.core.device.models import OSUser
 from kolibri.core.device.utils import APP_AUTH_TOKEN_COOKIE_NAME
+from kolibri.core.device.utils import device_provisioned
 from kolibri.core.device.utils import provision_device
 from kolibri.core.device.utils import provision_single_user_device
 from kolibri.core.device.utils import valid_app_key_on_request
 from kolibri.core.device.viewsets.device_settings import DeviceSerializerMixin
 from kolibri.core.device.viewsets.initialize_app import NoFacilityFacilityUserSerializer
 from kolibri.core.tasks.decorators import register_task
-from kolibri.core.tasks.permissions import FirstProvisioning
+from kolibri.core.tasks.permissions import BasePermission
 from kolibri.core.tasks.permissions import IsDeviceUnusable
 from kolibri.core.tasks.utils import get_current_job
 from kolibri.core.tasks.validation import JobValidator
-from kolibri.core.utils.token_generator import TokenGenerator
 from kolibri.utils.server import update_zeroconf_broadcast
 
 logger = logging.getLogger(__name__)
 
 PROVISION_TASK_QUEUE = "device_provision"
 DEPROVISION_TASK_QUEUE = "device_deprovision"
+
+PROVISIONING_SESSION_KEY = "provisioning_key"
+
+
+class FirstProvisioning(BasePermission):
+    def has_permission(self, user, job, view):
+        if view.action == "create":
+            return self.user_can_run_job(user, job)
+        session_key = view.request.session.get(PROVISIONING_SESSION_KEY)
+        job_key = job.extra_metadata.get(PROVISIONING_SESSION_KEY)
+        if (
+            not session_key
+            or not job_key
+            or not secrets.compare_digest(session_key, job_key)
+        ):
+            return False
+        if view.action in ("list", "retrieve", "clear", "clearall"):
+            return True
+        return self.user_can_run_job(user, job)
+
+    def user_can_run_job(self, user, job):
+        return not device_provisioned()
+
+    def user_can_read_job(self, user, job):
+        return False
 
 
 @register_task(job_id="warm_cached_views")
@@ -79,7 +105,13 @@ class DeviceProvisionValidator(DeviceSerializerMixin, JobValidator):
                 "Please provide `preset` if `facility` is specified"
             )
 
-        return super().validate(data)
+        job_data = super().validate(data)
+        session = getattr(self.context.get("request"), "session", None)
+        if session is not None:
+            key = secrets.token_hex(16)
+            session[PROVISIONING_SESSION_KEY] = key
+            job_data["extra_metadata"][PROVISIONING_SESSION_KEY] = key
+        return job_data
 
 
 @register_task(
@@ -257,6 +289,10 @@ def provisiondevice(**data):  # noqa C901
                 not superuser_created
                 and not facility.dataset.learner_can_login_with_no_password
             ):
+                # django.contrib.auth.tokens reads SECRET_KEY at import, and the
+                # device plugin imports this module before the key is loaded.
+                from kolibri.core.utils.token_generator import TokenGenerator  # noqa: PLC0415
+
                 updates["auth_token"] = TokenGenerator().make_token(superuser.id)
 
             job.update_metadata(**updates)

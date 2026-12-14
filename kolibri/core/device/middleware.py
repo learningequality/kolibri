@@ -11,6 +11,7 @@ from django.views.generic.base import RedirectView
 
 from kolibri.core.device.hooks import SetupHook
 from kolibri.core.device.utils import device_provisioned
+from kolibri.core.device.utils import load_rotated_secret_key_if_unset
 from kolibri.utils.conf import OPTIONS
 
 from .translation import get_language_from_request_and_is_from_path
@@ -186,4 +187,13 @@ class DatabaseBusyErrorHandler:
         return response
 
     def __call__(self, request):
+        return self.get_response(request)
+
+
+class SecretKeyMiddleware:
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        load_rotated_secret_key_if_unset()
         return self.get_response(request)

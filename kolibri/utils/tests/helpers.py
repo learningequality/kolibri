@@ -1,6 +1,10 @@
 import os
+import sqlite3
+import subprocess
 import sys
+from contextlib import closing
 from importlib import reload
+from unittest.mock import patch
 
 from django.conf import settings
 from django.test.utils import TestContextDecorator
@@ -8,6 +12,40 @@ from django.urls import clear_url_caches
 
 from kolibri.utils import conf
 from kolibri.utils.options import option_spec
+from kolibri.utils.stored_settings import SECRET_KEY
+from kolibri.utils.stored_settings import TABLE_NAME
+
+
+def use_sqlite_database(path):
+    return patch.dict(
+        conf.OPTIONS["Database"],
+        {"DATABASE_ENGINE": "sqlite", "DATABASE_NAME": str(path)},
+    )
+
+
+def run_in_kolibri_home(kolibri_home, code, **env):
+    subprocess_env = {
+        **os.environ,
+        "KOLIBRI_HOME": str(kolibri_home),
+        "KOLIBRI_DATABASE_ENGINE": "sqlite",
+        **env,
+    }
+    if "KOLIBRI_DATABASE_NAME" not in env:
+        subprocess_env.pop("KOLIBRI_DATABASE_NAME", None)
+    return subprocess.run(
+        [sys.executable, "-c", code],
+        env=subprocess_env,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+
+
+def read_stored_secret_key(kolibri_home):
+    with closing(sqlite3.connect(os.path.join(kolibri_home, "db.sqlite3"))) as db:
+        return db.execute(
+            f"SELECT value FROM {TABLE_NAME} WHERE name = ?", (SECRET_KEY,)
+        ).fetchone()[0]
 
 
 def _reload_module(module):

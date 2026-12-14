@@ -22,7 +22,9 @@ from kolibri.core.tasks.job import Job
 from kolibri.core.tasks.job import State
 from kolibri.core.tasks.main import job_storage
 from kolibri.core.tasks.permissions import CanManageContent
+from kolibri.core.tasks.permissions import IsAdminForJob
 from kolibri.core.tasks.permissions import IsSuperAdmin
+from kolibri.core.tasks.permissions import NotProvisioned
 from kolibri.core.tasks.registry import RegisteredTask
 from kolibri.core.tasks.registry import TaskRegistry
 from kolibri.core.tasks.validation import JobValidator
@@ -1481,6 +1483,245 @@ class TaskManagementAPITestCase(BaseAPITestCase):
         )
 
         self.assertEqual(response.status_code, 403)
+
+
+class ClearAllAPITestCase(BaseAPITestCase):
+    SUPERUSER_TASK = "kolibri.core.tasks.test.test_api.add"
+    CONTENT_TASK = "kolibri.core.tasks.test.test_api.multiply"
+    UNREGISTERED_TASK = "kolibri.core.tasks.test.test_api.unregistered"
+    QUEUE = "clearall"
+
+    def setUp(self):
+        @register_task(permission_classes=[IsSuperAdmin])
+        def add(x, y):
+            return x + y
+
+        @register_task(permission_classes=[CanManageContent])
+        def multiply(x, y):
+            return x * y
+
+        registry = patch.dict(
+            TaskRegistry, {self.SUPERUSER_TASK: add, self.CONTENT_TASK: multiply}
+        )
+        registry.start()
+        self.addCleanup(registry.stop)
+
+    def _login(self, user):
+        self.client.login(username=user.username, password=DUMMY_PASSWORD)
+
+    def _enqueue(self, func, finished):
+        job_id = job_storage.enqueue_job(Job(func), queue=self.QUEUE)
+        if finished:
+            job_storage.complete_job(job_id)
+        return job_id
+
+    def _clear_all(self):
+        self.client.post(reverse("kolibri:core:task-clearall"), format="json")
+        return {job.job_id for job in job_storage.get_all_jobs(queue=self.QUEUE)}
+
+    def _listed_jobs(self):
+        return self.client.get(
+            reverse("kolibri:core:task-list"), {"queue": self.QUEUE}
+        ).data
+
+    def _listed_clearable(self, job_id):
+        return next(
+            job["clearable"] for job in self._listed_jobs() if job["id"] == job_id
+        )
+
+    def test_clearall_clears_only_finished_jobs_the_user_can_run(self):
+        self._login(self.facility2user)
+        superuser_job = self._enqueue(self.SUPERUSER_TASK, finished=True)
+        self._enqueue(self.CONTENT_TASK, finished=True)
+        queued_job = self._enqueue(self.CONTENT_TASK, finished=False)
+
+        self.assertEqual(self._clear_all(), {superuser_job, queued_job})
+
+    def test_superuser_clearall_clears_finished_unregistered_jobs(self):
+        self._login(self.superuser)
+        self._enqueue(self.UNREGISTERED_TASK, finished=True)
+
+        self.assertEqual(self._clear_all(), set())
+
+    def test_other_users_clearall_keeps_unregistered_jobs(self):
+        self._login(self.facility2user)
+        job_id = self._enqueue(self.UNREGISTERED_TASK, finished=True)
+
+        self.assertEqual(self._clear_all(), {job_id})
+
+    def test_finished_unregistered_job_is_listed_clearable_for_superusers(self):
+        self._login(self.superuser)
+        job_id = self._enqueue(self.UNREGISTERED_TASK, finished=True)
+
+        self.assertTrue(self._listed_clearable(job_id))
+
+    def test_unregistered_job_is_not_listed_for_other_users(self):
+        self._login(self.facility2user)
+        self._enqueue(self.UNREGISTERED_TASK, finished=True)
+
+        self.assertEqual(self._listed_jobs(), [])
+
+    def test_unregistered_job_is_not_listed_for_anonymous_users(self):
+        self._enqueue(self.UNREGISTERED_TASK, finished=False)
+
+        self.assertEqual(self._listed_jobs(), [])
+
+
+class TaskWithoutPermissionClassesAPITestCase(BaseAPITestCase):
+    TASK = "kolibri.core.tasks.test.test_api.life"
+
+    def setUp(self):
+        @register_task
+        def life():
+            return 42
+
+        registry = patch.dict(TaskRegistry, {self.TASK: life})
+        registry.start()
+        self.addCleanup(registry.stop)
+
+    def _login(self, user):
+        self.client.login(username=user.username, password=DUMMY_PASSWORD)
+
+    def _enqueue(self, **data):
+        return self.client.post(
+            reverse("kolibri:core:task-list"),
+            {"type": self.TASK, **data},
+            format="json",
+        )
+
+    def _schedule_forever_every_second(self):
+        return self._enqueue(
+            enqueue_args={
+                "enqueue_in": "00:00:01",
+                "repeat": None,
+                "repeat_interval": 1,
+            }
+        )
+
+    def _stored_job_ids(self):
+        return [job.job_id for job in job_storage.filter_jobs(func=self.TASK)]
+
+    def _listed_job_ids(self):
+        response = self.client.get(reverse("kolibri:core:task-list"))
+        return [job["id"] for job in response.data]
+
+    def test_anonymous_user_cannot_enqueue(self):
+        response = self._enqueue()
+
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(self._stored_job_ids(), [])
+
+    def test_non_superuser_cannot_enqueue(self):
+        self._login(self.facility2user)
+
+        response = self._enqueue()
+
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(self._stored_job_ids(), [])
+
+    def test_superuser_can_enqueue(self):
+        self._login(self.superuser)
+
+        response = self._enqueue()
+
+        self.assertEqual(self._stored_job_ids(), [response.data["id"]])
+
+    def test_anonymous_user_cannot_schedule_repeating_job(self):
+        response = self._schedule_forever_every_second()
+
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(self._stored_job_ids(), [])
+
+    def test_superuser_can_schedule_repeating_job(self):
+        self._login(self.superuser)
+
+        response = self._schedule_forever_every_second()
+
+        orm_job = job_storage.get_orm_job(response.data["id"])
+        self.assertEqual((orm_job.repeat, orm_job.interval), (None, 1))
+
+    def test_anonymous_user_cannot_list_jobs(self):
+        job_storage.enqueue_job(Job(self.TASK))
+
+        self.assertEqual(self._listed_job_ids(), [])
+
+    def test_non_superuser_cannot_list_jobs(self):
+        self._login(self.facility2user)
+        job_storage.enqueue_job(Job(self.TASK))
+
+        self.assertEqual(self._listed_job_ids(), [])
+
+    def test_superuser_can_list_jobs(self):
+        self._login(self.superuser)
+        job_id = job_storage.enqueue_job(Job(self.TASK))
+
+        self.assertEqual(self._listed_job_ids(), [job_id])
+
+
+class RejectingValidator(JobValidator):
+    def validate(self, data):
+        raise serializers.ValidationError("rejected")
+
+
+class CreateTaskPermissionOrderAPITestCase(BaseAPITestCase):
+    SUPERUSER_TASK = "kolibri.core.tasks.test.test_api.superuser_task"
+    ADMIN_TASK = "kolibri.core.tasks.test.test_api.admin_task"
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.facility2admin = FacilityUser.objects.create(
+            username="facility2admin", facility=cls.facility2
+        )
+        cls.facility2admin.set_password(DUMMY_PASSWORD)
+        cls.facility2admin.save()
+        cls.facility2.add_admin(cls.facility2admin)
+
+    def setUp(self):
+        @register_task(
+            validator=RejectingValidator,
+            permission_classes=[IsSuperAdmin() | NotProvisioned()],
+        )
+        def superuser_task():
+            pass
+
+        @register_task(validator=RejectingValidator, permission_classes=[IsAdminForJob])
+        def admin_task():
+            pass
+
+        registry = patch.dict(
+            TaskRegistry,
+            {self.SUPERUSER_TASK: superuser_task, self.ADMIN_TASK: admin_task},
+        )
+        registry.start()
+        self.addCleanup(registry.stop)
+
+    def _enqueue(self, task, user=None):
+        if user is not None:
+            self.client.login(username=user.username, password=DUMMY_PASSWORD)
+        return self.client.post(
+            reverse("kolibri:core:task-list"), {"type": task}, format="json"
+        )
+
+    def test_anonymous_user_is_denied_before_validation(self):
+        response = self._enqueue(self.SUPERUSER_TASK)
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_superuser_request_is_validated(self):
+        response = self._enqueue(self.SUPERUSER_TASK, self.superuser)
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_non_admin_is_denied_before_validation(self):
+        response = self._enqueue(self.ADMIN_TASK, self.facility2user)
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_facility_admin_request_is_validated(self):
+        response = self._enqueue(self.ADMIN_TASK, self.facility2admin)
+
+        self.assertEqual(response.status_code, 400)
 
 
 @patch("kolibri.core.tasks.viewsets.tasks.job_storage")
