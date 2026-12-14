@@ -1,7 +1,8 @@
 /**
  * A composable function containing logic related to channels
  */
-import pickBy from 'lodash/pickBy';
+import isNil from 'lodash/isNil';
+import omitBy from 'lodash/omitBy';
 import { ref, reactive } from 'vue';
 import ChannelResource from 'kolibri-common/apiResources/ChannelResource';
 import { get, set } from '@vueuse/core';
@@ -12,7 +13,7 @@ const channelsMap = reactive({});
 const localChannelsCache = ref([]);
 
 function fetchChannels(params) {
-  params = pickBy(params || {});
+  params = omitBy(params || {}, isNil);
   return ChannelResource.list({ available: true, ...params }).then(channels => {
     for (const channel of channels) {
       set(channelsMap, channel.id, channel);
