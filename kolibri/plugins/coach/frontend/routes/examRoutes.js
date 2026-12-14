@@ -24,7 +24,7 @@ import {
   questionRootRedirectHandler,
 } from '../modules/questionDetail/handlers';
 import QuestionsSettings from '../views/quizzes/CreateExamPage/sidePanels/QuizResourceSelection/subPages/QuestionsSettings.vue';
-import { classIdParamRequiredGuard, RouteSegments } from './utils';
+import { classIdParamRequiredGuard, RouteSegments, COMPACT_UUID_PATTERN } from './utils';
 
 const {
   CLASS,
@@ -52,7 +52,7 @@ export default [
   },
   {
     name: PageNames.EXAM_CREATION_ROOT,
-    path: CLASS + QUIZ + '/edit/:sectionIndex',
+    path: CLASS + `/quizzes/:quizId(${COMPACT_UUID_PATTERN}|new)/edit/:sectionIndex`,
     component: CreateExamPage,
     children: [
       {

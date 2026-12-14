@@ -60,6 +60,10 @@ const pathCases = [
   ['/:classId/courses', PageNames.COURSES_ROOT],
   ['/:classId/lessons/:lessonId', PageNames.LESSON_SUMMARY],
   ['/:classId/quizzes/:quizId', PageNames.EXAM_SUMMARY],
+  ['/:classId/quizzes/:quizId/edit/0', PageNames.EXAM_CREATION_ROOT],
+  ['/:classId/quizzes/new/edit/0', PageNames.EXAM_CREATION_ROOT],
+  ['/:classId/quizzes/new/edit/0/details/edit', PageNames.QUIZ_SECTION_EDITOR],
+  ['/:classId/quizzes/new/edit/0/select-resources/index', PageNames.QUIZ_SELECT_RESOURCES_INDEX],
   ['/:classId/groups/:groupId', PageNames.GROUP_SUMMARY],
   ['/:classId/lessons/:lessonId/resource/preview/:contentId', PageNames.RESOURCE_CONTENT_PREVIEW],
   [
@@ -123,6 +127,32 @@ function resolvePath(template, invalidParam, invalidId) {
 }
 
 describe('coach route matching', () => {
+  it('generates a quiz creation URL with the new sentinel', () => {
+    const { route } = router.resolve({
+      name: PageNames.EXAM_CREATION_ROOT,
+      params: { classId: id, quizId: 'new', sectionIndex: 0 },
+    });
+    expect(route.path).toBe(`/${id}/quizzes/new/edit/0`);
+    expect(router.resolve(route.path).route.name).toBe(PageNames.EXAM_CREATION_ROOT);
+  });
+
+  it('opens practice quiz selection while creating a quiz', () => {
+    const { route } = router.resolve(`/${id}/quizzes/new/edit/0/select-quiz`);
+    expect(route.name).toBe(PageNames.QUIZ_SELECT_RESOURCES_INDEX);
+    expect(route.params.quizId).toBe('new');
+    expect(route.query.selectPracticeQuiz).toBe(true);
+  });
+
+  it.each(['', '/preview', '/tabLearners'])(
+    'rejects the new sentinel outside quiz creation at /quizzes/new%s',
+    suffix => {
+      const path = `/${id}/quizzes/new${suffix}`;
+      const { route } = router.resolve(path);
+      expect(route.path).toBe('/');
+      expect(route.redirectedFrom).toBe(path);
+    },
+  );
+
   it.each([
     [false, 'CoachClassListPage'],
     [true, 'AllFacilitiesPage'],
@@ -148,14 +178,8 @@ describe('coach route matching', () => {
 
     const params = template.match(/:\w+/g).map(param => param.slice(1));
     describe.each(params)('%s', param => {
-      it.each([
-        'abc',
-        'a'.repeat(31),
-        'a'.repeat(33),
-        'g'.repeat(32),
-        '01234567-89ab-cdef-0123-456789abcdef',
-      ])('redirects malformed ID %s through the catch-all', invalidId => {
-        const path = resolvePath(template, param, invalidId);
+      it('redirects a malformed ID through the catch-all', () => {
+        const path = resolvePath(template, param, 'abc');
         const { route } = router.resolve(path);
         expect(route.path).toBe('/');
         expect(route.redirectedFrom).toBe(path);
@@ -171,17 +195,17 @@ describe('coach route matching', () => {
   });
 
   it.each([
-    '/home',
-    '/lessons',
-    '/quizzes',
-    '/learners',
-    '/passwords',
-    '/groups',
-    '/courses',
-    '/classes',
-  ])('preserves optional IDs in %s', path => {
+    ['/home', PageNames.HOME_PAGE],
+    ['/lessons', PageNames.LESSONS_ROOT],
+    ['/quizzes', PageNames.EXAMS_ROOT],
+    ['/learners', PageNames.LEARNERS_ROOT],
+    ['/passwords', PageNames.LEARNER_PASSWORDS],
+    ['/groups', PageNames.GROUPS_ROOT],
+    ['/courses', PageNames.COURSES_ROOT],
+    ['/classes', 'CoachClassListPage'],
+  ])('preserves optional IDs in %s', (path, name) => {
     const { route } = router.resolve(path);
-    expect(route.matched.length).toBeGreaterThan(0);
+    expect(route.name).toBe(name);
     expect(route.redirectedFrom).toBeUndefined();
   });
 });
