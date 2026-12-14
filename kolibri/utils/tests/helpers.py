@@ -32,13 +32,12 @@ def run_in_kolibri_home(kolibri_home, code, **env):
     }
     if "KOLIBRI_DATABASE_NAME" not in env:
         subprocess_env.pop("KOLIBRI_DATABASE_NAME", None)
-    return subprocess.run(
+    return subprocess.check_output(
         [sys.executable, "-c", code],
         env=subprocess_env,
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout
+        stderr=subprocess.PIPE,
+        universal_newlines=True,
+    )
 
 
 def read_stored_secret_key(kolibri_home):
