@@ -206,8 +206,8 @@ describe('LibrarySearchBar', () => {
       renderComponent();
       // The user id ref from useUser must be the one handed to useRecentSearches,
       // otherwise searches persist under a shared, unscoped storage key.
-      const { currentUserId } = useUser.mock.results[0].value;
-      expect(useRecentSearches).toHaveBeenCalledWith(currentUserId);
+      const [userIdRef] = useRecentSearches.mock.calls[0];
+      expect(useUser.mock.results.map(({ value }) => value.currentUserId)).toContain(userIdRef);
     });
   });
 
