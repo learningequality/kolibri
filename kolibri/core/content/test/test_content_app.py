@@ -3450,6 +3450,40 @@ class ContentNodeAPITestCase(ContentNodeAPIBase, APITestCase):
         response_content_ids = {node["content_id"] for node in response.json()}
         self.assertSetEqual(set(expected_content_ids), response_content_ids)
 
+    def test_next_steps_sibling_with_prerequisites_listed_once(self):
+        facility = Facility.objects.create(name="MyFac")
+        user = FacilityUser.objects.create(username="user", facility=facility)
+        node = content.ContentNode.objects.get(
+            content_id="ce603df7c46b424b934348995e1b05fb"
+        )
+        ContentSummaryLog.objects.create(
+            channel_id=node.channel_id,
+            content_id=node.content_id,
+            user_id=user.id,
+            progress=1,
+            start_timestamp=timezone.now(),
+            kind="audio",
+        )
+        user.set_password(DUMMY_PASSWORD)
+        user.save()
+        self.client.login(username=user.username, password=DUMMY_PASSWORD)
+        sibling = node.get_next_sibling()
+        # Two prerequisites, neither completed: the sibling must still be
+        # listed once, not once per prerequisite.
+        prerequisites = list(
+            content.ContentNode.objects.exclude(pk__in=[node.pk, sibling.pk])
+            .exclude(kind=content_kinds.TOPIC)
+            .exclude(lft=node.rght + 1)
+            .exclude(has_prerequisite=node)[:2]
+        )
+        self.assertEqual(len(prerequisites), 2)
+        sibling.has_prerequisite.add(*prerequisites)
+        response = self.client.get(
+            reverse("kolibri:core:usercontentnode-list"), data={"next_steps": True}
+        )
+        # Compare as a list: a set would hide a repeated node.
+        self.assertEqual([node["id"] for node in response.json()], [sibling.id])
+
     def test_lesson_filter(self):
         classroom = Classroom.objects.create(name="classroom", parent=self.facility)
         user = FacilityUser.objects.create(username="user", facility=self.facility)
