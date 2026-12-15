@@ -101,7 +101,9 @@ class Command(BaseCommand):
                 updated_settings[setting] = option_value
 
         try:
-            updated_settings = validate_device_settings(updated_settings)
+            updated_settings = validate_device_settings(
+                updated_settings, allow_extra_settings=True
+            )
         except ValueError as e:
             raise CommandError(str(e)) from e
 

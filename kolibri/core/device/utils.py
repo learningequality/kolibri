@@ -203,9 +203,6 @@ def check_facility_setting(name):
 
 
 def check_device_setting(name):
-    # Cycle: device.models imports this module.
-    from .models import extra_settings_schema  # noqa: PLC0415
-
     AVAILABLE_SETTINGS = [
         "language_id",
         "landing_page",
@@ -214,7 +211,6 @@ def check_device_setting(name):
         "allow_learner_unassigned_resource_access",
         "name",
         "allow_other_browsers_to_connect",
-        *extra_settings_schema["properties"],
     ]
     _check_setting(
         name,
@@ -270,11 +266,13 @@ def _check_extra_setting(name, value):
     return value
 
 
-def validate_device_settings(new_settings, facility=None):
+def validate_device_settings(new_settings, facility=None, allow_extra_settings=False):
     """
     Check device settings from the command line or a provisioning file as
     the device settings API does, and return the values to save.
     Raises ValueError, naming the setting, if one isn't valid.
+    :param allow_extra_settings: whether to accept the settings kept in
+    extra_settings, which can't be set when provisioning
     """
     # Cycle: device.models imports this module.
     from .models import DeviceSettings  # noqa: PLC0415
@@ -285,16 +283,21 @@ def validate_device_settings(new_settings, facility=None):
 
     if not isinstance(new_settings, dict):
         raise ValueError("Device settings must be a JSON object")
-    for key in new_settings:
-        check_device_setting(key)
+
+    # The serializer has no fields for the settings kept in extra_settings or
+    # for the device name, so check those as saving the model would.
+    settings_to_set = {}
+    for key, value in new_settings.items():
+        if allow_extra_settings and key in extra_settings_schema["properties"]:
+            settings_to_set[key] = _check_extra_setting(key, value)
+        else:
+            check_device_setting(key)
 
     serializer = DeviceSettingsSerializer(data=new_settings, partial=True)
     if not serializer.is_valid():
         raise _invalid_setting("Device", *next(iter(serializer.errors.items())))
-    settings_to_set = dict(serializer.validated_data)
+    settings_to_set.update(serializer.validated_data)
 
-    # The serializer has no fields for the device name or for the settings
-    # kept in extra_settings, so check those as saving the model would.
     if "name" in new_settings:
         try:
             settings_to_set["name"] = DeviceSettings._meta.get_field("name").clean(
@@ -302,10 +305,6 @@ def validate_device_settings(new_settings, facility=None):
             )
         except ValidationError as e:
             raise _invalid_setting("Device", "name", e.messages) from e
-
-    for key, value in new_settings.items():
-        if key in extra_settings_schema["properties"]:
-            settings_to_set[key] = _check_extra_setting(key, value)
 
     if facility is not None:
         settings_to_set["default_facility"] = facility

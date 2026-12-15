@@ -9,10 +9,6 @@ from kolibri.core.device.utils import get_device_setting
 
 
 class DeviceSettingsCommandTestCase(TestCase):
-    """
-    Tests for the devicesettings command.
-    """
-
     def setUp(self):
         clear_process_cache()
         setup_device()

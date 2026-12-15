@@ -145,6 +145,11 @@ class DeviceProvisionCommandValidationTestCase(TestCase):
             ("not_an_object", ["landing_page"], "Device settings"),
             ("wrong_type", {"allow_guest_access": "maybe"}, "allow_guest_access"),
             ("invalid_value", {"landing_page": "bogus"}, "landing_page"),
+            (
+                "not_for_provisioning",
+                {"enable_automatic_download": False},
+                "enable_automatic_download",
+            ),
         ]
     )
     def test_invalid_device_settings(self, _, device_settings, field):
@@ -334,7 +339,7 @@ class DeviceProvisionFileUnhappyTestCase(TestCase):
                 "device_settings_not_an_object",
                 "device_settings",
                 ["name"],
-                "device settings",
+                "Device settings must be a JSON object",
             ),
             (
                 "device_setting_wrong_type",
@@ -349,10 +354,16 @@ class DeviceProvisionFileUnhappyTestCase(TestCase):
                 "landing_page",
             ),
             (
+                "device_setting_not_for_provisioning",
+                "device_settings",
+                {"enable_automatic_download": False},
+                "enable_automatic_download",
+            ),
+            (
                 "facility_settings_not_an_object",
                 "facility_settings",
                 ["learner_can_sign_up"],
-                "facility settings",
+                "Facility settings must be a JSON object",
             ),
             (
                 "facility_setting_wrong_type",
