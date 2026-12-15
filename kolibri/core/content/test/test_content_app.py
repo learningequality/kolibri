@@ -2338,30 +2338,36 @@ class ContentNodeAPITestCase(ContentNodeAPIBase, APITestCase):
         nodes = self._make_variant_channel(self.VARIANT_RESOURCES)
         self._login_with_variant_logs(nodes)
         content_ids = {node.id: node.content_id for node in nodes.values()}
-        params = {
-            "base_languages": "es",
-            "language_variant": "es-MX",
-            "channels": nodes["root"].channel_id,
-            "max_results": 2,
-        }
-        for _ in range(10):
-            page = self.client.get(reverse("kolibri:core:contentnode-list"), params)
-            progress = self.client.get(
-                reverse("kolibri:core:contentnodeprogress-list"), params
-            )
-            self.assertEqual(progress.status_code, 200)
-            self.assertCountEqual(
-                [log["content_id"] for log in progress.data],
-                [
-                    content_ids[node["id"]]
-                    for node in page.data["results"]
-                    if node["kind"] != content_kinds.TOPIC
-                ],
-            )
-            params = page.data["more"]
-            if params is None:
-                return
-        raise self.failureException("more did not end within 10 pages")
+        for search in ({}, {"question": "1"}):
+            params = {
+                "base_languages": "es",
+                "language_variant": "es-MX",
+                "channels": nodes["root"].channel_id,
+                "max_results": 2,
+                **search,
+            }
+            with self.subTest(search=search):
+                for _ in range(10):
+                    page = self.client.get(
+                        reverse("kolibri:core:contentnode-list"), params
+                    )
+                    progress = self.client.get(
+                        reverse("kolibri:core:contentnodeprogress-list"), params
+                    )
+                    self.assertEqual(progress.status_code, 200)
+                    self.assertCountEqual(
+                        [log["content_id"] for log in progress.data],
+                        [
+                            content_ids[node["id"]]
+                            for node in page.data["results"]
+                            if node["kind"] != content_kinds.TOPIC
+                        ],
+                    )
+                    params = page.data["more"]
+                    if params is None:
+                        break
+                else:
+                    raise self.failureException("more did not end within 10 pages")
 
     def test_language_variant_keeps_requested_progress_ordering(self):
         last_interacted_rank_2 = (("es-ES-3", "es-ES"), ("es-3", "es"))
