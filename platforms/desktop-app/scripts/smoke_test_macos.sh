@@ -117,6 +117,14 @@ if [ -z "$PORT" ]; then
 fi
 echo "✓ Detected port: $PORT"
 
+if ! grep -q "Morango key backend: CryptographyKey" "$KOLIBRI_LOG"; then
+    echo "ERROR: Morango is not using CryptographyKey"
+    echo "=== Log contents ==="
+    cat "$KOLIBRI_LOG"
+    exit 1
+fi
+echo "✓ Morango key backend: CryptographyKey"
+
 # 5. Check API endpoint
 echo "[5/6] Checking API endpoint..."
 # Retry briefly: the server may need a moment after logging its port before it
