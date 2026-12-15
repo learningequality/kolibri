@@ -36,6 +36,8 @@ def json_file_contents(parser, arg):
     with open(arg, encoding="utf-8-sig") as f:
         try:
             return json.load(f)
+        except UnicodeDecodeError:
+            return parser.error(f"The file '{arg}' is not encoded as UTF-8")
         except json.JSONDecodeError as e:
             return parser.error(f"The file '{arg}' is not valid JSON:\n{e}")
 

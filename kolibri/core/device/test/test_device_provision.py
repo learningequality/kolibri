@@ -4,6 +4,7 @@ import tempfile
 
 from django.core.exceptions import ValidationError
 from django.core.management import call_command
+from django.core.management import CommandError
 from django.test import TestCase
 
 from kolibri.core.auth.constants.facility_presets import mappings
@@ -277,6 +278,18 @@ class DeviceProvisionFileEncodingTestCase(TestCase):
         provision_from_file(self.provision_file)
 
         self.assertEqual(DeviceSettings.objects.get().name, self.device_name)
+
+    def test_provisiondevice_names_a_file_that_is_not_utf_8(self):
+        with open(self.provision_file, "w", encoding="cp1252") as f:
+            json.dump({"name": self.device_name}, f, ensure_ascii=False)
+
+        with self.assertRaises(CommandError) as context:
+            call_command("provisiondevice", "--device_settings", self.provision_file)
+
+        self.assertIn(
+            f"The file '{self.provision_file}' is not encoded as UTF-8",
+            str(context.exception),
+        )
 
     def test_provisiondevice_reads_a_byte_order_mark(self):
         self.write({"name": self.device_name})

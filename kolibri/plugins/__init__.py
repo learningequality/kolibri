@@ -116,7 +116,6 @@ class ConfigDict(dict):
         super().update(values_copy)
 
     def save(self):
-        # use default OS encoding
         config_copy = self.copy()
         for key in self.SET_KEYS:
             if key in config_copy:
