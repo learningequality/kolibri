@@ -39,7 +39,7 @@ module.exports = {
         {
           // Rewrite the KA CDN protractor image URL in Perseus JS to a
           // bundled local copy so it works offline.
-          test: /@khanacademy[/\\]perseus[/\\]dist[/\\](?:es[/\\])?index\.js$/,
+          test: /@khanacademy[/\\]perseus[/\\]dist[/\\]index\.js$/,
           enforce: 'pre',
           loader: path.resolve(__dirname, 'rewritePerseusProtractor.js'),
         },

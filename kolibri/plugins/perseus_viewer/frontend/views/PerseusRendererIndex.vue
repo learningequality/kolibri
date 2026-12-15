@@ -87,10 +87,10 @@
 
   const logging = logger.getLogger(__filename);
 
-  // perseus-score 8.12.26 registers no scorer for these, so isWidgetScoreable rejects them.
+  // perseus-score 10.0.1 registers no scorer for these, so isWidgetScoreable rejects them.
   const GRADED_CONTAINER_TYPES = ['graded-group', 'graded-group-set'];
 
-  // Perseus 87's interactive graph (which also draws single-type graphers) and plotter draw
+  // Perseus 95's interactive graph (which also draws single-type graphers) and plotter draw
   // userInput only when they mount. Perseus mounts a static widget with options.correct.
   const MOUNT_INPUT_TYPES = ['grapher', 'interactive-graph', 'plotter'];
 
@@ -564,6 +564,8 @@
         // dependencies in v75 by the Protractor and Grapher widgets (for their
         // own bundled assets), so it must stay defined or those widgets throw.
         staticUrl: url => url,
+        // Perseus 95's Iframe widget reads InitialRequestUrl.origin on every render.
+        InitialRequestUrl: window.location,
         // Pass our logging object to capture Log messages from Perseus
         Log: logging,
       });
@@ -1029,17 +1031,17 @@
         const questionRenderer = this.itemRenderer.questionRenderer;
         const widgetProps = questionRenderer.state.widgetInfo;
 
-        const renderedWidgetIds = questionRenderer.widgetIds.filter(
+        const solvableWidgetIds = questionRenderer.widgetIds.filter(
           id =>
             (isWidgetScoreable(widgetProps[id]) ||
               GRADED_CONTAINER_TYPES.includes(widgetProps[id]?.type)) &&
-            questionRenderer.getWidgetInstance(id),
+            perseus.Widgets.getWidget(widgetProps[id].type),
         );
 
         try {
           const currentInput = this.itemRenderer.getUserInput();
           const userInput = Object.fromEntries(
-            renderedWidgetIds.map(id => {
+            solvableWidgetIds.map(id => {
               const solved = widgetSolver(widgetProps[id].type, widgetProps[id].options);
               return [
                 id,
@@ -1055,9 +1057,9 @@
           this.$emit('answerUnavailable');
           return;
         }
-        for (const id of renderedWidgetIds) {
+        for (const id of solvableWidgetIds) {
           try {
-            questionRenderer.getWidgetInstance(id).blurInputPath?.('');
+            questionRenderer.getWidgetInstance(id)?.blurInputPath?.('');
           } catch (e) {
             // Perseus's table widget throws on blurring an empty path.
             logging.debug('Failed to blur widget after showing the correct answer', e);
@@ -1105,26 +1107,21 @@
   }
 
   .perseus {
-    display: flex;
+    display: grid;
     flex: 1;
-    flex-direction: column;
+    // Use min(400px, 100%) to ensure that columns are at most 400px wide,
+    // but can shrink to fit smaller screens
+    grid-template-columns: repeat(auto-fit, minmax(#{'min(400px, 100%)'}, 1fr));
+    gap: 10px; /* Optional: space between the grid items */
+    align-content: start;
     padding: 24px;
     overflow: visible;
     background: white;
   }
 
-  /deep/ .perseus > div {
-    box-sizing: border-box;
-    display: grid;
-    // Use min(400px, 100%) to ensure that columns are at most 400px wide,
-    // but can shrink to fit smaller screens
-    grid-template-columns: repeat(auto-fit, minmax(#{'min(400px, 100%)'}, 1fr));
-    gap: 10px; /* Optional: space between the grid items */
-  }
-
   /deep/ .perseus {
     /* Override Perseus' responsive SVG image display which forces full width */
-    .paragraph > .svg-image {
+    .deprecated-perseus-container > .svg-image {
       display: inline-block;
       vertical-align: middle;
     }
