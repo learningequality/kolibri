@@ -89,7 +89,6 @@ base = [
     "semver==2.13.0",
     "django-redis-cache==3.0.1",
     "redis==3.5.3",
-    "html5lib==1.1",
     "zeroconf-py2compat==0.19.17",
     "Click==8.0.4",
     "colorama==0.4.6",

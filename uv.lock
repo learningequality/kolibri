@@ -2520,19 +2520,6 @@ wheels = [
 ]
 
 [[package]]
-name = "html5lib"
-version = "1.1"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "six" },
-    { name = "webencodings" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/ac/b6/b55c3f49042f1df3dcd422b7f224f939892ee94f22abcf503a9b7339eaf2/html5lib-1.1.tar.gz", hash = "sha256:b2e5b40261e20f354d198eae92afc10d750afb487ed5e50f9c4eaf07c184146f", size = 272215, upload-time = "2020-06-22T23:32:38.834Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/6c/dd/a834df6482147d48e225a49515aabc28974ad5a4ca3215c18a882565b028/html5lib-1.1-py2.py3-none-any.whl", hash = "sha256:0d78f8fde1c230e99fe37986a60526d7049ed4bf8a9fadbad5f00e22e58e041d", size = 112173, upload-time = "2020-06-22T23:32:36.781Z" },
-]
-
-[[package]]
 name = "httpcore"
 version = "1.0.9"
 source = { registry = "https://pypi.org/simple" }
@@ -3450,7 +3437,6 @@ base = [
     { name = "django-redis-cache" },
     { name = "django-sortedm2m" },
     { name = "djangorestframework" },
-    { name = "html5lib" },
     { name = "idna" },
     { name = "ifaddr" },
     { name = "importlib-metadata" },
@@ -3493,7 +3479,6 @@ dev = [
     { name = "django-sortedm2m" },
     { name = "djangorestframework" },
     { name = "drf-yasg", marker = "python_full_version >= '3.8'" },
-    { name = "html5lib" },
     { name = "idna" },
     { name = "ifaddr" },
     { name = "importlib-metadata" },
@@ -3541,7 +3526,6 @@ docs = [
     { name = "django-redis-cache" },
     { name = "django-sortedm2m" },
     { name = "djangorestframework" },
-    { name = "html5lib" },
     { name = "idna" },
     { name = "ifaddr" },
     { name = "importlib-metadata" },
@@ -3584,7 +3568,6 @@ load-test = [
     { name = "django-redis-cache" },
     { name = "django-sortedm2m" },
     { name = "djangorestframework" },
-    { name = "html5lib" },
     { name = "idna" },
     { name = "ifaddr" },
     { name = "importlib-metadata" },
@@ -3628,7 +3611,6 @@ test = [
     { name = "django-redis-cache" },
     { name = "django-sortedm2m" },
     { name = "djangorestframework" },
-    { name = "html5lib" },
     { name = "idna" },
     { name = "ifaddr" },
     { name = "importlib-metadata" },
@@ -3683,7 +3665,6 @@ base = [
     { name = "django-redis-cache", specifier = "==3.0.1" },
     { name = "django-sortedm2m", specifier = "==3.1.1" },
     { name = "djangorestframework", specifier = "==3.14.0" },
-    { name = "html5lib", specifier = "==1.1" },
     { name = "idna", specifier = "==3.7" },
     { name = "ifaddr", specifier = "==0.1.7" },
     { name = "importlib-metadata", specifier = "==4.8.3" },
@@ -3722,7 +3703,6 @@ dev = [
     { name = "django-sortedm2m", specifier = "==3.1.1" },
     { name = "djangorestframework", specifier = "==3.14.0" },
     { name = "drf-yasg", marker = "python_full_version >= '3.8'", specifier = "==1.21.7" },
-    { name = "html5lib", specifier = "==1.1" },
     { name = "idna", specifier = "==3.7" },
     { name = "ifaddr", specifier = "==0.1.7" },
     { name = "importlib-metadata", specifier = "==4.8.3" },
@@ -3769,7 +3749,6 @@ docs = [
     { name = "django-redis-cache", specifier = "==3.0.1" },
     { name = "django-sortedm2m", specifier = "==3.1.1" },
     { name = "djangorestframework", specifier = "==3.14.0" },
-    { name = "html5lib", specifier = "==1.1" },
     { name = "idna", specifier = "==3.7" },
     { name = "ifaddr", specifier = "==0.1.7" },
     { name = "importlib-metadata", specifier = "==4.8.3" },
@@ -3810,7 +3789,6 @@ load-test = [
     { name = "django-redis-cache", specifier = "==3.0.1" },
     { name = "django-sortedm2m", specifier = "==3.1.1" },
     { name = "djangorestframework", specifier = "==3.14.0" },
-    { name = "html5lib", specifier = "==1.1" },
     { name = "idna", specifier = "==3.7" },
     { name = "ifaddr", specifier = "==0.1.7" },
     { name = "importlib-metadata", specifier = "==4.8.3" },
@@ -3848,7 +3826,6 @@ test = [
     { name = "django-redis-cache", specifier = "==3.0.1" },
     { name = "django-sortedm2m", specifier = "==3.1.1" },
     { name = "djangorestframework", specifier = "==3.14.0" },
-    { name = "html5lib", specifier = "==1.1" },
     { name = "idna", specifier = "==3.7" },
     { name = "ifaddr", specifier = "==0.1.7" },
     { name = "importlib-metadata", specifier = "==4.8.3" },
@@ -8215,15 +8192,6 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/35/a2/8e3becb46433538a38726c948d3399905a4c7cabd0df578ede5dc51f0ec2/wcwidth-0.6.0.tar.gz", hash = "sha256:cdc4e4262d6ef9a1a57e018384cbeb1208d8abbc64176027e2c2455c81313159", size = 159684, upload-time = "2026-02-06T19:19:40.919Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/68/5a/199c59e0a824a3db2b89c5d2dade7ab5f9624dbf6448dc291b46d5ec94d3/wcwidth-0.6.0-py3-none-any.whl", hash = "sha256:1a3a1e510b553315f8e146c54764f4fb6264ffad731b3d78088cdb1478ffbdad", size = 94189, upload-time = "2026-02-06T19:19:39.646Z" },
-]
-
-[[package]]
-name = "webencodings"
-version = "0.5.1"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/0b/02/ae6ceac1baeda530866a85075641cec12989bd8d31af6d5ab4a3e8c92f47/webencodings-0.5.1.tar.gz", hash = "sha256:b36a1c245f2d304965eb4e0a82848379241dc04b865afcc4aab16748587e1923", size = 9721, upload-time = "2017-04-05T20:21:34.189Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/f4/24/2a3e3df732393fed8b3ebf2ec078f05546de641fe1b667ee316ec1dcf3b7/webencodings-0.5.1-py2.py3-none-any.whl", hash = "sha256:a0af1213f3c2226497a97e2b3aa01a7e4bee4f403f95be16fc9acd2947514a78", size = 11774, upload-time = "2017-04-05T20:21:32.581Z" },
 ]
 
 [[package]]
