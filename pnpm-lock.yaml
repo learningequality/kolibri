@@ -141,12 +141,6 @@ importers:
 
   integration_testing/viewer_sandbox:
     dependencies:
-      '@khanacademy/perseus-core':
-        specifier: ^39.2.2
-        version: 39.2.2(@khanacademy/wonder-stuff-core@3.0.0)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)(underscore@1.13.8)
-      '@khanacademy/pure-markdown':
-        specifier: 2.3.2
-        version: 2.3.2(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
       kolibri:
         specifier: workspace:*
         version: link:../../packages/kolibri

@@ -1,33 +1,7 @@
-import { isSuccess, parseAndMigrateUserInputMap } from '@khanacademy/perseus-core';
-import { parse, traverseContent } from '@khanacademy/pure-markdown';
+import { migrateItem } from '../../../../kolibri/plugins/perseus_viewer/frontend/itemMigration';
+import { scoredWidgetIds } from '../../../../kolibri/plugins/perseus_viewer/frontend/scoring';
+import { isValidUserInput } from '../../../../kolibri/plugins/perseus_viewer/frontend/userInputValidation';
 import fixtures from '../__fixtures__/perseus';
-
-const responseWidgetTypes = new Set([
-  'categorizer',
-  'cs-program',
-  'dropdown',
-  'expression',
-  'free-response',
-  'grapher',
-  'group',
-  'iframe',
-  'input-number',
-  'interactive-graph',
-  'label-image',
-  'matcher',
-  'matrix',
-  'number-line',
-  'numeric-input',
-  'orderer',
-  'plotter',
-  'radio',
-  'sorter',
-  'table',
-]);
-
-function isEditable(widget) {
-  return responseWidgetTypes.has(widget?.type) && !widget.static;
-}
 
 function createPackageFiles(files) {
   const assets = Object.entries(files).map(([path, data]) => {
@@ -40,32 +14,8 @@ function createPackageFiles(files) {
   return Object.fromEntries(assets.map(([path, blob]) => [path, URL.createObjectURL(blob)]));
 }
 
-function validResponse(widget, answer) {
-  if (!responseWidgetTypes.has(widget?.type)) return false;
-  if (widget.type === 'group') {
-    return (
-      answer !== null &&
-      typeof answer === 'object' &&
-      !Array.isArray(answer) &&
-      Object.entries(answer).every(([id, value]) =>
-        validResponse(widget.options?.widgets?.[id], value),
-      )
-    );
-  }
-  if (
-    widget.type === 'label-image' &&
-    answer?.markers?.length !== widget.options?.markers?.length
-  ) {
-    return false;
-  }
-  const choices = widget.type === 'dropdown' && widget.options?.choices;
-  if (
-    choices &&
-    !(Number.isInteger(answer?.value) && answer.value >= 0 && answer.value <= choices.length)
-  ) {
-    return false;
-  }
-  return isSuccess(parseAndMigrateUserInputMap({ [`${widget.type} 1`]: answer }));
+function migratedQuestion(item) {
+  return migrateItem(item ?? {}).value.question;
 }
 
 export default {
@@ -80,24 +30,9 @@ export default {
     sourceId: fixture.id,
     emitProgrammaticInteractions: true,
   }),
-  widgetIds: item => {
-    const { content, widgets } = item?.question || {};
-    const ids = new Set();
-    if (typeof content === 'string') {
-      const collectWidget = node => {
-        if (node.type === 'titledTable') traverseContent(node.title, collectWidget);
-        if (node.type === 'widget' && isEditable(widgets?.[node.id])) {
-          ids.add(node.id);
-        }
-      };
-      traverseContent(parse(content), collectWidget);
-    }
-    return [...ids];
-  },
-  validAnswer: (item, id, answer) => {
-    const widget = item?.question?.widgets?.[id];
-    return isEditable(widget) && validResponse(widget, answer);
-  },
+  widgetIds: item => scoredWidgetIds(migratedQuestion(item)),
+  validAnswer: (item, id, answer) =>
+    answer !== undefined && isValidUserInput(migratedQuestion(item).widgets?.[id], answer),
   readAnswers: result => result?.answerState?.userInput || {},
   answerState: userInput => ({ userInput }),
   remountState: (attempt, showAnswer) =>
