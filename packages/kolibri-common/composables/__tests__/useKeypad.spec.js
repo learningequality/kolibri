@@ -63,6 +63,10 @@ describe('useKeypad handleKeyboardEvent', () => {
     ['en', 'ArrowRight', 'RIGHT'],
     ['en', 'ArrowUp', 'UP'],
     ['en', 'ArrowDown', 'DOWN'],
+    ['fa', '٪', 'PERCENT'],
+    ['en', '٪', 'PERCENT'],
+    ['en', '−', 'MINUS'],
+    ['en', 'π', 'PI'],
   ])('on %s content presses %s as %s', (language, key, keyId) => {
     const { handleKeyboardEvent, keyHandler } = setUpKeypad();
     expect(typeKey(handleKeyboardEvent, key, language)).toBe(true);
@@ -177,11 +181,30 @@ describe('useKeypad handleKeyboardEvent', () => {
   });
 
   it.each([
+    ['fa', '−', 'Digit1', 'MINUS'],
+    ['ar', '٪', 'Digit5', 'PERCENT'],
+  ])('on %s content presses %s typed with AltGr as %s', (language, key, code, keyId) => {
+    const altGrInits = [
+      { ctrlKey: true, altKey: true, modifierAltGraph: true },
+      { modifierAltGraph: true },
+    ];
+    for (const altGr of altGrInits) {
+      const { handleKeyboardEvent, keyHandler } = setUpKeypad();
+      handleKeyboardEvent(keydown(key, { code, ...altGr }), language);
+      expect(handleKeyboardEvent(keyup(key, { code, ...altGr }), language)).toBe(true);
+      expect(keyHandler.mock.calls).toEqual([[keyId]]);
+    }
+  });
+
+  it.each([
     ['en', '(', 'LEFT_PAREN'],
     ['en', ')', 'RIGHT_PAREN'],
     ['en', 'x', 'x'],
     ['fr', 'e', 'e'],
     ['en', 'X', 'X'],
+    ['fa', '٪', 'PERCENT'],
+    ['en', '−', 'MINUS'],
+    ['en', 'π', 'PI'],
   ])('in an expression field on %s content presses %s as %s', (language, key, keyId) => {
     const { handleKeyboardEvent, keyHandler } = setUpKeypad('EXPRESSION');
     expect(typeKey(handleKeyboardEvent, key, language)).toBe(true);
