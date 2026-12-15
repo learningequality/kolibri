@@ -421,6 +421,8 @@ class FacilityNameCSVExportTestCase(APITestCase):
             )
 
     def _delete_exports(self):
+        if not private_storage.exists("log_export"):
+            return
         for filename in private_storage.listdir("log_export")[1]:
             if f"_{self.facility.id[:4]}_" in filename:
                 private_storage.delete(f"log_export/{filename}")
@@ -474,8 +476,8 @@ class FacilityNameCSVExportTestCase(APITestCase):
     )
     def test_export_list_and_download(self, _, name, expected_filename):
         self._rename_facility(name)
-        self._export(use_storage=True)
         self.addCleanup(self._delete_exports)
+        self._export(use_storage=True)
         self.client.login(
             username=self.admin.username,
             password=DUMMY_PASSWORD,

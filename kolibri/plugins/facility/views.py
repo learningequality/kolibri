@@ -201,13 +201,11 @@ def download_csv_file(request, csv_type, facility_id):
         )
     translation.deactivate()
 
-    # generate a file response, as an attachment to force download
     response = FileResponse(
         private_storage.open(filename, "rb"),
         as_attachment=True,
         filename=download_name,
     )
-    # set the content-type by guessing from the filename
     response.headers["Content-Type"] = "text/csv"
 
     # set the content-length to the file size
