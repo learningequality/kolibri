@@ -141,3 +141,14 @@ These methods are also publicly exposed methods of the core app:
   kolibriCoreAppGlobal.register_kolibri_module_sync    // Register a Kolibri module once it has loaded.
   kolibriCoreAppGlobal.stopListening                   // Unbind an event/callback pair from triggering.
   kolibriCoreAppGlobal.emit                            // Emit an event, with optional args.
+
+Startup, bundle and CSS traps
+-----------------------------
+
+- Route ``handler``\ s run in a router ``beforeEach`` (``packages/kolibri/router.js``), which fires while the root Vue is created and before its ``setup()`` (``packages/kolibri-app/src/index.js``); state a handler reads must be ready before ``startRootVue()``.
+- There is no vuex-router-sync: ``store.state.route`` is ``undefined``; use ``useRoute()`` (``packages/kolibri-app/src/index.js``).
+- ``packages/kolibri`` modules load before ``i18nSetup()`` resolves (``kolibri/core/frontend/index.js``), and translators throw until ``i18nReady`` (``packages/kolibri/utils/i18n.js``): no ``foo$()`` at module scope.
+- Jest awaits ``i18nSetup`` before it loads a spec (``packages/kolibri-jest-config/jest.conf/setup.js``), so specs never catch a module-scope ``foo$()``.
+- Plugin bundles share only the modules in ``packages/kolibri``'s ``exports``/``exposes`` (``packages/kolibri-build/src/apiSpecExportTools.js``); a ``kolibri-common`` module is compiled into each bundle that imports it, so its module state (a registry) is not shared across plugins.
+- pnpm's isolated linker gives a workspace package's files only its own and the root's dependencies (``.npmrc`` publicly hoists only ``@swc/helpers``): grep its specs before dropping a dependency from its ``package.json``.
+- Built CSS has no ``@layer``: ``@csstools/postcss-cascade-layers`` (``packages/kolibri-build/src/webpack.config.base.js``) rewrites Perseus's layered CSS with ``:not(#\#)`` boosts that beat an unlayered SFC rule.
