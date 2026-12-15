@@ -70,13 +70,13 @@ function defaultState() {
     examLearnerStatusMap: {},
     /*
      * contentMap := {
-     *   [content_id]: { content_id, node_id, kind, title }
+     *   [content_id]: { content_id, node_id, kind, title, learning_activities }
      * }
      */
     contentMap: {},
     /*
      * contentNodeMap := {
-     *   [node_id]: { content_id, node_id, kind, title }
+     *   [node_id]: { content_id, node_id, kind, title, learning_activities }
      * }
      */
     contentNodeMap: {},
@@ -255,7 +255,7 @@ export default {
     },
     /*
      * content := [
-     *   { content_id, node_id, kind, title }, ...
+     *   { content_id, node_id, kind, title, learning_activities }, ...
      * ]
      */
     content(state) {

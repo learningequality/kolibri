@@ -16,10 +16,15 @@
       <KFixedGridItem :span="showTime ? 3 : 4">
         <div class="icon-spacer">
           <ContentIcon
-            v-if="contentIcon"
+            v-if="assignmentIcon"
             class="content-icon"
-            :kind="contentIcon"
+            :kind="assignmentIcon"
             :showTooltip="false"
+          />
+          <LearningActivityIcon
+            v-else-if="notification.resource.type"
+            class="content-icon"
+            :kind="notification.resource.learning_activities"
           />
           <template v-else>
             <KIcon
@@ -66,6 +71,7 @@
 
   import ContentIcon from 'kolibri-common/components/labels/ContentIcon';
   import ElapsedTime from 'kolibri-common/components/ElapsedTime';
+  import LearningActivityIcon from 'kolibri-common/components/ResourceDisplayAndSearch/LearningActivityIcon';
   import commonCoreStrings from 'kolibri/uiText/commonCoreStrings';
   import CoachStatusIcon from '../status/CoachStatusIcon';
   import {
@@ -88,6 +94,7 @@
       ContentIcon,
       CoachStatusIcon,
       ElapsedTime,
+      LearningActivityIcon,
     },
     mixins: [commonCoreStrings],
     props: {
@@ -114,13 +121,11 @@
       statusIcon() {
         return EventToIconMap[this.notification.event];
       },
-      contentIcon() {
+      assignmentIcon() {
         if (this.notification.object === NotificationObjects.QUIZ) {
           return 'exam';
         } else if (this.notification.object === NotificationObjects.LESSON) {
           return 'lesson';
-        } else if (this.notification.resource.type.length) {
-          return this.notification.resource.type;
         }
         return null;
       },
