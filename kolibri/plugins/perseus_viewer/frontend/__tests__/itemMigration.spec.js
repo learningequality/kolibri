@@ -168,6 +168,29 @@ describe('migrateItem', () => {
     ]);
   });
 
+  it.each([{}, 'ab'])('migrates the question of an item whose hints are %j', hints => {
+    const radio = generateRadioWidget();
+    const itemData = { ...rawItem({ 'radio 1': radio }), hints };
+
+    const { question } = migrateItem(itemData).value;
+
+    expect(question.content).toBe('[[☃ radio 1]]');
+    expect(question.widgets['radio 1']).toMatchObject({ type: 'radio' });
+  });
+
+  it.each([{}, 'ab', [null]])(
+    'migrates the question of an item whose graded group set groups are %j',
+    gradedGroups => {
+      const widget = { type: 'graded-group-set', options: { gradedGroups } };
+      const itemData = rawItem({ 'graded-group-set 1': widget, 'radio 1': generateRadioWidget() });
+
+      const { question } = migrateItem(itemData).value;
+
+      expect(question.widgets['radio 1']).toMatchObject({ type: 'radio' });
+      expect(question.widgets['graded-group-set 1']).toMatchObject({ type: 'graded-group-set' });
+    },
+  );
+
   it('returns other items as Perseus migrates them', () => {
     const itemData = rawItem({
       'radio 1': generateRadioWidget(),
