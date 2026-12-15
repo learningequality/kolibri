@@ -106,7 +106,10 @@
     }
     if (widget.type === 'graded-group-set') {
       const { gradedGroups } = widget.options;
-      const mapped = gradedGroups.map(group => withRendererMountInput(group, input));
+      if (!Array.isArray(gradedGroups)) {
+        return widget;
+      }
+      const mapped = gradedGroups.map(group => group && withRendererMountInput(group, input));
       return mapped.some((group, i) => group !== gradedGroups[i])
         ? { ...widget, options: { ...widget.options, gradedGroups: mapped } }
         : widget;

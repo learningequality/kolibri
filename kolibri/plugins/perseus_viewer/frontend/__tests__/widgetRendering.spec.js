@@ -502,6 +502,27 @@ describe('show correct answer', () => {
     expect(answerUnavailable).toHaveBeenCalledTimes(1);
   });
 
+  it.each([{}, [null]])(
+    'reports that the answer is unavailable for a graded-group-set whose groups are %j',
+    async gradedGroups => {
+      const answerUnavailable = jest.fn();
+      await mountRenderer(
+        itemDataWithWidgets({
+          'dropdown 1': {
+            type: 'dropdown',
+            options: dropdownOptions(['Apple', 'Banana'], 'Banana'),
+          },
+          'graded-group-set 1': { type: 'graded-group-set', options: { gradedGroups } },
+        }),
+        { showCorrectAnswer: true },
+        { answerUnavailable },
+      );
+
+      expect(answerUnavailable).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole('combobox')).toBeInTheDocument();
+    },
+  );
+
   it('selects the correct choice of a dropdown inside a group', async () => {
     const answerUnavailable = jest.fn();
     const { instance } = await mountRenderer(
