@@ -114,22 +114,19 @@ For example, we currently embellish the ``kolibriCoreAppGlobal`` object with a `
 URLs and API Endpoints
 ~~~~~~~~~~~~~~~~~~~~~~
 
-Kolibri uses a consistent URL namespacing pattern (e.g., ``kolibri:core:session_list``) that bridges Django's backend URL system with JavaScript frontend code. URLs can be accessed in JavaScript via the ``urls`` object:
+Kolibri uses a consistent URL namespacing pattern (e.g., ``kolibri:core:facilityuser_list``) that bridges Django's backend URL system with JavaScript frontend code. Components reach an endpoint through a ``Resource``, which builds these names from its ``name`` and ``namespace`` (see :doc:`resource_layer`):
 
 .. code-block:: javascript
 
-  import urls from 'kolibri/urls';
-  import client from 'kolibri/client';
+  import FacilityUserResource from 'kolibri-common/apiResources/FacilityUserResource';
 
-  // Call a list endpoint
-  const response = await client({
-    url: urls['kolibri:core:session_list'](),
-  });
+  // Calls the kolibri:core:facilityuser_list endpoint
+  const users = await FacilityUserResource.list({ member_of: classId });
 
-  // Call a detail endpoint with a parameter
-  const response = await client({
-    url: urls['kolibri:core:session_detail'](sessionId),
-  });
+  // Calls the kolibri:core:facilityuser_detail endpoint
+  const user = await FacilityUserResource.retrieve(userId);
+
+Call ``client`` with a URL from the ``urls`` object only for an endpoint a Resource cannot reach, such as a URL registered outside the router, and only inside a resource method or an API module, never in a component.
 
 For comprehensive information about URL namespacing, including how to define URLs in Django and use them in JavaScript, see the :doc:`/howtos/working_with_urls_and_api_endpoints` guide.
 

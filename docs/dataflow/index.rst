@@ -65,7 +65,7 @@ In order to access a particular REST API endpoint, a Javascript Resource has to 
 
 Here, the :code:`name` property is set to :code:`'channel'` in order to match the :code:`basename` assigned to the :code:`/channel` endpoint in the ``api_urls.py`` above. Check :doc:`/howtos/working_with_urls_and_api_endpoints` for more details on how to pair a Resource with a ViewSet.
 
-If this resource is part of the core app, it can be added to a global registry of resources inside :code:`packages/kolibri-common/apiResources`. Otherwise, they can be defined locally where needed.
+A shared Resource for a core endpoint is one module in :code:`packages/kolibri-common/apiResources`, imported by its path (:code:`TaskResource` is in :code:`packages/kolibri/apiResources`); a Resource only one :code:`packages/kolibri` module uses sits beside it, as :code:`packages/kolibri/composables/internal/SessionResource.js` does. A plugin endpoint's Resource is defined in that plugin, with :code:`namespace` set to the plugin's module path, as in :code:`kolibri/plugins/learn/frontend/apiResources.js` and :code:`kolibri/plugins/coach/frontend/apiResources/`.
 
 Resource methods
 ~~~~~~~~~~~~~~~~
