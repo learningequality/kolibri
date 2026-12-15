@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/vue';
 import '@testing-library/jest-dom';
 import { nextTick, ref } from 'vue';
 import useKResponsiveWindow from 'kolibri-design-system/lib/composables/useKResponsiveWindow';
-import useFacilities, { useFacilitiesMock } from 'kolibri-common/composables/useFacilities'; // eslint-disable-line
+import { FacilitiesStore } from 'kolibri-common/composables/useFacilities';
 import useFacility, { useFacilityMock } from 'kolibri-common/composables/useFacility'; // eslint-disable-line
 import { coreStrings } from 'kolibri/uiText/commonCoreStrings';
 import FacilityAppBarPage from '../FacilityAppBarPage';
@@ -16,7 +16,6 @@ const BANNER_HEIGHT = 150;
 
 jest.mock('kolibri/urls');
 jest.mock('kolibri-design-system/lib/composables/useKResponsiveWindow');
-jest.mock('kolibri-common/composables/useFacilities');
 jest.mock('kolibri-common/composables/useFacility');
 jest.mock('kolibri/components/pages/AppBarPage', () => ({
   name: 'AppBarPage',
@@ -48,14 +47,14 @@ describe('FacilityAppBarPage', function () {
   });
 
   it('shows the page title passed by the parent page', () => {
-    useFacilities.mockReturnValue(useFacilitiesMock({ userIsMultiFacilityAdmin: ref(false) }));
+    FacilitiesStore.mock({ userIsMultiFacilityAdmin: false });
     useFacility.mockReturnValue(useFacilityMock({ currentFacilityName: ref('') }));
     renderPage({ appBarTitle: APP_BAR_TITLE });
     expect(screen.getByRole('heading', { name: APP_BAR_TITLE })).toBeInTheDocument();
   });
 
   it('shows the current facility name for multi-facility admins', () => {
-    useFacilities.mockReturnValue(useFacilitiesMock({ userIsMultiFacilityAdmin: ref(true) }));
+    FacilitiesStore.mock({ userIsMultiFacilityAdmin: true });
     useFacility.mockReturnValue(useFacilityMock({ currentFacilityName: ref(FACILITY_NAME) }));
     renderPage();
 
@@ -64,7 +63,7 @@ describe('FacilityAppBarPage', function () {
   });
 
   it('shows the default facility title for single-facility admins', () => {
-    useFacilities.mockReturnValue(useFacilitiesMock({ userIsMultiFacilityAdmin: ref(false) }));
+    FacilitiesStore.mock({ userIsMultiFacilityAdmin: false });
     useFacility.mockReturnValue(useFacilityMock({ currentFacilityName: ref('') }));
     renderPage();
 
