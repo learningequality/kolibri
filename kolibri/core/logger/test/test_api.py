@@ -21,9 +21,6 @@ from kolibri.core.auth.constants import user_kinds
 from kolibri.core.auth.models import Classroom
 from kolibri.core.auth.test.helpers import provision_device
 from kolibri.core.auth.test.test_api import FacilityFactory
-from kolibri.core.auth.utils.bulk_export import (
-    CSV_EXPORT_FILENAMES as USER_CSV_EXPORT_FILENAMES,
-)
 from kolibri.core.content.models import ChannelMetadata
 from kolibri.core.content.models import ContentNode
 from kolibri.core.device.models import DevicePermissions
@@ -31,6 +28,7 @@ from kolibri.core.logger.csv_export import labels
 from kolibri.core.logger.tasks import get_filepath
 from kolibri.core.logger.tasks import log_exports_cleanup
 from kolibri.core.storage import private_storage
+from kolibri.core.utils.csv import get_csv_export_filename
 from kolibri.core.utils.csv import open_csv_for_reading
 from kolibri.utils.time_utils import local_now
 
@@ -230,9 +228,7 @@ class ContentSummaryLogCSVExportTestCase(APITestCase):
             log_request.selected_start_date.strftime(date_format),
             log_request.selected_end_date.strftime(date_format),
         )
-        expected_users_csv_file_path = USER_CSV_EXPORT_FILENAMES["user"].format(
-            self.facility.name, self.facility.id[:4]
-        )
+        expected_users_csv_file_path = get_csv_export_filename("user", self.facility)
         assert os.path.basename(expected_file_path) in files_uploaded
         assert os.path.basename(expected_users_csv_file_path) in files_uploaded
         assert mock_enqueue.call_count == 2
@@ -413,9 +409,7 @@ class ContentSessionLogCSVExportTestCase(APITestCase):
             log_request.selected_start_date.strftime(date_format),
             log_request.selected_end_date.strftime(date_format),
         )
-        expected_users_csv_file_path = USER_CSV_EXPORT_FILENAMES["user"].format(
-            self.facility.name, self.facility.id[:4]
-        )
+        expected_users_csv_file_path = get_csv_export_filename("user", self.facility)
         assert os.path.basename(expected_file_path) in files_uploaded
         assert os.path.basename(expected_users_csv_file_path) in files_uploaded
         assert mock_enqueue.call_count == 2

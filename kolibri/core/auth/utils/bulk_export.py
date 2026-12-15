@@ -24,13 +24,12 @@ from kolibri.core.auth.utils.bulk_import import MESSAGES
 from kolibri.core.auth.utils.bulk_import import NO_FACILITY
 from kolibri.core.query import GroupConcatSubquery
 from kolibri.core.tasks.utils import JobProgressMixin
+from kolibri.core.utils.csv import get_csv_export_filename
 from kolibri.core.utils.csv import open_csv_for_writing
 from kolibri.core.utils.csv import output_mapper
 from kolibri.core.utils.csv import validate_open_csv_params
 
 logger = logging.getLogger(__name__)
-
-CSV_EXPORT_FILENAMES = {"user": "log_export/{}_{}_users.csv"}
 
 
 # TODO: decide whether these should be internationalized
@@ -233,7 +232,7 @@ class BulkUserExportManager(JobProgressMixin):
         if not facility:
             raise BulkUserExportError(str(MESSAGES[NO_FACILITY]))
 
-        filename = CSV_EXPORT_FILENAMES["user"].format(facility.name, facility.id[:4])
+        filename = get_csv_export_filename("user", facility)
 
         if self.use_storage:
             storage_filepath = filename

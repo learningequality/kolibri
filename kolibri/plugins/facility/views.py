@@ -15,21 +15,14 @@ from rest_framework.generics import get_object_or_404
 
 from kolibri.core.auth.constants import role_kinds
 from kolibri.core.auth.models import Facility
-from kolibri.core.auth.utils.bulk_export import (
-    CSV_EXPORT_FILENAMES as USER_CSV_EXPORT_FILENAMES,
-)
 from kolibri.core.decorators import cache_no_user_data
-from kolibri.core.logger.csv_export import (
-    CSV_EXPORT_FILENAMES as LOGGER_CSV_EXPORT_FILENAMES,
-)
 from kolibri.core.logger.models import ContentSessionLog
 from kolibri.core.logger.models import GenerateCSVLogRequest
 from kolibri.core.storage import private_storage
+from kolibri.core.utils.csv import CSV_EXPORT_FILENAMES
+from kolibri.core.utils.csv import get_csv_export_filename
+from kolibri.core.utils.csv import sanitize_for_filename
 from kolibri.utils.time_utils import utc_now
-
-CSV_EXPORT_FILENAMES = {}
-CSV_EXPORT_FILENAMES.update(LOGGER_CSV_EXPORT_FILENAMES)
-CSV_EXPORT_FILENAMES.update(USER_CSV_EXPORT_FILENAMES)
 
 content_kinds.QUIZ = "quiz"
 
@@ -104,19 +97,12 @@ def exported_csv_info(request, facility_id):
             if log_request is not None:
                 start = log_request.selected_start_date.isoformat()
                 end = log_request.selected_end_date.isoformat()
-                filename = CSV_EXPORT_FILENAMES[log_type].format(
-                    facility.name, facility.id[:4], start[:10], end[:10]
-                )
             else:
                 start = ""
                 end = ""
-                filename = CSV_EXPORT_FILENAMES[log_type].format(
-                    facility.name, facility.id[:4], start[:10], end[:10]
-                )
+            filename = get_csv_export_filename(log_type, facility, start, end)
         else:
-            filename = CSV_EXPORT_FILENAMES[log_type].format(
-                facility.name, facility.id[:4]
-            )
+            filename = get_csv_export_filename(log_type, facility)
 
         if private_storage.exists(filename):
             csv_statuses[log_type] = private_storage.get_modified_time(
@@ -191,42 +177,38 @@ def download_csv_file(request, csv_type, facility_id):
     filename = None
     if csv_type in CSV_EXPORT_FILENAMES:
         if csv_type == "user":
-            filename = CSV_EXPORT_FILENAMES[csv_type].format(
-                facility.name, facility.id[:4]
-            )
+            filename = get_csv_export_filename(csv_type, facility)
         else:
             log_request = _get_log_request(csv_type, facility.id)
             if log_request:
                 start = log_request.selected_start_date.isoformat()
                 end = log_request.selected_end_date.isoformat()
-                filename = CSV_EXPORT_FILENAMES[csv_type].format(
-                    facility.name, facility.id[:4], start[:10], end[:10]
-                )
+                filename = get_csv_export_filename(csv_type, facility, start, end)
 
     logger.info("Downloading CSV file: %s", filename)
     # if the file does not exist on disk, return a 404
     if filename is None or not private_storage.exists(filename):
         raise Http404(f"There is no csv export file for {csv_type} available")
 
-    # generate a file response
-    response = FileResponse(private_storage.open(filename, "rb"))
-    # set the content-type by guessing from the filename
-    response.headers["Content-Type"] = "text/csv"
-
-    # set the content-disposition as attachment to force download
+    facility_name = sanitize_for_filename(facility.name)
     if csv_type == "user":
-        response.headers["Content-Disposition"] = "attachment; filename={}".format(
-            str(csv_translated_filenames[csv_type]).format(
-                facility.name, facility.id[:4]
-            )
+        download_name = csv_translated_filenames[csv_type].format(
+            facility_name, facility.id[:4]
         )
     else:
-        response.headers["Content-Disposition"] = "attachment; filename={}".format(
-            str(csv_translated_filenames[csv_type]).format(
-                facility.name, facility.id[:4], start[:10], end[:10]
-            )
+        download_name = csv_translated_filenames[csv_type].format(
+            facility_name, facility.id[:4], start[:10], end[:10]
         )
     translation.deactivate()
+
+    # generate a file response, as an attachment to force download
+    response = FileResponse(
+        private_storage.open(filename, "rb"),
+        as_attachment=True,
+        filename=download_name,
+    )
+    # set the content-type by guessing from the filename
+    response.headers["Content-Type"] = "text/csv"
 
     # set the content-length to the file size
     response.headers["Content-Length"] = private_storage.size(filename)
