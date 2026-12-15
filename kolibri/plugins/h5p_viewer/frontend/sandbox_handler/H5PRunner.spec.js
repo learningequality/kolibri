@@ -12,6 +12,9 @@ global.URL.createObjectURL = blob => `blob:size-${blob.size}`;
 const CONTENT_ID = '1234567890';
 const STORAGE_URL = '/content/storage/abc.h5p';
 const PEER_URL = STORAGE_URL + '?baseurl=http://192.168.1.2:8080/school/';
+const CHECKSUM = 'abc';
+const SUB_CONTENT_ID = '5f9c1a2e-8b3d-4c7a-9e21-6d4f0b8a3c55';
+const OTHER_CHECKSUM = 'def';
 const archive = zipSync({
   'h5p.json': strToU8(
     JSON.stringify({
@@ -80,7 +83,7 @@ describe('H5PRunner', () => {
     return start().finally(() => clearInterval(loadTimer));
   }
 
-  async function startWithStubH5P(storageUrl) {
+  async function startWithStubH5P(storageUrl, checksum = CHECKSUM) {
     serveArchive(storageUrl);
     window.history.pushState({}, '', '/content/static/sandbox/sandbox.html');
     const H5P = {
@@ -99,7 +102,7 @@ describe('H5PRunner', () => {
     const shim = new H5PShim(mediator);
     runner = new H5PRunner(shim);
     shim.setRunner(runner);
-    shim.initialize(hostPage);
+    shim.initialize(hostPage, { contentNamespace: checksum });
     dispatchScriptEvent(hostPage.document);
     await runner.init(iframe, storageUrl);
     return { H5P, shim, mediator };
@@ -229,6 +232,16 @@ describe('H5PRunner', () => {
       ({ H5P, shim, mediator } = await startWithStubH5P(STORAGE_URL));
     });
 
+    async function reopen(previousShim, checksum) {
+      const saved = JSON.parse(JSON.stringify(previousShim.data));
+      iframe.remove();
+      iframe = document.createElement('iframe');
+      document.body.appendChild(iframe);
+      const reopened = await startWithStubH5P(STORAGE_URL, checksum);
+      reopened.shim.setData(saved);
+      return reopened;
+    }
+
     it.each([
       [
         'parsed, before getUserData returns',
@@ -253,6 +266,66 @@ describe('H5PRunner', () => {
       H5P.setUserData(CONTENT_ID, 'state', { answers: [1] });
 
       expect(mediator.sendMessage).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['restores state saved against the same file', CHECKSUM, true, 0, { answers: [1] }],
+      ['starts fresh from state saved against another file', OTHER_CHECKSUM, true, 0, undefined],
+      [
+        'starts fresh from sub-content state saved against another file',
+        OTHER_CHECKSUM,
+        true,
+        SUB_CONTENT_ID,
+        undefined,
+      ],
+      [
+        'keeps state saved without deleteOnChange across files',
+        OTHER_CHECKSUM,
+        false,
+        0,
+        { answers: [1] },
+      ],
+    ])('%s', async (_, reopenedChecksum, deleteOnChange, subContentId, expected) => {
+      H5P.setUserData(CONTENT_ID, 'state', { answers: [1] }, { deleteOnChange, subContentId });
+      const reopened = await reopen(shim, reopenedChecksum);
+      const done = jest.fn();
+
+      reopened.H5P.getUserData(CONTENT_ID, 'state', done, subContentId);
+
+      expect(done).toHaveBeenCalledWith(undefined, expected);
+    });
+
+    it('restores unchanged state re-saved against a new file', async () => {
+      const oldFile = await reopen(shim, OTHER_CHECKSUM);
+      oldFile.H5P.setUserData(CONTENT_ID, 'state', { answers: [1] }, { deleteOnChange: true });
+      const newFile = await reopen(oldFile.shim, CHECKSUM);
+      newFile.H5P.setUserData(CONTENT_ID, 'state', { answers: [1] }, { deleteOnChange: true });
+      const reopened = await reopen(newFile.shim, CHECKSUM);
+      const done = jest.fn();
+
+      reopened.H5P.getUserData(CONTENT_ID, 'state', done);
+
+      expect(done).toHaveBeenCalledWith(undefined, { answers: [1] });
+    });
+
+    it('keeps state re-saved without deleteOnChange across files', async () => {
+      H5P.setUserData(CONTENT_ID, 'state', { answers: [1] }, { deleteOnChange: true });
+      H5P.setUserData(CONTENT_ID, 'state', { answers: [1] });
+      const reopened = await reopen(shim, OTHER_CHECKSUM);
+      const done = jest.fn();
+
+      reopened.H5P.getUserData(CONTENT_ID, 'state', done);
+
+      expect(done).toHaveBeenCalledWith(undefined, { answers: [1] });
+    });
+
+    it('removes deleted state and the checksum it was saved against', () => {
+      H5P.setUserData(CONTENT_ID, 'state', { answers: [1] }, { deleteOnChange: true });
+
+      H5P.deleteUserData(CONTENT_ID, 'state');
+
+      const [{ data }] = mediator.sendMessage.mock.lastCall;
+      expect(data.state).toEqual({ 0: {}, savedAgainst: { 0: {} } });
     });
   });
 });

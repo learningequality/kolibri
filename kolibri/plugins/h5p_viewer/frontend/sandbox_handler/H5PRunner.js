@@ -2,6 +2,7 @@ import get from 'lodash/get';
 import isFunction from 'lodash/isFunction';
 import pick from 'lodash/pick';
 import set from 'lodash/set';
+import setWith from 'lodash/setWith';
 import debounce from 'lodash/debounce';
 import unset from 'lodash/unset';
 import Toposort from 'toposort-class';
@@ -35,6 +36,8 @@ const debounceDelay = 5;
 const maxDelay = 30;
 // Time in seconds between H5P's autosaves.
 const saveFreq = 5;
+// Beside H5P's user data, which it keys by subContentId: 0 or a UUID.
+const savedAgainstKey = 'savedAgainst';
 
 const completionVerbs = ['completed', 'mastered', 'passed'];
 const completionVerbMap = {};
@@ -96,6 +99,10 @@ export default class H5PRunner {
 
   get userData() {
     return this.shim.userData;
+  }
+
+  get fileChecksum() {
+    return this.shim.contentNamespace;
   }
 
   async init(iframe, filepath) {
@@ -247,6 +254,10 @@ export default class H5PRunner {
       if (data === undefined) {
         return done(undefined, undefined);
       }
+      const savedAgainst = get(self.data, [savedAgainstKey, subContentId, dataId]);
+      if (savedAgainst !== undefined && savedAgainst !== self.fileChecksum) {
+        return done(undefined, undefined);
+      }
       if (data === 'RESET') {
         return done(undefined, null);
       }
@@ -263,7 +274,7 @@ export default class H5PRunner {
       contentId,
       dataId,
       data,
-      { subContentId = 0, errorCallback = null } = {},
+      { subContentId = 0, errorCallback = null, deleteOnChange = false } = {},
     ) {
       try {
         data = JSON.stringify(data);
@@ -273,15 +284,25 @@ export default class H5PRunner {
         }
         return; // Failed to serialize.
       }
-      if (data === get(self.data, [subContentId, dataId])) {
+      const savedAgainst = deleteOnChange ? self.fileChecksum : undefined;
+      if (
+        data === get(self.data, [subContentId, dataId]) &&
+        savedAgainst === get(self.data, [savedAgainstKey, subContentId, dataId])
+      ) {
         return;
       }
       set(self.data, [subContentId, dataId], data);
+      if (deleteOnChange) {
+        setWith(self.data, [savedAgainstKey, subContentId, dataId], savedAgainst, Object);
+      } else {
+        unset(self.data, [savedAgainstKey, subContentId, dataId]);
+      }
       self.stateUpdated();
     };
     // Delete data from H5P in our internal data storage.
     H5P.deleteUserData = function (contentId, dataId, subContentId = 0) {
       unset(self.data, [subContentId, dataId]);
+      unset(self.data, [savedAgainstKey, subContentId, dataId]);
       self.stateUpdated();
     };
     // Monkey patch the H5P ContentType constructor factory
