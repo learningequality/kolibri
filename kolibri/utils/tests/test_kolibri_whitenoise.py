@@ -1,6 +1,7 @@
 import os
 import re
 import tempfile
+from collections import namedtuple
 from gzip import compress
 from gzip import GzipFile
 from http import HTTPStatus
@@ -8,10 +9,13 @@ from io import BytesIO
 from unittest.mock import MagicMock
 from unittest.mock import mock_open
 from unittest.mock import patch
+from wsgiref.util import setup_testing_defaults
 
 import pytest
+from django.test import TestCase
 from whitenoise.responders import Response
 
+from kolibri.core.discovery.models import NetworkLocation
 from kolibri.utils.kolibri_whitenoise import COMPRESSED_FILE_FOR_REGULAR_PATH
 from kolibri.utils.kolibri_whitenoise import DynamicWhiteNoise
 from kolibri.utils.kolibri_whitenoise import EndRangeStaticFile
@@ -499,3 +503,112 @@ def test_multipart_head_reports_full_content_length(real_static_file):
     head_length = _headers(head_resp)["Content-Length"]
     assert head_length == _headers(get_resp)["Content-Length"]
     assert int(head_length) > 0
+
+
+_WsgiResponse = namedtuple("_WsgiResponse", ["status", "headers", "body"])
+
+
+def _request(app, path, method="GET", **extra):
+    environ = {"PATH_INFO": path, "REQUEST_METHOD": method}
+    setup_testing_defaults(environ)
+    environ.update(extra)
+    started = {}
+
+    def start_response(status, headers):
+        started["status"] = int(status.split()[0])
+        started["headers"] = list(headers)
+
+    iterable = app(environ, start_response)
+    try:
+        body = b"".join(iterable)
+    finally:
+        if hasattr(iterable, "close"):
+            iterable.close()
+    return _WsgiResponse(started["status"], started["headers"], body)
+
+
+def test_dynamic_files_evict_least_recently_used(tmp_path):
+    for name in "abc":
+        (tmp_path / name).write_bytes(b"x")
+    app = DynamicWhiteNoise(
+        MagicMock(), dynamic_locations=[("/test", str(tmp_path))], dynamic_cache_size=2
+    )
+    for name in "abac":
+        assert _request(app, f"/test/{name}").status == 200
+    (tmp_path / "a").write_bytes(b"xxxx")
+    (tmp_path / "b").write_bytes(b"xxxx")
+
+    assert _headers(_request(app, "/test/a"))["Content-Length"] == "1"
+    assert _headers(_request(app, "/test/b"))["Content-Length"] == "4"
+
+
+def test_startup_files_survive_dynamic_eviction(tmp_path):
+    static_dir = tmp_path / "static"
+    static_dir.mkdir()
+    (static_dir / "app.js").write_bytes(b"static")
+    dynamic_dir = tmp_path / "dynamic"
+    dynamic_dir.mkdir()
+    for name in "abc":
+        (dynamic_dir / name).write_bytes(b"x")
+    app = DynamicWhiteNoise(
+        MagicMock(),
+        dynamic_locations=[("/test", str(dynamic_dir))],
+        dynamic_cache_size=2,
+    )
+    app.add_files(str(static_dir), prefix="/static/")
+    for name in "abc":
+        _request(app, f"/test/{name}")
+
+    assert _request(app, "/static/app.js").status == 200
+
+
+def test_static_prefix_misses_evict_least_recently_used(tmp_path):
+    def find(path):
+        found = tmp_path / path
+        return str(found) if found.exists() else None
+
+    app = DynamicWhiteNoise(MagicMock(), static_prefix="/static/", dynamic_cache_size=1)
+    with patch("kolibri.utils.kolibri_whitenoise.finders.find", side_effect=find):
+        assert _request(app, "/static/a").status == 404
+        assert _request(app, "/static/b").status == 404
+        (tmp_path / "a").write_bytes(b"x")
+
+        assert _request(app, "/static/a").status == 200
+
+
+class StreamedFileEvictionTestCase(TestCase):
+    databases = "__all__"
+
+    def test_streamed_files_evict_least_recently_used(self):
+        NetworkLocation.objects.create(base_url="http://peer.test/")
+        tmp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp_dir.cleanup)
+        app = DynamicWhiteNoise(
+            MagicMock(),
+            dynamic_locations=[("/test", tmp_dir.name)],
+            dynamic_cache_size=1,
+        )
+        query = {"QUERY_STRING": "baseurl=http://peer.test/"}
+        with patch(
+            "kolibri.utils.kolibri_whitenoise.RemoteFile",
+            side_effect=lambda path, url: _FakeRemoteFile(b"remote"),
+        ):
+            self.assertEqual(_request(app, "/test/a", **query).body, b"remote")
+            self.assertEqual(_request(app, "/test/b", **query).body, b"remote")
+            with open(os.path.join(tmp_dir.name, "a"), "wb") as f:
+                f.write(b"local")
+
+            self.assertEqual(_request(app, "/test/a", **query).body, b"local")
+
+
+def test_index_file_redirects_with_cache_smaller_than_its_entries(tmp_path):
+    (tmp_path / "dir").mkdir()
+    (tmp_path / "dir" / "index.html").write_bytes(b"<html></html>")
+    app = DynamicWhiteNoise(
+        MagicMock(), dynamic_locations=[("/test", str(tmp_path))], dynamic_cache_size=1
+    )
+
+    response = _request(app, "/test/dir/index.html")
+
+    assert response.status == 302
+    assert _headers(response)["Location"] == "./"

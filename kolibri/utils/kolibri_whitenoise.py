@@ -2,6 +2,7 @@ import os
 import re
 import secrets
 import stat
+import threading
 from collections import namedtuple
 from collections import OrderedDict
 from gzip import GzipFile
@@ -485,6 +486,27 @@ class StreamingStaticFile(EndRangeStaticFile):
         return Response(HTTPStatus.OK, self.headers.items(), file_handle)
 
 
+class _LRUCache:
+    def __init__(self, maxsize):
+        self._maxsize = maxsize
+        self._entries = OrderedDict()
+        self._lock = threading.Lock()
+
+    def get(self, key):
+        with self._lock:
+            value = self._entries.get(key)
+            if value is not None:
+                self._entries.move_to_end(key)
+            return value
+
+    def __setitem__(self, key, value):
+        with self._lock:
+            self._entries[key] = value
+            self._entries.move_to_end(key)
+            if len(self._entries) > self._maxsize:
+                self._entries.popitem(last=False)
+
+
 def add_headers_function(headers, path, url):
     headers["Accept-Ranges"] = "bytes"
 
@@ -499,6 +521,7 @@ class DynamicWhiteNoise(WhiteNoise):
         static_prefix=None,
         writable_locations=(0,),
         app_paths=None,
+        dynamic_cache_size=1000,
         **kwargs,
     ):
         whitenoise_settings = {
@@ -513,6 +536,7 @@ class DynamicWhiteNoise(WhiteNoise):
         }
         kwargs.update(whitenoise_settings)
         super().__init__(application, **kwargs)
+        self._dynamic_files = _LRUCache(dynamic_cache_size)
         self.dynamic_finder = FileFinder(dynamic_locations or [])
         # Generate a regex to check if a path matches one of our dynamic
         # location prefixes
@@ -555,6 +579,8 @@ class DynamicWhiteNoise(WhiteNoise):
             static_file = self.find_file(path)
         else:
             static_file = self.files.get(path)
+        if static_file is None:
+            static_file = self._dynamic_files.get(path)
         if static_file is None and (
             self.app_path_check is None or not self.app_path_check.match(path)
         ):
@@ -576,20 +602,43 @@ class DynamicWhiteNoise(WhiteNoise):
                         stat_cache[comp_path] = os.stat(comp_path)
                     except OSError:
                         pass
-                self.add_file_to_dictionary(url, path, stat_cache=stat_cache)
+                return self._cache_dynamic_file(url, path, stat_cache)
         elif (
             remote_baseurl is not None
             and self.writable_check is not None
             and self.writable_check.match(url)
         ):
-            self.files[url] = self.get_streaming_static_file(url, remote_baseurl)
+            static_file = self.get_streaming_static_file(url, remote_baseurl)
+            self._dynamic_files[url] = static_file
+            return static_file
         elif (
             path is None
             and self.static_prefix is not None
             and url.startswith(self.static_prefix)
         ):
-            self.files[url] = NOT_FOUND
-        return self.files.get(url)
+            self._dynamic_files[url] = NOT_FOUND
+            return NOT_FOUND
+        return None
+
+    def _cache_dynamic_file(self, url, path, stat_cache):
+        """
+        Vendored from Whitenoise 5.3.0's add_file_to_dictionary to write to
+        the dynamic file cache instead of self.files; recheck on upgrade.
+        """
+        if self.is_compressed_variant(path, stat_cache=stat_cache):
+            return None
+        requested_file = None
+        if self.index_file and url.endswith("/" + self.index_file):
+            index_url = url[: -len(self.index_file)]
+            index_no_slash = index_url.rstrip("/")
+            requested_file = self._dynamic_files[url] = self.redirect(url, index_url)
+            self._dynamic_files[index_no_slash] = self.redirect(
+                index_no_slash, index_url
+            )
+            url = index_url
+        static_file = self.get_static_file(path, url, stat_cache=stat_cache)
+        self._dynamic_files[url] = static_file
+        return requested_file or static_file
 
     def get_dynamic_path(self, url):
         try:

@@ -9,6 +9,7 @@ import django
 
 from kolibri.core.content.sandbox_static import get_sandbox_static_locations
 from kolibri.core.content.utils import paths
+from kolibri.utils import conf
 
 os.environ.setdefault(
     "DJANGO_SETTINGS_MODULE", "kolibri.deployment.default.settings.base"
@@ -44,6 +45,7 @@ def generate_alt_wsgi_application():
         ]
         + static_locations,
         app_paths=[paths.get_zip_content_base_path()],
+        dynamic_cache_size=conf.OPTIONS["Cache"]["CACHE_MAX_ENTRIES"],
     )
 
 
