@@ -118,6 +118,13 @@ class H5PBuiltFilesTestCase(SimpleTestCase):
     def test_ships_the_tooltip(self):
         self.assertIn("H5P.Tooltip=function", read_built_js())
 
+    def test_license_banners_name_shipped_files(self):
+        banners = re.findall(
+            r"For license information please see (\S+\.LICENSE\.txt)", read_built_js()
+        )
+        self.assertNotEqual(banners, [])
+        self.assertEqual(set(banners) - read_static_files(), set())
+
     def test_no_unreferenced_files(self):
         referenced = {
             built_page_name(),
@@ -195,7 +202,25 @@ class H5PBuiltStylesTestCase(SimpleTestCase):
         self.assertIn("position:fixed", last_rule(self.css, ".h5p-tooltip"))
 
     def test_styles_tables(self):
-        self.assertRegex(self.css, r"[{}]figure\.table\{")
+        self.assertIn("display:table", last_rule(self.css, ".h5p-iframe figure.table"))
+
+    def test_styles_table_contents(self):
+        self.assertIn(
+            "border-collapse:collapse",
+            last_rule(self.css, ".h5p-iframe figure.table table"),
+        )
+
+    def test_flattens_nested_confirmation_dialog_rules(self):
+        self.assertIn(
+            "opacity:0",
+            last_rule(
+                self.css,
+                ".h5p-confirmation-dialog-background.hiding .h5p-confirmation-dialog-popup",
+            ),
+        )
+
+    def test_has_no_nesting_selectors(self):
+        self.assertNotIn("&", self.css)
 
     def test_overrides_follow_upstream_rules(self):
         self.assertIn(
