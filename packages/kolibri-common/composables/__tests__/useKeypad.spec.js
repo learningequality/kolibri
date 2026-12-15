@@ -1,6 +1,8 @@
 import { h } from 'vue';
 import { render } from '@testing-library/vue';
 import useKeypad from '../useKeypad';
+import { expressionLayout, fractionLayout } from '../../components/NumericKeypad/keys';
+import { getLocaleNumberSymbols } from '../../utils/localeNumbers';
 
 function setUpKeypad(keypadType = 'FRACTION') {
   let keypad;
@@ -28,10 +30,29 @@ function keydown(key, modifiers = {}) {
   return new KeyboardEvent('keydown', { key, cancelable: true, ...modifiers });
 }
 
-function typeKey(handleKeyboardEvent, key, language) {
-  handleKeyboardEvent(keydown(key), language);
-  return handleKeyboardEvent(keyup(key), language);
+function typeKey(handleKeyboardEvent, key, language, divideLabel) {
+  handleKeyboardEvent(keydown(key), language, divideLabel);
+  return handleKeyboardEvent(keyup(key), language, divideLabel);
 }
+
+const EXPRESSION_ONLY_KEYS = ['×', '÷', ':', '·', '√', '≠', '≤', '≥', 'θ'];
+
+const KEY_LABELS = {
+  LT: { label: '<', ariaLabel: 'Less than sign' },
+  GT: { label: '>', ariaLabel: 'Greater than sign' },
+  NEQ: { label: '≠', ariaLabel: 'Not-equals sign' },
+  LEQ: { label: '≤', ariaLabel: 'Less than or equal sign' },
+  GEQ: { label: '≥', ariaLabel: 'Greater than or equal to sign' },
+  THETA: { label: 'θ', ariaLabel: 'Theta' },
+};
+
+const TYPED_AS_LETTERS = ['SIN', 'COS', 'TAN', 'LN', 'LOG'];
+
+const TYPED_INSTEAD_OF_LABEL = { BACKSPACE: 'Backspace', EXP: '^', FRAC: '/', NEGATIVE: '-' };
+
+const PRESSED_KEY_IDS = { FRAC: 'FRAC_INCLUSIVE', NEGATIVE: 'MINUS' };
+
+const LETTERS = [...'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'];
 
 describe('useKeypad handleKeyboardEvent', () => {
   it.each([
@@ -180,40 +201,77 @@ describe('useKeypad handleKeyboardEvent', () => {
     expect(keyHandler.mock.calls).toEqual([['CDOT']]);
   });
 
+  const altGrRows = [
+    ['FRACTION', 'fa', '−', 'Equal', 'MINUS'],
+    ['FRACTION', 'ar', '٪', 'Backquote', 'PERCENT'],
+    ['EXPRESSION', 'ps', '÷', 'Equal', 'DIVIDE'],
+  ];
   it.each([
-    ['fa', '−', 'Digit1', 'MINUS'],
-    ['ar', '٪', 'Digit5', 'PERCENT'],
-  ])('on %s content presses %s typed with AltGr as %s', (language, key, code, keyId) => {
-    const altGrInits = [
+    ...altGrRows.map(row => [
+      ...row,
+      'Ctrl+Alt',
       { ctrlKey: true, altKey: true, modifierAltGraph: true },
-      { modifierAltGraph: true },
-    ];
-    for (const altGr of altGrInits) {
-      const { handleKeyboardEvent, keyHandler } = setUpKeypad();
+    ]),
+    ...altGrRows.map(row => [...row, 'AltGraph', { modifierAltGraph: true }]),
+  ])(
+    'in a %s field on %s content presses %s typed with AltGr+%s as %s, AltGr reported as %s',
+    (keypadType, language, key, code, keyId, _, altGr) => {
+      const { handleKeyboardEvent, keyHandler } = setUpKeypad(keypadType);
       handleKeyboardEvent(keydown(key, { code, ...altGr }), language);
       expect(handleKeyboardEvent(keyup(key, { code, ...altGr }), language)).toBe(true);
       expect(keyHandler.mock.calls).toEqual([[keyId]]);
-    }
-  });
+    },
+  );
 
   it.each([
-    ['en', '(', 'LEFT_PAREN'],
-    ['en', ')', 'RIGHT_PAREN'],
-    ['en', 'x', 'x'],
-    ['fr', 'e', 'e'],
-    ['en', 'X', 'X'],
-    ['fa', '٪', 'PERCENT'],
-    ['en', '−', 'MINUS'],
-    ['en', 'π', 'PI'],
-  ])('in an expression field on %s content presses %s as %s', (language, key, keyId) => {
-    const { handleKeyboardEvent, keyHandler } = setUpKeypad('EXPRESSION');
-    expect(typeKey(handleKeyboardEvent, key, language)).toBe(true);
-    expect(keyHandler.mock.calls).toEqual([[keyId]]);
+    ['en', '(', 'LEFT_PAREN', '÷'],
+    ['en', ')', 'RIGHT_PAREN', '÷'],
+    ['en', 'x', 'x', '÷'],
+    ['fr', 'e', 'e', '÷'],
+    ['en', 'X', 'X', '÷'],
+    ['fa', '٪', 'PERCENT', '÷'],
+    ['en', '−', 'MINUS', '÷'],
+    ['en', 'π', 'PI', '÷'],
+    ['fa', '÷', 'DIVIDE', '÷'],
+    ['de', '÷', 'DIVIDE', ':'],
+    ['en', '√', 'SQRT', '÷'],
+    ['en', '≠', 'NEQ', '÷'],
+    ['en', '≤', 'LEQ', '÷'],
+    ['en', '≥', 'GEQ', '÷'],
+    ['el', 'θ', 'THETA', '÷'],
+    ['fa', '×', 'CDOT', '÷'],
+    ['en', '·', 'CDOT', '÷'],
+  ])(
+    'in an expression field on %s content presses %s as %s with the divide key showing %s',
+    (language, key, keyId, divideLabel) => {
+      const { handleKeyboardEvent, keyHandler } = setUpKeypad('EXPRESSION');
+      expect(typeKey(handleKeyboardEvent, key, language, divideLabel)).toBe(true);
+      expect(keyHandler.mock.calls).toEqual([[keyId]]);
+    },
+  );
+
+  it.each(['×', '·'])('in an expression field presses %s as TIMES when the keypad shows ×', key => {
+    const { handleKeyboardEvent, configure, keyHandler } = setUpKeypad();
+    configure({ keypadType: 'EXPRESSION', times: true });
+    expect(typeKey(handleKeyboardEvent, key, 'en')).toBe(true);
+    expect(keyHandler.mock.calls).toEqual([['TIMES']]);
   });
 
-  it.each(['x', '('])('in a number field leaves %s to Perseus', key => {
+  it('in an expression field presses : as DIVIDE when the divide key shows :', () => {
+    const { handleKeyboardEvent, keyHandler } = setUpKeypad('EXPRESSION');
+    expect(typeKey(handleKeyboardEvent, ':', 'de', ':')).toBe(true);
+    expect(keyHandler.mock.calls).toEqual([['DIVIDE']]);
+  });
+
+  it('in an expression field leaves : to Perseus when the divide key shows ÷', () => {
+    const { handleKeyboardEvent, keyHandler } = setUpKeypad('EXPRESSION');
+    expect(typeKey(handleKeyboardEvent, ':', 'en')).toBe(false);
+    expect(keyHandler).not.toHaveBeenCalled();
+  });
+
+  it.each(['x', '(', ...EXPRESSION_ONLY_KEYS])('in a number field leaves %s to Perseus', key => {
     const { handleKeyboardEvent, keyHandler } = setUpKeypad();
-    expect(typeKey(handleKeyboardEvent, key, 'en')).toBe(false);
+    expect(typeKey(handleKeyboardEvent, key, 'de', ':')).toBe(false);
     expect(keyHandler).not.toHaveBeenCalled();
   });
 
@@ -228,5 +286,45 @@ describe('useKeypad handleKeyboardEvent', () => {
     const { handleKeyboardEvent, keyHandler } = setUpKeypad();
     expect(typeKey(handleKeyboardEvent, key, language)).toBe(false);
     expect(keyHandler).not.toHaveBeenCalled();
+  });
+
+  describe.each(['en', 'fa'])('on %s content', language => {
+    const symbols = getLocaleNumberSymbols(language);
+    const keypads = [
+      ['FRACTION', false, '÷', fractionLayout(symbols)],
+      ...[false, true].flatMap(useTimes =>
+        ['÷', ':'].map(divideLabel => [
+          'EXPRESSION',
+          useTimes,
+          divideLabel,
+          expressionLayout(symbols, useTimes, divideLabel, {
+            buttonSets: ['trig', 'logarithms', 'basic relations', 'advanced relations'],
+            extraKeys: [...LETTERS, 'THETA', 'PI'],
+            keyLabels: KEY_LABELS,
+          }),
+        ]),
+      ),
+    ];
+    it.each(keypads)(
+      'types every key of the %s keypad with times %s and divide %s',
+      (keypadType, times, divideLabel, keys) => {
+        const pressed = keys
+          .filter(({ id }) => !TYPED_AS_LETTERS.includes(id))
+          .map(({ id, label }) => {
+            const { handleKeyboardEvent, configure, keyHandler } = setUpKeypad();
+            configure({ keypadType, times });
+            typeKey(
+              handleKeyboardEvent,
+              TYPED_INSTEAD_OF_LABEL[id] ?? label,
+              language,
+              divideLabel,
+            );
+            return [id, keyHandler.mock.calls.flat()];
+          });
+        expect(Object.fromEntries(pressed)).toEqual(
+          Object.fromEntries(pressed.map(([id]) => [id, [PRESSED_KEY_IDS[id] ?? id]])),
+        );
+      },
+    );
   });
 });

@@ -115,6 +115,20 @@ function numericInput(value) {
   };
 }
 
+function expression(value) {
+  return {
+    type: 'expression',
+    graded: true,
+    version: { major: 2, minor: 0 },
+    options: {
+      answerForms: [{ value, form: false, simplify: false, considered: 'correct', key: '0' }],
+      times: false,
+      buttonSets: ['basic'],
+      functions: [],
+    },
+  };
+}
+
 const OUTSIDE_ID = 'numeric-input 1';
 const NESTED_ID = 'numeric-input 2';
 const EXPLANATION_PROMPT = 'Show explanation';
@@ -158,9 +172,8 @@ const NESTED_FIELD_ITEMS = {
 };
 
 async function typeKey(field, key, code = `Digit${key}`) {
-  const init = { key, code };
-  await fireEvent.keyDown(field, init);
-  await fireEvent.keyUp(field, init);
+  await fireEvent.keyDown(field, { key, code });
+  await fireEvent.keyUp(field, { key, code });
 }
 
 async function mountNestedFieldItem(name) {
@@ -690,6 +703,28 @@ describe('PerseusRendererIndex with fixture items', () => {
     await fireEvent.click(screen.getByRole('button', { name: pi$() }));
     expect(currentValue('numeric-input 1')).not.toBe('');
     expect(currentValue('numeric-input 1')).toBe(currentValue('numeric-input 2'));
+  });
+
+  // perseus-core 28.2.0 lists `de` in `localesThatUseColon`.
+  it('saves a typed : as clicking the divide key saves it on content whose divide key shows :', async () => {
+    const item = widgetItem({
+      'expression 1': expression('6:2'),
+      'expression 2': expression('6:2'),
+    });
+    const { api, container } = await mountRenderer(
+      { perseusItemString: JSON.stringify(item), packageFiles: {}, sourceId: 'expression' },
+      { lang: { id: 'de' } },
+    );
+    await waitFor(() => expect(api().checkAnswer()).not.toBeNull(), { timeout: 5000 });
+    const [typed, clicked] = container.querySelectorAll('.keypad-input');
+    const userInput = () => api().checkAnswer().answerState.userInput;
+
+    typed.focus();
+    await typeKey(typed, ':', 'Period');
+    clicked.focus();
+    await fireEvent.click(screen.getByRole('button', { name: numericKeypadStrings.divide$() }));
+    expect(userInput()['expression 1']).not.toBe('');
+    expect(userInput()['expression 1']).toEqual(userInput()['expression 2']);
   });
 
   it.each(['explanation', 'graded-group hint'])(

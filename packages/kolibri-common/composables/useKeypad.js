@@ -34,16 +34,24 @@ const PAGE_SCROLL_KEYS = new Set(['End', 'Home', 'PageDown', 'PageUp', ' ']);
 const EXPRESSION_KEYS = {
   '(': 'LEFT_PAREN',
   ')': 'RIGHT_PAREN',
+  '÷': 'DIVIDE',
+  '√': 'SQRT',
+  '≠': 'NEQ',
+  '≤': 'LEQ',
+  '≥': 'GEQ',
+  θ: 'THETA',
 };
+
+const EXPRESSION_TIMES_KEYS = ['×', '·'];
 
 // Covers every key in @khanacademy/math-input's `domKeyToMathQuillKey`, digits included. When
 // MathInput presses one of those itself, it resets its content, which moves the cursor out of any
 // fraction or exponent.
-function keypadKeyForKeyboardKey(key, language, keypadConfig) {
-  if (key === '*') {
+function keypadKeyForKeyboardKey(key, language, keypadConfig, divideLabel) {
+  const isExpression = keypadConfig?.keypadType === 'EXPRESSION';
+  if (key === '*' || (isExpression && EXPRESSION_TIMES_KEYS.includes(key))) {
     return keypadConfig?.times ? 'TIMES' : 'CDOT';
   }
-  const isExpression = keypadConfig?.keypadType === 'EXPRESSION';
   if (KEYPAD_KEYS[key]) {
     return KEYPAD_KEYS[key];
   }
@@ -52,6 +60,9 @@ function keypadKeyForKeyboardKey(key, language, keypadConfig) {
   }
   if (isExpression && EXPRESSION_KEYS[key]) {
     return EXPRESSION_KEYS[key];
+  }
+  if (isExpression && key === divideLabel) {
+    return 'DIVIDE';
   }
   if (isExpression && /^[a-zA-Z]$/.test(key)) {
     return key;
@@ -119,14 +130,15 @@ export default function useKeypad() {
    * key's default action.
    * @param {KeyboardEvent} event - A keydown or keyup in a math field
    * @param {string} [language] - BCP 47 tag of the content
+   * @param {string} [divideLabel] - What the keypad's divide key shows, `÷` or `:`
    * @returns {boolean} Whether a keyup's keydown pressed a keypad key or was a Ctrl or Cmd
    * shortcut, so MathInput must not press it again
    */
-  function handleKeyboardEvent(event, language) {
+  function handleKeyboardEvent(event, language, divideLabel = '÷') {
     // Windows reports AltGr as Ctrl+Alt.
     const isShortcut = event.metaKey || (event.ctrlKey && !event.getModifierState('AltGraph'));
     const keyId = keyHandler.value
-      ? keypadKeyForKeyboardKey(event.key, language, keypadConfig.value)
+      ? keypadKeyForKeyboardKey(event.key, language, keypadConfig.value, divideLabel)
       : null;
     if (event.type === 'keydown') {
       keydownWasHandled.set(event.code, isShortcut || Boolean(keyId));
