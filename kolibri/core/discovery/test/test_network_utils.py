@@ -215,6 +215,22 @@ class NetworkClientTestCase(TestCase):
         self.assertEqual(nc.base_url, "http://happyurl.qqq:8080/")
 
     @mock.patch.object(
+        requests.Session, "request", mock_happy_request("http://happyurl.qqq:80/")
+    )
+    def test_build_for_address__stored_with_explicit_http_default_port(self):
+        NetworkLocation.objects.create(base_url="http://happyurl.qqq:80/")
+        nc = NetworkClient.build_for_address("http://happyurl.qqq:80/")
+        self.assertEqual(nc.base_url, "http://happyurl.qqq:80/")
+
+    @mock.patch.object(
+        requests.Session, "request", mock_happy_request("https://happyurl.qqq:443/")
+    )
+    def test_build_for_address__stored_with_explicit_https_default_port(self):
+        NetworkLocation.objects.create(base_url="https://happyurl.qqq:443/")
+        nc = NetworkClient.build_for_address("https://happyurl.qqq/")
+        self.assertEqual(nc.base_url, "https://happyurl.qqq:443/")
+
+    @mock.patch.object(
         requests.Session, "request", mock_happy_request("https://attacker.qqq/")
     )
     def test_build_for_address__not_in_allowlist(self):

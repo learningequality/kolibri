@@ -6,6 +6,7 @@ from . import errors
 # android is served on port 5000
 HTTP_PORTS = (8080, 80, 8008, 8000, 5000)
 HTTPS_PORTS = (443,)
+DEFAULT_PORTS = {"http": 80, "https": 443}
 
 
 # from https://stackoverflow.com/a/33214423
@@ -170,11 +171,17 @@ def get_normalized_url_variations(address):
                 ports = [p_port] + [p for p in ports if p != p_port]
 
             for port in ports:
-                if (scheme == "http" and port == 80) or (
-                    scheme == "https" and port == 443
-                ):
+                if port == DEFAULT_PORTS[scheme]:
                     port_component = ""
                 else:
                     port_component = f":{port}"
                 urls.append(f"{scheme}://{p_hostname}{port_component}{path}")
     return urls
+
+
+def with_explicit_default_port(url):
+    parsed = urlparse(url)
+    if parsed.port is not None:
+        return url
+    netloc = f"{parsed.netloc}:{DEFAULT_PORTS[parsed.scheme]}"
+    return parsed._replace(netloc=netloc).geturl()

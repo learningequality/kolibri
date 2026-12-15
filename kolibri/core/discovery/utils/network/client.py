@@ -20,6 +20,7 @@ from . import errors
 from .urls import get_normalized_url_variations
 from .urls import HTTP_PORTS
 from .urls import HTTPS_PORTS
+from .urls import with_explicit_default_port
 
 logger = logging.getLogger(__name__)
 
@@ -81,6 +82,8 @@ class NetworkClient(SameHostSession):
             variations = get_normalized_url_variations(address)
         except errors.URLParseError:
             return None
+        # Zeroconf peers are stored with an explicit port, including `:80`.
+        variations += [with_explicit_default_port(url) for url in variations]
         # Variations always end in `/`, but stored base_urls may or may not — e.g.
         # `connect()` strips the trailing slash before persisting. Match both forms
         # so a path-less peer is found regardless of which shape was stored.
