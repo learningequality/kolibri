@@ -30,7 +30,7 @@ def test_option_reading_and_precedence_rules():
     _HTTP_PORT_ENV = 9009
 
     _, tmp_ini_path = tempfile.mkstemp(prefix="options", suffix=".ini")
-    with open(tmp_ini_path, "w") as f:
+    with open(tmp_ini_path, "w", encoding="utf-8") as f:
         f.write(
             "\n".join(
                 [
@@ -114,7 +114,7 @@ def test_improper_settings_display_errors_and_exit(caplog):
     _, tmp_ini_path = tempfile.mkstemp(prefix="options", suffix=".ini")
 
     # non-numeric arguments for an integer option in the ini file cause it to bail
-    with open(tmp_ini_path, "w") as f:
+    with open(tmp_ini_path, "w", encoding="utf-8") as f:
         f.write("[Deployment]\nHTTP_PORT = abba")
     with mock.patch.dict(
         os.environ, {"KOLIBRI_HOME": os.environ["KOLIBRI_HOME"]}, clear=True
@@ -124,7 +124,7 @@ def test_improper_settings_display_errors_and_exit(caplog):
         assert 'value "abba" is of the wrong type' in caplog.messages[-2]
 
     # non-numeric arguments for an integer option in the env var cause it to bail, even when ini file is ok
-    with open(tmp_ini_path, "w") as f:
+    with open(tmp_ini_path, "w", encoding="utf-8") as f:
         f.write("[Deployment]\nHTTP_PORT = 1278")
     with mock.patch.dict(
         os.environ,
@@ -136,7 +136,7 @@ def test_improper_settings_display_errors_and_exit(caplog):
         assert 'value "baba" is of the wrong type' in caplog.messages[-2]
 
     # out-of-bounds value for an option with validator_args bounds causes it to bail
-    with open(tmp_ini_path, "w") as f:
+    with open(tmp_ini_path, "w", encoding="utf-8") as f:
         f.write("[Tasks]\nSUPERVISOR_STALE_THRESHOLD = 14")
     with mock.patch.dict(
         os.environ, {"KOLIBRI_HOME": os.environ["KOLIBRI_HOME"]}, clear=True
@@ -146,7 +146,7 @@ def test_improper_settings_display_errors_and_exit(caplog):
         assert 'value "14" is too small' in caplog.messages[-2]
 
     # invalid choice for "option" type causes it to bail
-    with open(tmp_ini_path, "w") as f:
+    with open(tmp_ini_path, "w", encoding="utf-8") as f:
         f.write("[Database]\nDATABASE_ENGINE = penguin")
     with mock.patch.dict(
         os.environ, {"KOLIBRI_HOME": os.environ["KOLIBRI_HOME"]}, clear=True
@@ -156,7 +156,7 @@ def test_improper_settings_display_errors_and_exit(caplog):
         assert 'value "penguin" is unacceptable' in caplog.messages[-2]
 
     # invalid choice for postgres ssl mode causes it to bail
-    with open(tmp_ini_path, "w") as f:
+    with open(tmp_ini_path, "w", encoding="utf-8") as f:
         f.write("[Database]\nDATABASE_SSL_MODE = maybe")
     with mock.patch.dict(
         os.environ, {"KOLIBRI_HOME": os.environ["KOLIBRI_HOME"]}, clear=True
@@ -247,7 +247,7 @@ def test_validator_args_enforce_bounds(monkeypatch, caplog):
     _, tmp_ini_path = tempfile.mkstemp(prefix="options", suffix=".ini")
 
     # out-of-bounds values log errors and exit
-    with open(tmp_ini_path, "w") as f:
+    with open(tmp_ini_path, "w", encoding="utf-8") as f:
         f.write("[Tasks]\nREGULAR_PRIORITY_WORKERS = 0")
     with mock.patch.dict(
         os.environ, {"KOLIBRI_HOME": os.environ["KOLIBRI_HOME"]}, clear=True
@@ -257,7 +257,7 @@ def test_validator_args_enforce_bounds(monkeypatch, caplog):
         assert 'value "0" is too small' in caplog.messages[-2]
 
     # values within bounds are read as normal
-    with open(tmp_ini_path, "w") as f:
+    with open(tmp_ini_path, "w", encoding="utf-8") as f:
         f.write("[Tasks]\nREGULAR_PRIORITY_WORKERS = 2")
     with mock.patch.dict(
         os.environ, {"KOLIBRI_HOME": os.environ["KOLIBRI_HOME"]}, clear=True
@@ -274,7 +274,7 @@ def test_deprecated_values_ini_file(caplog):
     _, tmp_ini_path = tempfile.mkstemp(prefix="options", suffix=".ini")
 
     # deprecated options in the ini file log warnings
-    with open(tmp_ini_path, "w") as f:
+    with open(tmp_ini_path, "w", encoding="utf-8") as f:
         f.write("[Server]\nCHERRYPY_START = false")
     options.read_options_file(ini_filename=tmp_ini_path)
     assert any("deprecated" in msg for msg in caplog.messages)
@@ -287,7 +287,7 @@ def test_deprecated_values_envvars(caplog):
 
     _, tmp_ini_path = tempfile.mkstemp(prefix="options", suffix=".ini")
     # deprecated options in the envvars log warnings
-    with open(tmp_ini_path, "w") as f:
+    with open(tmp_ini_path, "w", encoding="utf-8") as f:
         f.write("\n")
     with mock.patch.dict(
         os.environ,
@@ -308,7 +308,7 @@ def test_deprecated_envvars(caplog):
 
     _, tmp_ini_path = tempfile.mkstemp(prefix="options", suffix=".ini")
     # deprecated envvars for otherwise valid options log warnings
-    with open(tmp_ini_path, "w") as f:
+    with open(tmp_ini_path, "w", encoding="utf-8") as f:
         f.write("\n")
     with mock.patch.dict(
         os.environ,
@@ -326,7 +326,7 @@ def test_deprecated_aliases(caplog):
 
     _, tmp_ini_path = tempfile.mkstemp(prefix="options", suffix=".ini")
     # deprecated aliases for otherwise valid options log warnings
-    with open(tmp_ini_path, "w") as f:
+    with open(tmp_ini_path, "w", encoding="utf-8") as f:
         f.write("[Cache]\nCACHE_REDIS_MIN_DB = 7")
     options.read_options_file(ini_filename=tmp_ini_path)
     assert any("deprecated" in msg for msg in caplog.messages)
@@ -339,7 +339,7 @@ def test_deprecated_aliases_envvars(caplog):
 
     _, tmp_ini_path = tempfile.mkstemp(prefix="options", suffix=".ini")
     # envvars for deprecated aliases of otherwise valid options log warnings
-    with open(tmp_ini_path, "w") as f:
+    with open(tmp_ini_path, "w", encoding="utf-8") as f:
         f.write("\n")
     with mock.patch.dict(os.environ, {"KOLIBRI_CACHE_REDIS_MIN_DB": "1234"}):
         options.read_options_file(ini_filename=tmp_ini_path)
@@ -360,7 +360,7 @@ def test_option_writing():
     _HTTP_PORT_BAD = "abba"
 
     _, tmp_ini_path = tempfile.mkstemp(prefix="options", suffix=".ini")
-    with open(tmp_ini_path, "w") as f:
+    with open(tmp_ini_path, "w", encoding="utf-8") as f:
         f.write(
             "\n".join(
                 [
@@ -440,7 +440,7 @@ def test_option_writing_non_ascii_value():
 )
 def test_option_writing_ignores_envvar_overrides(ini_content, expected):
     _, tmp_ini_path = tempfile.mkstemp(prefix="options", suffix=".ini")
-    with open(tmp_ini_path, "w") as f:
+    with open(tmp_ini_path, "w", encoding="utf-8") as f:
         f.write(ini_content)
 
     with mock.patch.dict(
@@ -460,7 +460,7 @@ def test_option_writing_ignores_envvar_overrides(ini_content, expected):
 
 def test_option_writing_replaces_deprecated_alias():
     _, tmp_ini_path = tempfile.mkstemp(prefix="options", suffix=".ini")
-    with open(tmp_ini_path, "w") as f:
+    with open(tmp_ini_path, "w", encoding="utf-8") as f:
         f.write("[Cache]\nCACHE_REDIS_MIN_DB = 3\n")
 
     with mock.patch.dict(
@@ -477,7 +477,7 @@ def test_option_writing_replaces_deprecated_alias():
 
 def test_option_writing_tolerates_invalid_value_overridden_by_envvar():
     _, tmp_ini_path = tempfile.mkstemp(prefix="options", suffix=".ini")
-    with open(tmp_ini_path, "w") as f:
+    with open(tmp_ini_path, "w", encoding="utf-8") as f:
         f.write("[Deployment]\nHTTP_PORT = notaport\n")
 
     with mock.patch.dict(
@@ -497,7 +497,7 @@ def test_option_writing_tolerates_invalid_value_overridden_by_envvar():
 
 def test_option_writing_keeps_unknown_options():
     _, tmp_ini_path = tempfile.mkstemp(prefix="options", suffix=".ini")
-    with open(tmp_ini_path, "w") as f:
+    with open(tmp_ini_path, "w", encoding="utf-8") as f:
         f.write(
             "[Deployment]\nURL_PATH_PREFIX = /\nMISSPELT = 1\n\n"
             "[OpenSearch]\nHOST = search.local\n"

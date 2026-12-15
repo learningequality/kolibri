@@ -31,12 +31,12 @@ ANDIKA_FILES = {
 
 
 def built_page_name():
-    with open(BUILD_MANIFEST) as f:
+    with open(BUILD_MANIFEST, encoding="utf-8") as f:
         return json.load(f)["filename"]
 
 
 def read_built_page():
-    with open(os.path.join(STATIC_DIR, built_page_name())) as f:
+    with open(os.path.join(STATIC_DIR, built_page_name()), encoding="utf-8") as f:
         return f.read()
 
 
@@ -60,7 +60,7 @@ def read_static_files():
 
 class BloomPlayerTemplateTestCase(SimpleTestCase):
     def test_template_bootstraps_the_sandbox(self):
-        with open(TEMPLATE) as f:
+        with open(TEMPLATE, encoding="utf-8") as f:
             self.assertIn(INITIALIZE_SANDBOX_FROM_IFRAME, f.read())
 
     def test_built_page_bootstraps_the_sandbox(self):
@@ -129,7 +129,9 @@ class BloomPlayerBuiltFilesTestCase(SimpleTestCase):
         self.assertEqual(urls, {})
 
     def test_andika_ships_its_license(self):
-        with open(os.path.join(STATIC_DIR, HOST_FONTS, "OFL.txt")) as f:
+        with open(
+            os.path.join(STATIC_DIR, HOST_FONTS, "OFL.txt"), encoding="utf-8"
+        ) as f:
             license_text = f.read()
         self.assertIn("SIL OPEN FONT LICENSE Version 1.1", license_text)
         self.assertIn('Reserved Font Names "Andika"', license_text)
@@ -138,7 +140,7 @@ class BloomPlayerBuiltFilesTestCase(SimpleTestCase):
         (license_file,) = [
             name for name in os.listdir(STATIC_DIR) if name.endswith(".LICENSE.txt")
         ]
-        with open(os.path.join(STATIC_DIR, license_file)) as f:
+        with open(os.path.join(STATIC_DIR, license_file), encoding="utf-8") as f:
             notices = f.read()
         self.assertIn("@license React", notices)
         self.assertIn("Copyright (c) 2014 Vladimir Kharlampidi", notices)

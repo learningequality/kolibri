@@ -57,7 +57,7 @@ class ContentManifest:
 
         for filename in filenames:
             try:
-                with open(filename) as fp:
+                with open(filename, encoding="utf-8") as fp:
                     self.read_file(fp, validate=validate)
             except FileNotFoundError:
                 pass
@@ -115,7 +115,7 @@ class ContentManifest:
         """
 
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w") as fp:
+        with open(path, "w", encoding="utf-8") as fp:
             self.write_file(fp)
 
     def write_file(self, fp):

@@ -30,8 +30,7 @@ class ConfigDict(dict):
         if os.path.isfile(conf_file):
             try:
                 # Open up the config file and load settings
-                # use default OS encoding
-                with open(conf_file) as kolibri_conf_file:
+                with open(conf_file, encoding="utf-8") as kolibri_conf_file:
                     self.update(json.load(kolibri_conf_file))
                 return
             except json.JSONDecodeError:
@@ -122,7 +121,7 @@ class ConfigDict(dict):
         for key in self.SET_KEYS:
             if key in config_copy:
                 config_copy[key] = list(config_copy[key])
-        with open(conf_file, "w") as kolibri_conf_file:
+        with open(conf_file, "w", encoding="utf-8") as kolibri_conf_file:
             json.dump(config_copy, kolibri_conf_file, indent=2, sort_keys=True)
 
     def add_plugin(self, module_path):

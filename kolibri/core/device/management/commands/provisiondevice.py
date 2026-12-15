@@ -33,7 +33,7 @@ languages = dict(settings.LANGUAGES)
 def json_file_contents(parser, arg):
     if not os.path.exists(arg) or not os.path.isfile(arg):
         return parser.error(f"The file '{arg}' does not exist")
-    with open(arg) as f:
+    with open(arg, encoding="utf-8") as f:
         try:
             return json.load(f)
         except json.JSONDecodeError as e:

@@ -363,15 +363,15 @@ def options_ini(monkeypatch):
     path = os.path.join(conf.KOLIBRI_HOME, "options.ini")
     original = None
     if os.path.exists(path):
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             original = f.read()
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         f.write("\n")
     yield SimpleNamespace(path=path, binds=binds)
     if original is None:
         os.remove(path)
     else:
-        with open(path, "w") as f:
+        with open(path, "w", encoding="utf-8") as f:
             f.write(original)
 
 
@@ -386,12 +386,12 @@ def data_version():
     path = version_file()
     original = None
     if os.path.exists(path):
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             original = f.read()
         os.remove(path)
 
     def write(version):
-        with open(path, "w") as f:
+        with open(path, "w", encoding="utf-8") as f:
             f.write(version)
 
     yield write
@@ -431,7 +431,7 @@ def test_configure_setup_preferred_port_overwrites_pinned_port(
     options_ini, data_version
 ):
     data_version(kolibri.__version__)
-    with open(options_ini.path, "w") as f:
+    with open(options_ini.path, "w", encoding="utf-8") as f:
         f.write("[Deployment]\nHTTP_PORT = 8080\n")
     assert _run_setup("--preferred-port", "80") == 0
     assert pinned_http_port(options_ini.path) == "80"
@@ -441,7 +441,7 @@ def test_configure_setup_preferred_port_keeps_port_kolibri_serves_on(
     options_ini, data_version
 ):
     data_version(kolibri.__version__)
-    with open(options_ini.path, "w") as f:
+    with open(options_ini.path, "w", encoding="utf-8") as f:
         f.write("[Deployment]\nHTTP_PORT = 8080\n")
     options_ini.binds.errors[80] = errno.EADDRINUSE
     with running_pid_file(80):
@@ -450,7 +450,7 @@ def test_configure_setup_preferred_port_keeps_port_kolibri_serves_on(
 
 
 def test_configure_setup_fresh_keeps_pinned_port(options_ini, data_version):
-    with open(options_ini.path, "w") as f:
+    with open(options_ini.path, "w", encoding="utf-8") as f:
         f.write("[Deployment]\nHTTP_PORT = 9000\n")
     assert _run_setup() == 0
     assert options_ini.binds.bound == []

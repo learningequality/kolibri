@@ -89,7 +89,7 @@ def get_drive_list():
     except (
         OSError
     ):  # couldn't run `mount`, let's try reading the /etc/mounts listing directly
-        with open("/proc/mounts") as f:
+        with open("/proc/mounts", encoding="utf-8") as f:
             drivelisto = f.read()
         MOUNT_PARSER = RAW_MOUNT_PARSER
 

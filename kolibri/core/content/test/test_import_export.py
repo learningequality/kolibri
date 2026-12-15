@@ -1491,7 +1491,7 @@ class ImportContentTestCase(TestCase):
         fd2, local_path_2 = tempfile.mkstemp()
         os.close(fd1)
         os.close(fd2)
-        with open(local_path_1, "w") as f:
+        with open(local_path_1, "w", encoding="utf-8") as f:
             f.write("a")
         local_path_mock.side_effect = [local_path_1, local_path_2, local_path_2]
         remote_path_mock.return_value = "notest"
@@ -2042,7 +2042,7 @@ class ImportContentTestCase(TestCase):
         transferred file size.
         """
         local_src_path = tempfile.mkstemp()[1]
-        with open(local_src_path, "w") as f:
+        with open(local_src_path, "w", encoding="utf-8") as f:
             f.write("This is just a test")
         expected_file_size = 10000
         fd, local_dest_path = tempfile.mkstemp()
@@ -2216,7 +2216,9 @@ class ImportContentTestCase(TestCase):
         get_import_export_mock.return_value = (0, [], 0)
 
         with open(
-            os.path.join(import_source_dir, "content", "manifest.json"), "w"
+            os.path.join(import_source_dir, "content", "manifest.json"),
+            "w",
+            encoding="utf-8",
         ) as manifest_file:
             json.dump(
                 {
@@ -2262,7 +2264,9 @@ class ImportContentTestCase(TestCase):
         get_import_export_mock.return_value = (0, [], 0)
 
         with open(
-            os.path.join(import_source_dir, "content", "manifest.json"), "w"
+            os.path.join(import_source_dir, "content", "manifest.json"),
+            "w",
+            encoding="utf-8",
         ) as manifest_file:
             json.dump({"channels": []}, manifest_file)
 
@@ -2417,7 +2421,9 @@ class ImportContentTestCase(TestCase):
         get_import_export_mock.return_value = (0, [], 0)
 
         with open(
-            os.path.join(import_source_dir, "content", "manifest.json"), "w"
+            os.path.join(import_source_dir, "content", "manifest.json"),
+            "w",
+            encoding="utf-8",
         ) as manifest_file:
             json.dump(
                 {
@@ -2483,7 +2489,9 @@ class ImportContentTestCase(TestCase):
         get_import_export_mock.return_value = (0, [], 0)
 
         with open(
-            os.path.join(import_source_dir, "content", "manifest.json"), "w"
+            os.path.join(import_source_dir, "content", "manifest.json"),
+            "w",
+            encoding="utf-8",
         ) as manifest_file:
             json.dump(
                 {
@@ -2543,7 +2551,9 @@ class ImportContentTestCase(TestCase):
         get_import_export_mock.return_value = (0, [], 0)
 
         with open(
-            os.path.join(import_source_dir, "content", "manifest.json"), "w"
+            os.path.join(import_source_dir, "content", "manifest.json"),
+            "w",
+            encoding="utf-8",
         ) as manifest_file:
             json.dump(
                 {

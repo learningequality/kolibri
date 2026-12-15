@@ -18,19 +18,19 @@ STATIC_DIR = os.path.join(PLUGIN_DIR, "static", "h5p")
 
 
 def built_page_name():
-    with open(BUILD_MANIFEST) as f:
+    with open(BUILD_MANIFEST, encoding="utf-8") as f:
         return json.load(f)["filename"]
 
 
 def read_built_page():
-    with open(os.path.join(STATIC_DIR, built_page_name())) as f:
+    with open(os.path.join(STATIC_DIR, built_page_name()), encoding="utf-8") as f:
         return f.read()
 
 
 def read_built_assets(pattern):
     contents = []
     for asset in set(re.findall(pattern, read_built_page())):
-        with open(os.path.join(STATIC_DIR, asset)) as f:
+        with open(os.path.join(STATIC_DIR, asset), encoding="utf-8") as f:
             contents.append(f.read())
     return "".join(contents)
 
@@ -69,7 +69,7 @@ class H5PTemplateTestCase(SimpleTestCase):
         The H5P host page is served from the sandbox origin rather than through
         zip_wsgi, so nothing injects the script for it at request time.
         """
-        with open(TEMPLATE) as f:
+        with open(TEMPLATE, encoding="utf-8") as f:
             self.assertIn(INITIALIZE_SANDBOX_FROM_IFRAME, f.read())
 
     def test_built_page_bootstraps_the_sandbox(self):

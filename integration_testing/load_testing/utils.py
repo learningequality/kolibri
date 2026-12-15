@@ -189,7 +189,7 @@ def save_lesson_resources(resources):
     Args:
         resources: List of resource dicts
     """
-    with open(LESSON_RESOURCES_PATH, "w") as f:
+    with open(LESSON_RESOURCES_PATH, "w", encoding="utf-8") as f:
         json.dump(resources, f, indent=2)
 
 
@@ -203,7 +203,7 @@ def load_lesson_resources():
     if not os.path.exists(LESSON_RESOURCES_PATH):
         return None
 
-    with open(LESSON_RESOURCES_PATH) as f:
+    with open(LESSON_RESOURCES_PATH, encoding="utf-8") as f:
         return json.load(f)
 
 

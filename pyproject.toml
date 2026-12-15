@@ -184,7 +184,7 @@ exclude = [
 # selected here, so a ruff bump can change what they flag.
 preview = true
 explicit-preview-rules = true
-select = ["E", "F", "W", "C90", "T20", "I", "UP015", "UP024", "UP026", "UP031", "UP032", "UP034", "PIE", "C4", "RET", "FLY", "G", "LOG", "B", "RUF", "SIM", "DTZ", "PLC0415"]
+select = ["E", "F", "W", "C90", "T20", "I", "UP015", "UP024", "UP026", "UP031", "UP032", "UP034", "PIE", "C4", "RET", "FLY", "G", "LOG", "B", "RUF", "SIM", "DTZ", "PLC0415", "PLW1514"]
 ignore = ["E203", "E721", "E741", "SIM105", "SIM108", "SIM117"]
 # Exclude migrations from linting (auto-generated code) but still format them
 exclude = ["kolibri/*/migrations/*"]

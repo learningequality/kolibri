@@ -60,7 +60,7 @@ class Command(BaseCommand):
         file_location = os.path.join(directory_location, file_name)
         data = FacilityUserSerializer(user).data
         logger.info("Writing user data to %s...", file_location)
-        with open(file_location, "w") as outfile:
+        with open(file_location, "w", encoding="utf-8") as outfile:
             json.dump(data, outfile, sort_keys=True, indent=4, cls=DjangoJSONEncoder)
 
         # get related managers for user model
@@ -86,5 +86,5 @@ class Command(BaseCommand):
             if models:
                 data = serializers.serialize("json", models, indent=4)
                 logger.info("Writing data to %s...", file_location)
-                with open(file_location, "w") as outfile:
+                with open(file_location, "w", encoding="utf-8") as outfile:
                     outfile.write(data)

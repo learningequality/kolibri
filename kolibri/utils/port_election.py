@@ -94,7 +94,7 @@ def _listening_sockets(port):
     listeners = {}
     for table in ("tcp", "tcp6"):
         try:
-            with open(os.path.join(PROCFS_PATH, "net", table)) as f:
+            with open(os.path.join(PROCFS_PATH, "net", table), encoding="utf-8") as f:
                 next(f)
                 for line in f:
                     # Columns: sl local_address rem_address st ... uid (8th) timeout inode (10th)
@@ -133,9 +133,11 @@ def _user_name(uid):
 
 
 def _describe_process(pid):
-    with open(os.path.join(PROCFS_PATH, pid, "comm"), errors="replace") as f:
+    with open(
+        os.path.join(PROCFS_PATH, pid, "comm"), encoding="utf-8", errors="replace"
+    ) as f:
         name = f.read().strip()
-    with open(os.path.join(PROCFS_PATH, pid, "cgroup")) as f:
+    with open(os.path.join(PROCFS_PATH, pid, "cgroup"), encoding="utf-8") as f:
         unit = None
         for line in f:
             for segment in line.strip().split("/"):

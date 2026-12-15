@@ -147,7 +147,7 @@ class DeviceProvisionFileTestCase(TestCase):
             },
             "superuser": {"username": "provisioned_superuser", "password": "password"},
         }
-        with open(cls.provision_file, "w") as f:
+        with open(cls.provision_file, "w", encoding="utf-8") as f:
             json.dump(cls.provisioning, f)
         provision_from_file(cls.provision_file)
 
@@ -223,7 +223,7 @@ class DeviceProvisionFileUnhappyTestCase(TestCase):
 
     def provision(self):
         clear_process_cache()
-        with open(self.provision_file, "w") as f:
+        with open(self.provision_file, "w", encoding="utf-8") as f:
             json.dump(self.provisioning, f)
         provision_from_file(self.provision_file)
 

@@ -152,7 +152,9 @@ class ResourceImportManagerBase(JobProgressMixin, metaclass=ABCMeta):
             raise TypeError("Unexpected keyword argument exclude_node_ids")
         content_manifest = ContentManifest()
         with (
-            open(manifest_file) if isinstance(manifest_file, str) else manifest_file
+            open(manifest_file, encoding="utf-8")
+            if isinstance(manifest_file, str)
+            else manifest_file
         ) as manifest:
             content_manifest.read_file(manifest)
         node_ids = content_manifest.get_node_ids_for_channel(channel_id)

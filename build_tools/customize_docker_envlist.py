@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 def add_env_var_to_docker():
     envs = os.environ
 
-    with open(ENVLIST_FILE, "a") as f:
+    with open(ENVLIST_FILE, "a", encoding="utf-8") as f:
         for env in envs:
             # Find all the environment variables prefixed with KOLIBRI_BUILD_
             # and add them to env.list to pass into docker environment after
