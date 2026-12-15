@@ -70,8 +70,8 @@ class CourseSessionAPITestCase(AdHocLearnersAPITestMixin, APITestCase):
     def test_update_assignments_keeps_every_adhoc_assignment(self):
         learner_a, learner_b = self.create_classroom_learners("a", "b")
         groups = [
-            self.assign_random_id_adhoc_group(learner_a),
-            self.assign_random_id_adhoc_group(learner_b),
+            self.assign_adhoc_group(learner_a),
+            self.assign_adhoc_group(learner_b),
         ]
         self.patch_item(self.courseSession.id, {"assignments": []})
         self.assertCountEqual(

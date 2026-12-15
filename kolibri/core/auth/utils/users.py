@@ -5,8 +5,10 @@ from rest_framework.exceptions import NotFound
 
 from kolibri.core import error_constants
 from kolibri.core.auth.backends import FACILITY_CREDENTIAL_KEY
+from kolibri.core.auth.constants.collection_kinds import ADHOCLEARNERSGROUP
 from kolibri.core.auth.constants.demographics import NOT_SPECIFIED
 from kolibri.core.auth.models import AdHocGroup
+from kolibri.core.auth.models import FacilityUser
 from kolibri.core.auth.models import Membership
 from kolibri.core.auth.utils.bulk_create import _prepare_for_bulk_create
 from kolibri.core.auth.utils.delete import forget_deletions
@@ -54,6 +56,8 @@ def _create_adhoc_group_for_learners(item, learners):
 def set_adhoc_learners(item, learners, assignment_model, parent_field, assigned_by):
     """
     :param parent_field: the assignment model's foreign key to the item, e.g. ``"exam"``
+    :param assigned_by: when ``None``, an item that needs a new ad hoc assignment is
+        left as it is
     """
     with transaction.atomic():
         groups = list(
@@ -69,6 +73,8 @@ def set_adhoc_learners(item, learners, assignment_model, parent_field, assigned_
             kept = [group for group in groups if group.id == derived_id]
         if not learners:
             kept = []
+        elif not kept and assigned_by is None:
+            return
         for group in groups:
             if group not in kept:
                 group.delete()
@@ -84,6 +90,25 @@ def set_adhoc_learners(item, learners, assignment_model, parent_field, assigned_
             forget_deletions([assignment.id])
             return
         _set_memberships(kept[0], learners)
+
+
+def merge_adhoc_groups(item, assignment_model, parent_field):
+    assignments = assignment_model.objects.filter(
+        **{parent_field: item}, collection__kind=ADHOCLEARNERSGROUP
+    )
+    authored = (
+        assignments.exclude(assigned_by=None).select_related("assigned_by").first()
+    )
+    learners = FacilityUser.all_objects.filter(
+        memberships__collection_id__in=assignments.values("collection_id")
+    )
+    set_adhoc_learners(
+        item,
+        list(learners),
+        assignment_model,
+        parent_field,
+        authored.assigned_by if authored else None,
+    )
 
 
 class _RemoteFacilityUserSerializer(serializers.Serializer):

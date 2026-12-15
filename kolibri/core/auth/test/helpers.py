@@ -151,21 +151,7 @@ def receive_single_user_sync(user, saved=(), deleted=()):
     root_cert.sign_certificate(user_cert)
     user_cert.save()
 
-    transfer_session = TransferSession.objects.create(
-        id=uuid.uuid4().hex,
-        sync_session=SyncSession.objects.create(
-            id=uuid.uuid4().hex,
-            client_certificate=user_cert,
-            server_certificate=root_cert,
-            profile=PROFILE_FACILITY_DATA,
-            connection_kind="network",
-            last_activity_timestamp=timezone.now(),
-        ),
-        filter=str(user_cert.get_scope().read_filter),
-        push=False,
-        last_activity_timestamp=timezone.now(),
-        transfer_stage=transfer_stages.CLEANUP,
-    )
+    transfer_session = _create_pull_cleanup_session(user_cert, root_cert)
 
     for model, is_deleted in [(m, False) for m in saved] + [(m, True) for m in deleted]:
         store, _ = Store.objects.update_or_create(
@@ -188,6 +174,33 @@ def receive_single_user_sync(user, saved=(), deleted=()):
 
     KolibriSyncOperations().handle(
         LocalSessionContext(transfer_session=transfer_session)
+    )
+
+
+def receive_facility_sync(dataset_id):
+    root_cert = Certificate.objects.get(id=dataset_id)
+    KolibriSyncOperations().handle(
+        LocalSessionContext(
+            transfer_session=_create_pull_cleanup_session(root_cert, root_cert)
+        )
+    )
+
+
+def _create_pull_cleanup_session(client_cert, server_cert):
+    return TransferSession.objects.create(
+        id=uuid.uuid4().hex,
+        sync_session=SyncSession.objects.create(
+            id=uuid.uuid4().hex,
+            client_certificate=client_cert,
+            server_certificate=server_cert,
+            profile=PROFILE_FACILITY_DATA,
+            connection_kind="network",
+            last_activity_timestamp=timezone.now(),
+        ),
+        filter=str(client_cert.get_scope().read_filter),
+        push=False,
+        last_activity_timestamp=timezone.now(),
+        transfer_stage=transfer_stages.CLEANUP,
     )
 
 
@@ -284,24 +297,11 @@ def create_dummy_facility_data(
     return data
 
 
-class AdHocLearnersAPITestMixin:
-    """
-    Subclasses set `assignment_model`, `parent_field`, `detail_url_name` and
-    `adhoc_item` (a saved item in `self.classroom`), and define
-    `post_item_for_learners(*learners)` returning the new item's id.
-    """
-
-    def create_classroom_learners(self, *usernames):
-        learners = [
-            FacilityUser.objects.create(username=name, facility=self.facility)
-            for name in usernames
-        ]
-        for learner in learners:
-            self.classroom.add_member(learner)
-        return learners
-
-    def assign_random_id_adhoc_group(self, *learners):
-        group = AdHocGroup.objects.create(name="Ad hoc", parent=self.classroom)
+class AdHocGroupTestMixin:
+    def assign_adhoc_group(self, *learners, source_id=None):
+        group = AdHocGroup.objects.create(
+            name="Ad hoc", parent=self.classroom, _morango_source_id=source_id
+        )
         for learner in learners:
             group.add_member(learner)
         self.assignment_model.objects.create(
@@ -317,13 +317,6 @@ class AdHocLearnersAPITestMixin:
             dataset_id=self.classroom.dataset_id,
             _morango_source_id=item_id,
         ).calculate_uuid()
-
-    def patch_item(self, item_id, data):
-        self.client.force_authenticate(user=self.admin)
-        response = self.client.patch(
-            reverse(self.detail_url_name, kwargs={"pk": item_id}), data, format="json"
-        )
-        self.assertEqual(response.status_code, 200, response.data)
 
     def adhoc_assignments(self, item_id):
         return self.assignment_model.objects.filter(
@@ -345,12 +338,30 @@ class AdHocLearnersAPITestMixin:
             [learner.id for learner in learners],
         )
 
+
+class AdHocLearnersAPITestMixin(AdHocGroupTestMixin):
+    def create_classroom_learners(self, *usernames):
+        learners = [
+            FacilityUser.objects.create(username=name, facility=self.facility)
+            for name in usernames
+        ]
+        for learner in learners:
+            self.classroom.add_member(learner)
+        return learners
+
+    def patch_item(self, item_id, data):
+        self.client.force_authenticate(user=self.admin)
+        response = self.client.patch(
+            reverse(self.detail_url_name, kwargs={"pk": item_id}), data, format="json"
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+
     def test_retrieve_lists_learners_of_every_adhoc_group(self):
         learner_a, learner_b, learner_both = self.create_classroom_learners(
             "a", "b", "both"
         )
-        self.assign_random_id_adhoc_group(learner_a, learner_both)
-        self.assign_random_id_adhoc_group(learner_b, learner_both)
+        self.assign_adhoc_group(learner_a, learner_both)
+        self.assign_adhoc_group(learner_b, learner_both)
         self.client.force_authenticate(user=self.admin)
         response = self.client.get(
             reverse(self.detail_url_name, kwargs={"pk": self.adhoc_item.id})
@@ -369,7 +380,7 @@ class AdHocLearnersAPITestMixin:
 
     def test_update_edits_lone_random_id_group_in_place(self):
         learner_a, learner_b = self.create_classroom_learners("a", "b")
-        group = self.assign_random_id_adhoc_group(learner_a)
+        group = self.assign_adhoc_group(learner_a)
         self.patch_item(
             self.adhoc_item.id, {"learner_ids": [learner_a.id, learner_b.id]}
         )
@@ -378,8 +389,8 @@ class AdHocLearnersAPITestMixin:
     def test_update_merges_random_id_groups_into_derived_id_group(self):
         learner_a, learner_b, learner_c = self.create_classroom_learners("a", "b", "c")
         groups = [
-            self.assign_random_id_adhoc_group(learner_a),
-            self.assign_random_id_adhoc_group(learner_b),
+            self.assign_adhoc_group(learner_a),
+            self.assign_adhoc_group(learner_b),
         ]
         self.patch_item(
             self.adhoc_item.id, {"learner_ids": [learner_a.id, learner_c.id]}
@@ -399,7 +410,7 @@ class AdHocLearnersAPITestMixin:
         learner_a, learner_b, learner_c = self.create_classroom_learners("a", "b", "c")
         item_id = self.adhoc_item.id
         self.patch_item(item_id, {"learner_ids": [learner_a.id, learner_b.id]})
-        self.assign_random_id_adhoc_group(learner_c)
+        self.assign_adhoc_group(learner_c)
         MorangoProfileController(PROFILE_FACILITY_DATA).serialize_into_store()
 
         self.patch_item(item_id, {"learner_ids": [learner_a.id]})
@@ -417,7 +428,7 @@ class AdHocLearnersAPITestMixin:
     def test_emptied_then_refilled_learners_recreate_derived_id_group(self):
         (learner,) = self.create_classroom_learners("a")
         item_id = self.adhoc_item.id
-        self.assign_random_id_adhoc_group(learner)
+        self.assign_adhoc_group(learner)
         self.patch_item(item_id, {"learner_ids": []})
         self.patch_item(item_id, {"learner_ids": [learner.id]})
         derived_id = self.derived_adhoc_group_id(item_id)
@@ -450,3 +461,106 @@ class AdHocLearnersAPITestMixin:
         MorangoProfileController(PROFILE_FACILITY_DATA).serialize_into_store()
 
         self.assertFalse(Store.objects.get(id=assignment_id).deleted)
+
+
+class AdHocGroupMergeSyncTestMixin(AdHocGroupTestMixin):
+    databases = "__all__"
+
+    @classmethod
+    def setUpTestData(cls):
+        provision_device()
+        cls.facility = Facility.objects.create(name="Merge Facility")
+        cls.classroom = Classroom.objects.create(name="Merge Room", parent=cls.facility)
+        cls.admin = FacilityUser.objects.create(username="admin", facility=cls.facility)
+        cls.learner_a = FacilityUser.objects.create(
+            username="learner_a", facility=cls.facility
+        )
+        cls.learner_b = FacilityUser.objects.create(
+            username="learner_b", facility=cls.facility
+        )
+        cls.classroom.add_member(cls.learner_a)
+        cls.classroom.add_member(cls.learner_b)
+
+    def setUp(self):
+        self.adhoc_item = self.create_item(self.classroom, self.admin)
+
+    def adhoc_group_ids(self):
+        return list(
+            self.adhoc_assignments(self.adhoc_item.id).values_list(
+                "collection_id", flat=True
+            )
+        )
+
+    def test_receive_merges_random_id_groups_into_derived_id_group(self):
+        groups = [
+            self.assign_adhoc_group(self.learner_a),
+            self.assign_adhoc_group(self.learner_b),
+        ]
+        receive_facility_sync(self.facility.dataset_id)
+        self.assertAdHocLearners(
+            self.adhoc_item.id,
+            self.derived_adhoc_group_id(self.adhoc_item.id),
+            self.learner_a,
+            self.learner_b,
+        )
+        self.assertFalse(
+            AdHocGroup.objects.filter(id__in=[group.id for group in groups]).exists()
+        )
+
+    @override_settings(MORANGO_TEST_POSTGRESQL=True)
+    def test_receive_leaves_lone_random_id_group_untouched(self):
+        group = self.assign_adhoc_group(self.learner_a, self.learner_b)
+        MorangoProfileController(PROFILE_FACILITY_DATA).serialize_into_store()
+        receive_facility_sync(self.facility.dataset_id)
+        self.assertAdHocLearners(
+            self.adhoc_item.id, group.id, self.learner_a, self.learner_b
+        )
+        for row in (
+            AdHocGroup.objects.get(id=group.id),
+            *Membership.objects.filter(collection_id=group.id),
+            self.assignment_model.objects.get(collection_id=group.id),
+        ):
+            self.assertFalse(row._morango_dirty_bit, row)
+
+    def test_receive_merges_soft_deleted_member(self):
+        self.assign_adhoc_group(self.learner_a)
+        self.assign_adhoc_group(self.learner_b)
+        FacilityUser.objects.filter(id=self.learner_b.id).update(
+            date_deleted=timezone.now()
+        )
+        receive_facility_sync(self.facility.dataset_id)
+        self.assertAdHocLearners(
+            self.adhoc_item.id,
+            self.derived_adhoc_group_id(self.adhoc_item.id),
+            self.learner_a,
+            self.learner_b,
+        )
+
+    def test_learner_only_receive_leaves_random_id_groups(self):
+        groups = [
+            self.assign_adhoc_group(self.learner_a),
+            self.assign_adhoc_group(self.learner_b),
+        ]
+        receive_single_user_sync(self.learner_a)
+        self.assertCountEqual(self.adhoc_group_ids(), [group.id for group in groups])
+
+    def test_receive_leaves_random_id_groups_without_author(self):
+        groups = [
+            self.assign_adhoc_group(self.learner_a),
+            self.assign_adhoc_group(self.learner_b),
+        ]
+        self.adhoc_assignments(self.adhoc_item.id).update(assigned_by=None)
+        receive_facility_sync(self.facility.dataset_id)
+        self.assertCountEqual(self.adhoc_group_ids(), [group.id for group in groups])
+
+    def test_receive_merges_into_derived_id_group_without_author(self):
+        self.assign_adhoc_group(self.learner_a, source_id=self.adhoc_item.id)
+        self.assign_adhoc_group(self.learner_b)
+        self.adhoc_assignments(self.adhoc_item.id).update(assigned_by=None)
+        receive_facility_sync(self.facility.dataset_id)
+        self.assertAdHocLearners(
+            self.adhoc_item.id,
+            self.derived_adhoc_group_id(self.adhoc_item.id),
+            self.learner_a,
+            self.learner_b,
+        )
