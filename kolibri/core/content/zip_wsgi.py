@@ -106,19 +106,17 @@ class RangeZipFileObjectWrapper:
         return chunk
 
 
-def add_security_headers(request, response):
-    response.headers["Access-Control-Allow-Origin"] = "*"
-    response.headers["Access-Control-Allow-Methods"] = "GET, OPTIONS"
-    requested_headers = request.META.get("HTTP_ACCESS_CONTROL_REQUEST_HEADERS", "")
+def add_security_headers(environ, headers):
+    headers["Access-Control-Allow-Origin"] = "*"
+    headers["Access-Control-Allow-Methods"] = "GET, OPTIONS"
+    requested_headers = environ.get("HTTP_ACCESS_CONTROL_REQUEST_HEADERS", "")
     if requested_headers:
-        response.headers["Access-Control-Allow-Headers"] = requested_headers
+        headers["Access-Control-Allow-Headers"] = requested_headers
     # restrict CSP to only allow resources to be loaded from self, to prevent info leakage
     # (e.g. via passing user info out as GET parameters to an attacker's server), or inadvertent data usage
-    response.headers["Content-Security-Policy"] = (
+    headers["Content-Security-Policy"] = (
         "default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob:"
     )
-
-    return response
 
 
 def django_response_to_wsgi(response, environ, start_response):
@@ -269,6 +267,31 @@ def _insertion_offset(content):
     return max(offset, _protected_prescan_end(charset_metas))
 
 
+def normalize_entry_path(embedded_filepath):
+    # Sometimes due to URL concatenation, we get URLs with double-slashes in them, like //path/to/file.html.
+    # the zipped_filename and embedded_filepath are defined by the capturing groups of path_regex below.
+    # If the embedded_filepath contains a leading slash because of an input URL like:
+    # /zipcontent/filename.zip//file.html
+    # then the embedded_filepath will have a value of "/file.html"
+    # we detect this leading slash in embedded_filepath and remove it.
+    if embedded_filepath.startswith("/"):
+        embedded_filepath = embedded_filepath[1:]
+    # Any double-slashes later in the URL will be present as double-slashes, such as:
+    # /zipcontent/filename.zip/path//file.html
+    # giving an embedded_filepath value of "path//file.html"
+    # Normalize the path by converting double-slashes occurring later in the path to a single slash.
+    # This would change our example embedded_filepath to "path/file.html" which will resolve properly.
+    embedded_filepath = embedded_filepath.replace("//", "/")
+    # if no path, or a directory, is being referenced, look for an index.html file
+    if not embedded_filepath or embedded_filepath.endswith("/"):
+        embedded_filepath += "index.html"
+    return embedded_filepath
+
+
+def is_html_entry(entry):
+    return entry.lower().endswith(("html", "htm"))
+
+
 def parse_html(content):
     for bom, codec, script in _UTF16_ENCODINGS:
         if content.startswith(bom):
@@ -284,10 +307,6 @@ def get_embedded_file(
     zipped_path, zipped_filename, embedded_filepath, range_header=None
 ):
     with zipfile.ZipFile(zipped_path) as zf:
-        # if no path, or a directory, is being referenced, look for an index.html file
-        if not embedded_filepath or embedded_filepath.endswith("/"):
-            embedded_filepath += "index.html"
-
         # get the details about the embedded file, and ensure it exists
         try:
             info = zf.getinfo(embedded_filepath)
@@ -302,7 +321,7 @@ def get_embedded_file(
         )
         zipped_file_object = zf.open(info)
 
-        is_html = embedded_filepath.lower().endswith(("html", "htm"))
+        is_html = is_html_entry(embedded_filepath)
 
         if is_html:
             content = zipped_file_object.read()
@@ -374,15 +393,15 @@ ERROR_TEMPLATE = """
 """
 
 
-def create_error_response(error):
+def error_page(error):
     # The error string is built from untrusted input at several call sites
     # (the request path, a peer address from the URL), so escape it before
     # interpolating it into the HTML template.
-    return HttpResponse(
-        ERROR_TEMPLATE.format(error=html.escape(error, quote=True)),
-        content_type="text/html",
-        status=404,
-    )
+    return ERROR_TEMPLATE.format(error=html.escape(error, quote=True)).encode()
+
+
+def create_error_response(error):
+    return HttpResponse(error_page(error), content_type="text/html", status=404)
 
 
 def _zip_content_from_request(request):  # noqa: C901
@@ -398,7 +417,7 @@ def _zip_content_from_request(request):  # noqa: C901
     if request.method == "OPTIONS":
         response = HttpResponse()
         # If path ends with html/htm, set Accept-Ranges to none
-        if embedded_filepath.lower().endswith(("html", "htm")):
+        if is_html_entry(embedded_filepath):
             response.headers["Accept-Ranges"] = "none"
         else:
             response.headers["Accept-Ranges"] = "bytes"
@@ -427,22 +446,7 @@ def _zip_content_from_request(request):  # noqa: C901
                 f"{zipped_filename} is either not available on the remote {remote_baseurl}, or cannot be fetched"
             )
 
-    # Sometimes due to URL concatenation, we get URLs with double-slashes in them, like //path/to/file.html.
-    # the zipped_filename and embedded_filepath are defined by the regex capturing groups in the URL defined
-    # in urls.py in the same folder as this file:
-    # r"^zipcontent/(?P<zipped_filename>[^/]+)/(?P<embedded_filepath>.*)"
-    # If the embedded_filepath contains a leading slash because of an input URL like:
-    # /zipcontent/filename.zip//file.html
-    # then the embedded_filepath will have a value of "/file.html"
-    # we detect this leading slash in embedded_filepath and remove it.
-    if embedded_filepath.startswith("/"):
-        embedded_filepath = embedded_filepath[1:]
-    # Any double-slashes later in the URL will be present as double-slashes, such as:
-    # /zipcontent/filename.zip/path//file.html
-    # giving an embedded_filepath value of "path//file.html"
-    # Normalize the path by converting double-slashes occurring later in the path to a single slash.
-    # This would change our example embedded_filepath to "path/file.html" which will resolve properly.
-    embedded_filepath = embedded_filepath.replace("//", "/")
+    embedded_filepath = normalize_entry_path(embedded_filepath)
 
     # if client has a cached version, use that (we can safely assume nothing has changed, due to MD5)
     if request.META.get("HTTP_IF_MODIFIED_SINCE"):
@@ -479,7 +483,7 @@ def _zip_content_from_request(request):  # noqa: C901
 def generate_zip_content_response(environ):
     request = WSGIRequest(environ)
     response = _zip_content_from_request(request)
-    add_security_headers(request, response)
+    add_security_headers(request.META, response.headers)
     return response
 
 

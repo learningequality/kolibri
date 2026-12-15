@@ -1,13 +1,17 @@
+import calendar
+import mimetypes
 import os
 import re
 import secrets
 import stat
 import threading
+import zipfile
 from collections import namedtuple
 from collections import OrderedDict
 from gzip import GzipFile
 from http import HTTPStatus
 from io import BufferedIOBase
+from io import BytesIO
 from urllib.parse import parse_qs
 from urllib.parse import urljoin
 from wsgiref.headers import Headers
@@ -24,6 +28,13 @@ from whitenoise.responders import Response
 from whitenoise.responders import StaticFile
 from whitenoise.string_utils import decode_path_info
 
+from kolibri.core.content.utils.paths import get_content_storage_file_path
+from kolibri.core.content.zip_wsgi import add_security_headers
+from kolibri.core.content.zip_wsgi import error_page
+from kolibri.core.content.zip_wsgi import is_html_entry
+from kolibri.core.content.zip_wsgi import normalize_entry_path
+from kolibri.core.content.zip_wsgi import parse_html
+from kolibri.core.content.zip_wsgi import path_regex
 from kolibri.core.discovery.utils.network.client import NetworkClient
 from kolibri.utils.file_transfer import RemoteFile
 
@@ -290,16 +301,7 @@ class EndRangeStaticFile(StaticFile):
             return self.not_modified_response
         path, headers = self.get_path_and_headers(request_headers)
         if method != "HEAD":
-            # This is the only modification - if we have a gzip compressed file
-            # but have a non compressed path, then we need to wrap the file handle
-            # in a GzipFile object to decompress it.
-            # The WSGI server closes the handle once it has streamed the Response.
-            if path.endswith(COMPRESSED_FILE_FOR_REGULAR_PATH):
-                file_handle = GzipFile(
-                    fileobj=open(path[: -len(COMPRESSED_FILE_FOR_REGULAR_PATH)], "rb")  # noqa: SIM115
-                )
-            else:
-                file_handle = open(path, "rb")  # noqa: SIM115
+            file_handle = self.open_file(path)
         else:
             file_handle = None
         range_header = request_headers.get("HTTP_RANGE")
@@ -312,6 +314,17 @@ class EndRangeStaticFile(StaticFile):
                 # behaviour is allowed by the spec)
                 pass
         return Response(HTTPStatus.OK, headers, file_handle)
+
+    def open_file(self, path):
+        # This is the only modification - if we have a gzip compressed file
+        # but have a non compressed path, then we need to wrap the file handle
+        # in a GzipFile object to decompress it.
+        # The WSGI server closes the handle once it has streamed the Response.
+        if path.endswith(COMPRESSED_FILE_FOR_REGULAR_PATH):
+            return GzipFile(
+                fileobj=open(path[: -len(COMPRESSED_FILE_FOR_REGULAR_PATH)], "rb")
+            )
+        return open(path, "rb")
 
     def _serves_multipart(self, base_headers):
         return self.multipart_ranges and not any(
@@ -486,6 +499,117 @@ class StreamingStaticFile(EndRangeStaticFile):
         return Response(HTTPStatus.OK, self.headers.items(), file_handle)
 
 
+class _ZipEntryHandle(BufferedIOBase):
+    CHUNK_SIZE = 8192
+
+    def __init__(self, entry_file, *owned):
+        self._entry_file = entry_file
+        self._owned = owned
+        self._position = 0
+
+    def read(self, size=-1):
+        data = self._entry_file.read(size)
+        self._position += len(data)
+        return data
+
+    def seek(self, offset, whence=0):
+        # Python 3.6's ZipExtFile has no seek: seekable() is False and seek() raises.
+        if self._entry_file.seekable():
+            self._position = self._entry_file.seek(offset)
+            return self._position
+        while self._position < offset and self.read(
+            min(offset - self._position, self.CHUNK_SIZE)
+        ):
+            pass
+        return self._position
+
+    def close(self):
+        self._entry_file.close()
+        for owned in self._owned:
+            owned.close()
+        super().close()
+
+
+_ZipEntryStat = namedtuple("_ZipEntryStat", ["st_size", "st_mtime"])
+_ZipEntryFileEntry = namedtuple("_ZipEntryFileEntry", ["path", "stat"])
+
+
+class _ZipErrorFile:
+    def __init__(self, error):
+        self.body = error_page(error)
+
+    def get_response(self, method, request_headers):
+        headers = [
+            ("Content-Type", "text/html"),
+            ("Content-Length", str(len(self.body))),
+        ]
+        body = BytesIO(self.body) if method != "HEAD" else None
+        return Response(HTTPStatus.NOT_FOUND, headers, body)
+
+
+class _FixedResponseFile:
+    def __init__(self, response):
+        self.response = response
+
+    def get_response(self, method, request_headers):
+        return self.response
+
+
+class _SecurityHeadersFile:
+    def __init__(self, static_file):
+        self.static_file = static_file
+
+    def get_response(self, method, request_headers):
+        response = self.static_file.get_response(method, request_headers)
+        headers = Headers(list(response.headers))
+        add_security_headers(request_headers, headers)
+        return response._replace(headers=headers.items())
+
+
+def _missing_zip_message(zipped_filename):
+    return f"{zipped_filename} is not a valid zip file"
+
+
+def _missing_entry_message(entry, zipped_filename):
+    return f'"{entry}" does not exist inside "{zipped_filename}"'
+
+
+class ZipEntryStaticFile(EndRangeStaticFile):
+    def __init__(self, zip_path, entry, headers):
+        self.zip_path = zip_path
+        with zipfile.ZipFile(zip_path) as zf:
+            self.info = zf.getinfo(entry)
+            self.html = parse_html(zf.read(self.info)) if is_html_entry(entry) else None
+        super().__init__(zip_path, headers)
+
+    def get_file_stats(self, path, encodings, stat_cache):
+        try:
+            mtime = calendar.timegm((*self.info.date_time, 0, 0, 0))
+        except ValueError:
+            mtime = 0
+        size = len(self.html) if self.html is not None else self.info.file_size
+        return {None: _ZipEntryFileEntry(path, _ZipEntryStat(size, mtime))}
+
+    def open_file(self, path):
+        if self.html is not None:
+            return BytesIO(self.html)
+        zf = zipfile.ZipFile(path)
+        return _ZipEntryHandle(zf.open(self.info), zf)
+
+    def get_range_response(self, range_header, base_headers, file_handle):
+        if self.html is not None:
+            raise ValueError()
+        return super().get_range_response(range_header, base_headers, file_handle)
+
+    def get_response(self, method, request_headers):
+        try:
+            return super().get_response(method, request_headers)
+        except FileNotFoundError:
+            return _ZipErrorFile(
+                _missing_zip_message(os.path.basename(self.zip_path))
+            ).get_response(method, request_headers)
+
+
 class _LRUCache:
     def __init__(self, maxsize):
         self._maxsize = maxsize
@@ -522,6 +646,7 @@ class DynamicWhiteNoise(WhiteNoise):
         writable_locations=(0,),
         app_paths=None,
         dynamic_cache_size=1000,
+        zip_content_prefix=None,
         **kwargs,
     ):
         whitenoise_settings = {
@@ -564,9 +689,19 @@ class DynamicWhiteNoise(WhiteNoise):
         if static_prefix is not None and not static_prefix.endswith("/"):
             raise ValueError("Static prefix must end in '/'")
         self.static_prefix = static_prefix
+        if zip_content_prefix is not None and not zip_content_prefix.endswith("/"):
+            raise ValueError("Zip content prefix must end in '/'")
+        self.zip_content_prefix = zip_content_prefix
 
     def __call__(self, environ, start_response):
         path = decode_path_info(environ.get("PATH_INFO", ""))
+        if self.zip_content_prefix is not None and path.startswith(
+            self.zip_content_prefix
+        ):
+            zip_file = self.find_zip_content_file(
+                environ["REQUEST_METHOD"], path[len(self.zip_content_prefix) - 1 :]
+            )
+            return self.serve(_SecurityHeadersFile(zip_file), environ, start_response)
         remote_baseurl = parse_qs(environ.get("QUERY_STRING", "")).get(
             "baseurl", [None]
         )[0]
@@ -639,6 +774,48 @@ class DynamicWhiteNoise(WhiteNoise):
         static_file = self.get_static_file(path, url, stat_cache=stat_cache)
         self._dynamic_files[url] = static_file
         return requested_file or static_file
+
+    def find_zip_content_file(self, method, path):
+        if method not in ("GET", "HEAD", "OPTIONS"):
+            return _FixedResponseFile(NOT_ALLOWED_RESPONSE)
+        match = path_regex.match(path)
+        if match is None:
+            return _ZipErrorFile(f"Path not found: {path}")
+        _remote_baseurl, zipped_filename, entry = match.groups()
+        entry = normalize_entry_path(entry)
+        if method == "OPTIONS":
+            accept_ranges = "none" if is_html_entry(entry) else "bytes"
+            return _FixedResponseFile(
+                Response(
+                    HTTPStatus.OK,
+                    [("Accept-Ranges", accept_ranges), ("Content-Length", "0")],
+                    None,
+                )
+            )
+        zip_path = get_content_storage_file_path(zipped_filename)
+        if not os.path.exists(zip_path):
+            return _ZipErrorFile(_missing_zip_message(zipped_filename))
+        url = f"{self.zip_content_prefix}{zipped_filename}/{entry}"
+        static_file = self._dynamic_files.get(url)
+        if static_file is None or static_file.zip_path != zip_path:
+            try:
+                static_file = self.get_zip_entry_file(zip_path, entry, url)
+            except KeyError:
+                return _ZipErrorFile(_missing_entry_message(entry, zipped_filename))
+            self._dynamic_files[url] = static_file
+        return static_file
+
+    def get_zip_entry_file(self, zip_path, entry, url):
+        headers = Headers([])
+        headers["Content-Type"] = (
+            mimetypes.guess_type(entry)[0] or "application/octet-stream"
+        )
+        self.add_cache_headers(headers, zip_path, url)
+        if self.add_headers_function:
+            self.add_headers_function(headers, zip_path, url)
+        if is_html_entry(entry):
+            headers["Accept-Ranges"] = "none"
+        return ZipEntryStaticFile(zip_path, entry, headers.items())
 
     def get_dynamic_path(self, url):
         try:

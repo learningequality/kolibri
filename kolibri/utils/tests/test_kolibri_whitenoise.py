@@ -1,7 +1,12 @@
+import calendar
+import io
 import os
 import re
 import tempfile
+import uuid
+import zipfile
 from collections import namedtuple
+from email.utils import formatdate
 from gzip import compress
 from gzip import GzipFile
 from http import HTTPStatus
@@ -15,7 +20,10 @@ import pytest
 from django.test import TestCase
 from whitenoise.responders import Response
 
+from kolibri.core.content.utils.paths import get_content_storage_file_path
+from kolibri.core.content.zip_wsgi import parse_html
 from kolibri.core.discovery.models import NetworkLocation
+from kolibri.utils.kolibri_whitenoise import _ZipEntryHandle
 from kolibri.utils.kolibri_whitenoise import COMPRESSED_FILE_FOR_REGULAR_PATH
 from kolibri.utils.kolibri_whitenoise import DynamicWhiteNoise
 from kolibri.utils.kolibri_whitenoise import EndRangeStaticFile
@@ -25,6 +33,8 @@ from kolibri.utils.kolibri_whitenoise import MULTIPART_MAX_RANGES
 from kolibri.utils.kolibri_whitenoise import NOT_FOUND
 from kolibri.utils.kolibri_whitenoise import SlicedFile
 from kolibri.utils.kolibri_whitenoise import StreamingStaticFile
+from kolibri.utils.kolibri_whitenoise import ZipEntryStaticFile
+from kolibri.utils.tests.helpers import override_option
 
 
 def test_file_finder():
@@ -133,6 +143,13 @@ def _headers(response):
     names = [key.lower() for key, _value in response.headers]
     assert len(names) == len(set(names)), response.headers
     return dict(response.headers)
+
+
+def _assert_error_page(test, response, message=""):
+    test.assertEqual(response.status, 404)
+    test.assertEqual(_headers(response)["Content-Type"], "text/html")
+    test.assertIn(b'<meta name="sandbox-error"', response.body)
+    test.assertIn(message.encode(), response.body)
 
 
 @pytest.fixture
@@ -612,3 +629,215 @@ def test_index_file_redirects_with_cache_smaller_than_its_entries(tmp_path):
 
     assert response.status == 302
     assert _headers(response)["Location"] == "./"
+
+
+class _UnseekableBytesIO(BytesIO):
+    def seekable(self):
+        return False
+
+    def seek(self, *args):
+        raise io.UnsupportedOperation("seek")
+
+
+def test_zip_entry_handle_serves_ranges_from_unseekable_entry(real_static_file):
+    static_file, _path, headers, content = real_static_file
+
+    single = static_file.get_range_response(
+        "bytes=4-9", headers, _ZipEntryHandle(_UnseekableBytesIO(content))
+    )
+    multi = static_file.get_range_response(
+        "bytes=0-2,4-6", headers, _ZipEntryHandle(_UnseekableBytesIO(content))
+    )
+
+    assert _read_all(single.file) == content[4:10]
+    assert _read_all(multi.file) == _expected_multipart_body(
+        multi, content, [(0, 2), (4, 6)]
+    )
+
+
+ZIP_PREFIX = "/zipcontent/"
+ENTRY_DATE_TIME = (2020, 1, 2, 3, 4, 6)
+ENTRY_TIMESTAMP = calendar.timegm((*ENTRY_DATE_TIME, 0, 0, 0))
+ENTRY_LAST_MODIFIED = formatdate(ENTRY_TIMESTAMP, usegmt=True)
+TEXT = b"This is a test!"
+HTML = b"<html><head></head><body>hi</body></html>"
+SECURITY_HEADERS = {
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Methods": "GET, OPTIONS",
+    "Content-Security-Policy": "default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob:",
+}
+
+
+def _write_zip(path, entries):
+    with zipfile.ZipFile(path, "w") as zf:
+        for name, data in entries.items():
+            zf.writestr(zipfile.ZipInfo(name, date_time=ENTRY_DATE_TIME), data)
+
+
+def _fallback_application(environ, start_response):
+    raise AssertionError(f"{environ['PATH_INFO']} fell through to the application")
+
+
+@override_option("Paths", "CONTENT_DIR", tempfile.mkdtemp())
+class ZipEntryTestCase(TestCase):
+    def setUp(self):
+        self.filename = f"{uuid.uuid4().hex}.zip"
+        self.zip_path = get_content_storage_file_path(self.filename)
+        os.makedirs(os.path.dirname(self.zip_path), exist_ok=True)
+        _write_zip(self.zip_path, {"text.txt": TEXT, "index.html": HTML})
+        self.app = self._app()
+
+    def _app(self, **kwargs):
+        return DynamicWhiteNoise(
+            _fallback_application, zip_content_prefix=ZIP_PREFIX, **kwargs
+        )
+
+    def _get(self, entry, method="GET", app=None, filename=None, **extra):
+        path = f"{ZIP_PREFIX}{filename or self.filename}/{entry}"
+        return _request(app or self.app, path, method, **extra)
+
+    def test_if_modified_since_returns_304_only_for_unchanged_existing_entry(self):
+        self.assertEqual(
+            _headers(self._get("text.txt"))["Last-Modified"], ENTRY_LAST_MODIFIED
+        )
+        day_before = formatdate(ENTRY_TIMESTAMP - 86400, usegmt=True)
+
+        unchanged = self._get("text.txt", HTTP_IF_MODIFIED_SINCE=ENTRY_LAST_MODIFIED)
+        changed = self._get("text.txt", HTTP_IF_MODIFIED_SINCE=day_before)
+        missing = self._get("missing.txt", HTTP_IF_MODIFIED_SINCE=ENTRY_LAST_MODIFIED)
+
+        self.assertEqual(unchanged.status, 304)
+        self.assertEqual(changed.status, 200)
+        self.assertEqual(changed.body, TEXT)
+        _assert_error_page(self, missing)
+
+    def test_head_returns_get_status_and_headers_without_body(self):
+        for entry in ("text.txt", "index.html", "missing.txt"):
+            with self.subTest(entry=entry):
+                get = self._get(entry)
+                head = self._get(entry, method="HEAD")
+                self.assertEqual(head.status, get.status)
+                self.assertEqual(head.headers, get.headers)
+                self.assertEqual(head.body, b"")
+
+    def test_suffix_range_longer_than_entry_returns_whole_entry(self):
+        response = self._get("text.txt", HTTP_RANGE="bytes=-100")
+
+        self.assertEqual(response.status, 206)
+        self.assertEqual(_headers(response)["Content-Range"], "bytes 0-14/15")
+        self.assertEqual(response.body, TEXT)
+
+    def test_inverted_range_returns_whole_entry(self):
+        response = self._get("text.txt", HTTP_RANGE="bytes=5-2")
+
+        self.assertEqual(response.status, 200)
+        self.assertEqual(response.body, TEXT)
+
+    def test_multiple_ranges_return_multipart_byteranges(self):
+        response = self._get("text.txt", HTTP_RANGE="bytes=0-2,4-6")
+
+        self.assertEqual(response.status, 206)
+        self.assertEqual(
+            response.body,
+            _expected_multipart_body(
+                response, TEXT, [(0, 2), (4, 6)], content_type="text/plain"
+            ),
+        )
+
+    def test_html_entry_is_injected_and_ignores_ranges(self):
+        response = self._get("index.html")
+        ranged = self._get("index.html", HTTP_RANGE="bytes=0-10")
+
+        headers = _headers(response)
+        self.assertEqual(response.status, 200)
+        self.assertEqual(response.body, parse_html(HTML))
+        self.assertEqual(headers["Content-Length"], str(len(response.body)))
+        self.assertEqual(headers["Accept-Ranges"], "none")
+        self.assertEqual(headers["Content-Type"], "text/html")
+        self.assertEqual(ranged.status, 200)
+        self.assertEqual(ranged.body, parse_html(HTML))
+
+    def test_security_headers_on_every_response(self):
+        responses = {
+            "200": self._get("text.txt"),
+            "206": self._get("text.txt", HTTP_RANGE="bytes=0-3"),
+            "304": self._get("text.txt", HTTP_IF_MODIFIED_SINCE=ENTRY_LAST_MODIFIED),
+            "404": self._get("missing.txt"),
+            "405": self._get("text.txt", method="POST"),
+            "OPTIONS": self._get("text.txt", method="OPTIONS"),
+        }
+        for name, response in responses.items():
+            with self.subTest(name):
+                headers = _headers(response)
+                for key, value in SECURITY_HEADERS.items():
+                    self.assertEqual(headers[key], value)
+
+    def test_allow_headers_echo_only_the_request(self):
+        echoed = self._get("text.txt", HTTP_ACCESS_CONTROL_REQUEST_HEADERS="X-Foo")
+        plain = self._get("text.txt")
+
+        self.assertEqual(_headers(echoed)["Access-Control-Allow-Headers"], "X-Foo")
+        self.assertNotIn("Access-Control-Allow-Headers", _headers(plain))
+
+    def test_zip_405_leaves_main_origin_405_without_csp(self):
+        self._get("text.txt", method="POST")
+        main_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(main_dir.cleanup)
+        with open(os.path.join(main_dir.name, "a"), "wb") as f:
+            f.write(b"a")
+        main = DynamicWhiteNoise(
+            _fallback_application, dynamic_locations=[("/test", main_dir.name)]
+        )
+
+        response = _request(main, "/test/a", method="POST")
+
+        self.assertEqual(response.status, 405)
+        self.assertNotIn("Content-Security-Policy", _headers(response))
+
+    def test_deleted_zip_returns_error_page_for_cached_entries(self):
+        self._get("index.html")
+        self._get("text.txt")
+        os.remove(self.zip_path)
+        head = self._get("text.txt", method="HEAD")
+
+        _assert_error_page(self, self._get("index.html"))
+        self.assertEqual(head.status, 404)
+        self.assertEqual(_headers(head)["Content-Type"], "text/html")
+        _assert_error_page(
+            self, self._get("text.txt", HTTP_IF_MODIFIED_SINCE=ENTRY_LAST_MODIFIED)
+        )
+
+    def test_zip_removed_before_get_returns_error_page(self):
+        static_file = ZipEntryStaticFile(self.zip_path, "text.txt", [])
+        os.remove(self.zip_path)
+
+        response = static_file.get_response("GET", {})
+
+        self.assertEqual(response.status, 404)
+        self.assertIn(b'<meta name="sandbox-error"', response.file.read())
+
+    def test_options_reports_accept_ranges_without_body(self):
+        html = self._get("index.html", method="OPTIONS")
+        index = self._get("", method="OPTIONS")
+        text = self._get("text.txt", method="OPTIONS")
+        absent = self._get("a.txt", method="OPTIONS", filename=f"{'0' * 32}.zip")
+
+        for response in (html, text, absent):
+            self.assertEqual(response.status, 200)
+            self.assertEqual(response.body, b"")
+        self.assertEqual(_headers(html)["Accept-Ranges"], "none")
+        self.assertEqual(_headers(index)["Accept-Ranges"], "none")
+        self.assertEqual(_headers(text)["Accept-Ranges"], "bytes")
+
+    def test_entries_are_cached_until_evicted(self):
+        app = self._app(dynamic_cache_size=1)
+        self._get("index.html", app=app)
+        rewritten = b"<html><head></head><body>rewritten</body></html>"
+        _write_zip(self.zip_path, {"text.txt": TEXT, "index.html": rewritten})
+
+        cached = self._get("index.html", app=app)
+        self._get("text.txt", app=app)
+        rebuilt = self._get("index.html", app=app)
+
+        self.assertEqual(cached.body, parse_html(HTML))
+        self.assertEqual(rebuilt.body, parse_html(rewritten))
