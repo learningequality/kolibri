@@ -22,6 +22,7 @@ from kolibri.core.logger.utils.pre_post_test import get_synthetic_content_id
 from kolibri.core.notifications.models import LearnerProgressNotification
 from kolibri.core.notifications.models import NotificationObjectType
 from kolibri.core.notifications.models import NotificationsLog
+from kolibri.core.serializers import split_text
 from kolibri.utils.time_utils import local_now
 
 
@@ -89,6 +90,9 @@ class ClassroomNotificationsSerializer(serializers.ModelSerializer):
     event = serializers.CharField(source="notification_event", read_only=True)
     title = serializers.CharField(read_only=True, allow_null=True)
     kind = serializers.CharField(read_only=True, allow_null=True)
+    learning_activities = serializers.ListField(
+        child=serializers.CharField(), read_only=True, allow_null=True
+    )
     lesson_title = serializers.CharField(read_only=True, allow_null=True)
     test_type = serializers.ChoiceField(
         choices=TestType.choices(), read_only=True, allow_null=True
@@ -113,6 +117,7 @@ class ClassroomNotificationsSerializer(serializers.ModelSerializer):
             "course_session_id",
             "title",
             "kind",
+            "learning_activities",
             "lesson_title",
             "test_type",
         )
@@ -129,7 +134,13 @@ class ClassroomNotificationsViewset(ReadOnlyValuesViewset):
     filter_backends = (DjangoFilterBackend,)
     filterset_class = ClassroomNotificationsFilter
     serializer_class = ClassroomNotificationsSerializer
-    deferred_fields = ("title", "kind", "lesson_title", "test_type")
+    deferred_fields = (
+        "title",
+        "kind",
+        "learning_activities",
+        "lesson_title",
+        "test_type",
+    )
 
     @cached_property
     def _limit(self):
@@ -179,13 +190,16 @@ class ClassroomNotificationsViewset(ReadOnlyValuesViewset):
             node["id"]: node
             for node in ContentNode.objects.filter(id__in=node_ids)
             .order_by()
-            .values("id", "title", "kind")
+            .values("id", "title", "kind", "learning_activities")
         }
         for item, title_node_id, lesson_node_id in sources:
             title_node = nodes.get(title_node_id)
             if title_node:
                 item["title"] = title_node["title"]
                 item["kind"] = title_node["kind"]
+                item["learning_activities"] = split_text(
+                    title_node["learning_activities"]
+                )
             lesson_node = nodes.get(lesson_node_id)
             if lesson_node:
                 item["lesson_title"] = lesson_node["title"]
