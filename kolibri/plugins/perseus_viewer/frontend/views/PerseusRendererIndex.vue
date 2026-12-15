@@ -9,6 +9,7 @@
     @keydown.enter.prevent="answerGiven"
     @keydown.capture="handleMathFieldKey"
     @keyup.capture="handleMathFieldKey"
+    @focusin.capture="handleMathFieldFocus"
   >
     <div
       class="framework-perseus"
@@ -404,6 +405,16 @@
         }
       }
 
+      // Perseus passes no keypadElement to fields inside a group, explanation or graded-group
+      // hint, so they never register a key handler. Capturing on this ancestor of the React
+      // root runs before React's root focusin listener calls math-input's onFocus, which
+      // registers one for fields that have a keypadElement.
+      function handleMathFieldFocus(event) {
+        if (event.target.closest('.keypad-input')) {
+          keypadAPI.setKeyHandler(null);
+        }
+      }
+
       return {
         divideLabel,
         windowBreakpoint,
@@ -414,6 +425,7 @@
         keypadContextValue,
         keypadKeyLabels,
         handleMathFieldKey,
+        handleMathFieldFocus,
         itemData,
         itemId,
         answerState,
