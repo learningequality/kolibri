@@ -615,6 +615,27 @@ class LessonAPITestCase(APITestCase):
         self.assertEqual(response.status_code, 200)
         self.assertLessonAdHocMembers(learner_a, learner_c)
 
+    def test_retrieve_lists_learners_of_every_adhoc_group(self):
+        learner_a, learner_b, learner_both = self.create_classroom_learners(
+            "a", "b", "both"
+        )
+        for learners in ((learner_a, learner_both), (learner_b, learner_both)):
+            group = AdHocGroup.objects.create(name="Ad hoc", parent=self.classroom)
+            for learner in learners:
+                group.add_member(learner)
+            models.LessonAssignment.objects.create(
+                lesson=self.lesson, collection=group, assigned_by=self.admin
+            )
+        self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
+        response = self.client.get(
+            reverse("kolibri:core:lesson-detail", kwargs={"pk": self.lesson.id})
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertCountEqual(
+            response.data["learner_ids"],
+            [learner_a.id, learner_b.id, learner_both.id],
+        )
+
     def test_failed_update_leaves_assignments_unchanged(self):
         learner_a, learner_b = self.create_classroom_learners("a", "b")
         group = LearnerGroup.objects.create(name="group", parent=self.classroom)
