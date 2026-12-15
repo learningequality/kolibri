@@ -229,9 +229,8 @@ jobs:
   mac_smoke_test:
     name: macOS DMG smoke test
     needs: dmg
-    # The DMG is built on macos-15-intel; smoke-test the Intel binary on an Intel
-    # runner so a Rosetta shim on an arm64 runner can't mask a broken build.
-    runs-on: macos-15-intel
+    # The DMG is arm64-only; smoke-test it on an arm64 runner.
+    runs-on: macos-15
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7.0.1
@@ -241,7 +240,16 @@ jobs:
           name: ${{ needs.dmg.outputs.dmg-file-name }}
           path: artifacts
       - name: Run smoke test
+        env:
+          SCREENSHOT_PATH: ${{ runner.temp }}/macos_smoke_test_screenshot.png
         run: ./platforms/desktop-app/scripts/smoke_test_macos.sh "./artifacts/${{ needs.dmg.outputs.dmg-file-name }}"
+      - name: Upload screenshot
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: macos_smoke_test_screenshot
+          path: ${{ runner.temp }}/macos_smoke_test_screenshot.png
+          if-no-files-found: ignore
   windows_smoke_test:
     name: Windows EXE smoke test
     needs: exe
