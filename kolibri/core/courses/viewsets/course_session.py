@@ -37,7 +37,8 @@ from kolibri.core.auth.permissions import KolibriAuthPermissionsFilter
 from kolibri.core.auth.serializers import AssignableCollectionField
 from kolibri.core.auth.serializers import consolidate_assignments
 from kolibri.core.auth.serializers import validate_classroom_assignments
-from kolibri.core.auth.utils.users import create_adhoc_group_for_learners
+from kolibri.core.auth.utils.delete import forget_deletions
+from kolibri.core.auth.utils.users import set_adhoc_learners
 from kolibri.core.content.models import ChannelMetadata
 from kolibri.core.content.models import ContentNode
 from kolibri.core.logger.models import MasteryLog
@@ -229,13 +230,13 @@ class CourseSessionSerializer(ModelSerializer):
                 self._create_course_session_assignment(
                     course_session=new_course_session, collection=collection
                 )
-            if learner_ids:
-                adhoc_group = create_adhoc_group_for_learners(
-                    new_course_session.collection, learner_ids
-                )
-                self._create_course_session_assignment(
-                    course_session=new_course_session, collection=adhoc_group
-                )
+            set_adhoc_learners(
+                new_course_session,
+                learner_ids,
+                CourseSessionAssignment,
+                "course_session",
+                self._assigned_by(),
+            )
 
             # The session's own post_save ran before these assignment rows existed, so the
             # content assignment manager read it as having no recipients
@@ -257,68 +258,39 @@ class CourseSessionSerializer(ModelSerializer):
 
         # Update adhoc assignment
         if "learner_ids" in validated_data:
-            learners = validated_data.pop("learner_ids")
-            self._update_learner_ids(instance, learners)
+            set_adhoc_learners(
+                instance,
+                validated_data.pop("learner_ids"),
+                CourseSessionAssignment,
+                "course_session",
+                self._assigned_by(),
+            )
 
         instance.save()
         return instance
 
     def _update_collection_assignments(self, instance, collections):
-        # Add current instance adhoc assignments to collections to avoid deleting them
-        try:
-            adhoc_group_assignment = Collection.objects.get(
-                assigned_courses__course_session=instance.id,
-                kind=ADHOCLEARNERSGROUP,
-            )
-            collections.append(adhoc_group_assignment)
-        except Collection.DoesNotExist:
-            pass
-
         serializer = CourseSessionAssignmentSerializer(data={}, context=self.context)
         serializer.is_valid(raise_exception=True)
         new_assignments = []
         for collection in collections:
-            assignment, _created = CourseSessionAssignment.objects.get_or_create(
+            assignment, created = CourseSessionAssignment.objects.get_or_create(
                 course_session=instance,
                 collection=collection,
                 defaults=serializer.validated_data,
             )
+            if created:
+                forget_deletions([assignment.id])
             new_assignments.append(assignment)
-        # Delete any assignments that are not in new_assignments
-        instance.assignments.exclude(id__in=[a.id for a in new_assignments]).delete()
+        # Delete any non-ad hoc assignments that are not in new_assignments
+        instance.assignments.exclude(id__in=[a.id for a in new_assignments]).exclude(
+            collection__kind=ADHOCLEARNERSGROUP
+        ).delete()
 
-    def _update_learner_ids(self, instance, learners):
-        try:
-            adhoc_collection = Collection.objects.get(
-                assigned_courses__course_session=instance.id,
-                kind=ADHOCLEARNERSGROUP,
-            )
-            if not learners:
-                # If no learners were passed, we consider that the adhoc group should be deleted
-                adhoc_collection.delete()
-            else:
-                new_memberships = []
-                # Ensure all new memberships exist
-                for learner in learners:
-                    membership, _created = Membership.objects.get_or_create(
-                        collection=adhoc_collection,
-                        user=learner,
-                    )
-                    new_memberships.append(membership)
-
-                # Delete any memberships that are not in new_memberships
-                adhoc_collection.membership_set.exclude(
-                    id__in=[m.id for m in new_memberships]
-                ).delete()
-
-        except Collection.DoesNotExist:
-            if learners:
-                adhoc_group = create_adhoc_group_for_learners(
-                    instance.collection, learners
-                )
-                self._create_course_session_assignment(
-                    course_session=instance, collection=adhoc_group
-                )
+    def _assigned_by(self):
+        serializer = CourseSessionAssignmentSerializer(data={}, context=self.context)
+        serializer.is_valid(raise_exception=True)
+        return serializer.validated_data["assigned_by"]
 
     def _create_course_session_assignment(self, **params):
         serializer = CourseSessionAssignmentSerializer(data={}, context=self.context)

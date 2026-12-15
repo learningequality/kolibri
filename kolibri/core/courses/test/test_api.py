@@ -16,6 +16,7 @@ from kolibri.core.auth.models import Classroom
 from kolibri.core.auth.models import Facility
 from kolibri.core.auth.models import FacilityUser
 from kolibri.core.auth.models import LearnerGroup
+from kolibri.core.auth.test.helpers import AdHocLearnersAPITestMixin
 from kolibri.core.auth.test.helpers import create_collections_outside_classroom
 from kolibri.core.auth.test.helpers import create_superuser
 from kolibri.core.auth.test.helpers import KolibriAPITestCase as APITestCase
@@ -42,8 +43,43 @@ def raise_integrity_error(sender, **kwargs):
     raise IntegrityError
 
 
-class CourseSessionAPITestCase(APITestCase):
+class CourseSessionAPITestCase(AdHocLearnersAPITestMixin, APITestCase):
     databases = "__all__"
+    assignment_model = models.CourseSessionAssignment
+    parent_field = "course_session"
+    detail_url_name = "kolibri:core:coursesession-detail"
+
+    @property
+    def adhoc_item(self):
+        return self.courseSession
+
+    def post_item_for_learners(self, *learners):
+        response = self.client.post(
+            reverse("kolibri:core:coursesession-list"),
+            {
+                "active": True,
+                "collection": self.classroom.id,
+                "course": self.course.id,
+                "learner_ids": [learner.id for learner in learners],
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        return response.data["id"]
+
+    def test_update_assignments_keeps_every_adhoc_assignment(self):
+        learner_a, learner_b = self.create_classroom_learners("a", "b")
+        groups = [
+            self.assign_random_id_adhoc_group(learner_a),
+            self.assign_random_id_adhoc_group(learner_b),
+        ]
+        self.patch_item(self.courseSession.id, {"assignments": []})
+        self.assertCountEqual(
+            self.adhoc_assignments(self.courseSession.id).values_list(
+                "collection_id", flat=True
+            ),
+            [group.id for group in groups],
+        )
 
     @classmethod
     def setUpTestData(cls):
@@ -627,34 +663,6 @@ class CourseSessionAPITestCase(APITestCase):
         self.assertIn(user_2, adhoc_group.get_members())
         # Confirm it is an AdHocGroup
         self.assertEqual(adhoc_group.kind, collection_kinds.ADHOCLEARNERSGROUP)
-
-    def test_retrieve_lists_learners_of_every_adhoc_group(self):
-        learner_a, learner_b, learner_both = (
-            FacilityUser.objects.create(username=username, facility=self.facility)
-            for username in ("a", "b", "both")
-        )
-        for learners in ((learner_a, learner_both), (learner_b, learner_both)):
-            group = AdHocGroup.objects.create(name="Ad hoc", parent=self.classroom)
-            for learner in learners:
-                self.classroom.add_member(learner)
-                group.add_member(learner)
-            models.CourseSessionAssignment.objects.create(
-                course_session=self.courseSession,
-                collection=group,
-                assigned_by=self.admin,
-            )
-        self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
-        response = self.client.get(
-            reverse(
-                "kolibri:core:coursesession-detail",
-                kwargs={"pk": self.courseSession.id},
-            )
-        )
-        self.assertEqual(response.status_code, 200)
-        self.assertCountEqual(
-            response.data["learner_ids"],
-            [learner_a.id, learner_b.id, learner_both.id],
-        )
 
     def test_logged_in_admin_course_session_update_learner_assignments_wrong_collection(
         self,

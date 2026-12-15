@@ -3,6 +3,7 @@ import uuid
 from unittest import mock
 
 from django.core.management.base import CommandError
+from django.test import override_settings
 from django.test import TestCase
 from morango.models import Store
 from morango.registry import syncable_models
@@ -28,12 +29,14 @@ from kolibri.core.auth.test.test_api import LearnerGroupFactory
 from kolibri.core.auth.utils.delete import get_delete_group_for_facility
 from kolibri.core.auth.utils.migrate import fork_facility
 from kolibri.core.auth.utils.migrate import merge_users
-from kolibri.core.auth.utils.users import bulk_create_adhoc_group_memberships
 from kolibri.core.auth.utils.users import get_remote_user_info
 from kolibri.core.auth.utils.users import get_remote_users_info
+from kolibri.core.auth.utils.users import set_adhoc_learners
 from kolibri.core.discovery.utils.network.errors import NetworkLocationConnectionFailure
 from kolibri.core.discovery.utils.network.errors import NetworkLocationResponseFailure
 from kolibri.core.discovery.utils.network.errors import ResourceGoneError
+from kolibri.core.lessons.models import Lesson
+from kolibri.core.lessons.models import LessonAssignment
 from kolibri.core.logger import models as log_models
 from kolibri.core.test.model_factory import ModelFactory
 from kolibri.core.test.model_factory import sequence
@@ -877,26 +880,32 @@ class GetRemoteUsersInfoErrorPathsTestCase(TestCase):
         self.assertEqual(info["user"], user)
 
 
-class BulkCreateAdhocGroupMembershipsSyncTestCase(TestCase):
+@override_settings(MORANGO_TEST_POSTGRESQL=True)
+class SetAdhocLearnersSyncTestCase(TestCase):
     def setUp(self):
         facility = FacilityFactory.create()
         classroom = ClassroomFactory.create(parent=facility)
-        self.adhoc_group = AdHocGroupFactory.create(parent=classroom)
+        self.coach = FacilityUserFactory.create(facility=facility)
         self.learner = FacilityUserFactory.create(facility=facility)
         self.other_learner = FacilityUserFactory.create(facility=facility)
-        bulk_create_adhoc_group_memberships(
-            self.adhoc_group, [self.learner, self.other_learner]
+        self.lesson = Lesson.objects.create(
+            title="Lesson", collection=classroom, created_by=self.coach
         )
-        memberships = Membership.objects.filter(collection=self.adhoc_group)
-        self.membership_id = memberships.get(user=self.learner).id
-        self.other_membership_id = memberships.get(user=self.other_learner).id
+        self.set_learners(self.learner, self.other_learner)
+        self.other_membership_id = Membership.objects.get(user=self.other_learner).id
         MorangoProfileController(PROFILE_FACILITY_DATA).serialize_into_store()
-        memberships.delete()
-        bulk_create_adhoc_group_memberships(self.adhoc_group, [self.learner])
-        MorangoProfileController(PROFILE_FACILITY_DATA).serialize_into_store()
+        self.set_learners(self.learner)
 
-    def test_readded_membership_serializes_as_present(self):
-        self.assertFalse(Store.objects.get(id=self.membership_id).deleted)
+    def set_learners(self, *learners):
+        set_adhoc_learners(
+            self.lesson, learners, LessonAssignment, "lesson", self.coach
+        )
 
     def test_removed_membership_serializes_as_deleted(self):
+        MorangoProfileController(PROFILE_FACILITY_DATA).serialize_into_store()
         self.assertTrue(Store.objects.get(id=self.other_membership_id).deleted)
+
+    def test_readded_membership_serializes_as_present(self):
+        self.set_learners(self.learner, self.other_learner)
+        MorangoProfileController(PROFILE_FACILITY_DATA).serialize_into_store()
+        self.assertFalse(Store.objects.get(id=self.other_membership_id).deleted)

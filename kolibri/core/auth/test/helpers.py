@@ -7,6 +7,8 @@ import uuid
 
 from django.core.cache import caches
 from django.core.cache.backends.base import InvalidCacheBackendError
+from django.test import override_settings
+from django.urls import reverse
 from django.utils import timezone
 from morango.constants import transfer_stages
 from morango.models.certificates import Certificate
@@ -16,11 +18,13 @@ from morango.models.core import Store
 from morango.models.core import SyncSession
 from morango.models.core import TransferSession
 from morango.sync.context import LocalSessionContext
+from morango.sync.controller import MorangoProfileController
 from rest_framework.test import APIClient
 from rest_framework.test import APITestCase
 from rest_framework.test import APITransactionTestCase
 
 from kolibri.core.auth.constants import role_kinds
+from kolibri.core.auth.constants.collection_kinds import ADHOCLEARNERSGROUP
 from kolibri.core.auth.constants.morango_sync import PROFILE_FACILITY_DATA
 from kolibri.core.auth.constants.morango_sync import ScopeDefinitions
 from kolibri.core.auth.sync_operations import KolibriSyncOperations
@@ -28,11 +32,13 @@ from kolibri.core.device.models import clear_device_settings_memo
 from kolibri.core.device.models import DevicePermissions
 from kolibri.core.device.utils import provision_device as _provision_device
 
+from ..models import AdHocGroup
 from ..models import Classroom
 from ..models import Facility
 from ..models import FacilityDataset
 from ..models import FacilityUser
 from ..models import LearnerGroup
+from ..models import Membership
 
 DUMMY_PASSWORD = "password"
 
@@ -276,3 +282,171 @@ def create_dummy_facility_data(
         facility.add_role(coach, role_kinds.ASSIGNABLE_COACH)
 
     return data
+
+
+class AdHocLearnersAPITestMixin:
+    """
+    Subclasses set `assignment_model`, `parent_field`, `detail_url_name` and
+    `adhoc_item` (a saved item in `self.classroom`), and define
+    `post_item_for_learners(*learners)` returning the new item's id.
+    """
+
+    def create_classroom_learners(self, *usernames):
+        learners = [
+            FacilityUser.objects.create(username=name, facility=self.facility)
+            for name in usernames
+        ]
+        for learner in learners:
+            self.classroom.add_member(learner)
+        return learners
+
+    def assign_random_id_adhoc_group(self, *learners):
+        group = AdHocGroup.objects.create(name="Ad hoc", parent=self.classroom)
+        for learner in learners:
+            group.add_member(learner)
+        self.assignment_model.objects.create(
+            **{self.parent_field: self.adhoc_item},
+            collection=group,
+            assigned_by=self.admin,
+        )
+        return group
+
+    def derived_adhoc_group_id(self, item_id):
+        return AdHocGroup(
+            parent=self.classroom,
+            dataset_id=self.classroom.dataset_id,
+            _morango_source_id=item_id,
+        ).calculate_uuid()
+
+    def patch_item(self, item_id, data):
+        self.client.force_authenticate(user=self.admin)
+        response = self.client.patch(
+            reverse(self.detail_url_name, kwargs={"pk": item_id}), data, format="json"
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+
+    def adhoc_assignments(self, item_id):
+        return self.assignment_model.objects.filter(
+            **{f"{self.parent_field}_id": item_id},
+            collection__kind=ADHOCLEARNERSGROUP,
+        )
+
+    def assertAdHocLearners(self, item_id, group_id, *learners):
+        self.assertEqual(
+            list(
+                self.adhoc_assignments(item_id).values_list("collection_id", flat=True)
+            ),
+            [group_id],
+        )
+        self.assertCountEqual(
+            Membership.objects.filter(collection_id=group_id).values_list(
+                "user_id", flat=True
+            ),
+            [learner.id for learner in learners],
+        )
+
+    def test_retrieve_lists_learners_of_every_adhoc_group(self):
+        learner_a, learner_b, learner_both = self.create_classroom_learners(
+            "a", "b", "both"
+        )
+        self.assign_random_id_adhoc_group(learner_a, learner_both)
+        self.assign_random_id_adhoc_group(learner_b, learner_both)
+        self.client.force_authenticate(user=self.admin)
+        response = self.client.get(
+            reverse(self.detail_url_name, kwargs={"pk": self.adhoc_item.id})
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertCountEqual(
+            response.data["learner_ids"],
+            [learner_a.id, learner_b.id, learner_both.id],
+        )
+
+    def test_create_assigns_learners_through_derived_id_group(self):
+        (learner,) = self.create_classroom_learners("a")
+        self.client.force_authenticate(user=self.admin)
+        item_id = self.post_item_for_learners(learner)
+        self.assertAdHocLearners(item_id, self.derived_adhoc_group_id(item_id), learner)
+
+    def test_update_edits_lone_random_id_group_in_place(self):
+        learner_a, learner_b = self.create_classroom_learners("a", "b")
+        group = self.assign_random_id_adhoc_group(learner_a)
+        self.patch_item(
+            self.adhoc_item.id, {"learner_ids": [learner_a.id, learner_b.id]}
+        )
+        self.assertAdHocLearners(self.adhoc_item.id, group.id, learner_a, learner_b)
+
+    def test_update_merges_random_id_groups_into_derived_id_group(self):
+        learner_a, learner_b, learner_c = self.create_classroom_learners("a", "b", "c")
+        groups = [
+            self.assign_random_id_adhoc_group(learner_a),
+            self.assign_random_id_adhoc_group(learner_b),
+        ]
+        self.patch_item(
+            self.adhoc_item.id, {"learner_ids": [learner_a.id, learner_c.id]}
+        )
+        self.assertAdHocLearners(
+            self.adhoc_item.id,
+            self.derived_adhoc_group_id(self.adhoc_item.id),
+            learner_a,
+            learner_c,
+        )
+        self.assertFalse(
+            AdHocGroup.objects.filter(id__in=[group.id for group in groups]).exists()
+        )
+
+    @override_settings(MORANGO_TEST_POSTGRESQL=True)
+    def test_update_merging_leaves_kept_derived_id_rows_unchanged(self):
+        learner_a, learner_b, learner_c = self.create_classroom_learners("a", "b", "c")
+        item_id = self.adhoc_item.id
+        self.patch_item(item_id, {"learner_ids": [learner_a.id, learner_b.id]})
+        self.assign_random_id_adhoc_group(learner_c)
+        MorangoProfileController(PROFILE_FACILITY_DATA).serialize_into_store()
+
+        self.patch_item(item_id, {"learner_ids": [learner_a.id]})
+
+        derived_id = self.derived_adhoc_group_id(item_id)
+        self.assertAdHocLearners(item_id, derived_id, learner_a)
+        for row in (
+            AdHocGroup.objects.get(id=derived_id),
+            Membership.objects.get(collection_id=derived_id, user=learner_a),
+            self.adhoc_assignments(item_id).get(),
+        ):
+            self.assertFalse(row._morango_dirty_bit, row)
+
+    @override_settings(MORANGO_TEST_POSTGRESQL=True)
+    def test_emptied_then_refilled_learners_recreate_derived_id_group(self):
+        (learner,) = self.create_classroom_learners("a")
+        item_id = self.adhoc_item.id
+        self.assign_random_id_adhoc_group(learner)
+        self.patch_item(item_id, {"learner_ids": []})
+        self.patch_item(item_id, {"learner_ids": [learner.id]})
+        derived_id = self.derived_adhoc_group_id(item_id)
+        self.assertAdHocLearners(item_id, derived_id, learner)
+        row_ids = [
+            derived_id,
+            Membership.objects.get(collection_id=derived_id).id,
+            self.adhoc_assignments(item_id).get().id,
+        ]
+        MorangoProfileController(PROFILE_FACILITY_DATA).serialize_into_store()
+
+        self.patch_item(item_id, {"learner_ids": []})
+        self.patch_item(item_id, {"learner_ids": [learner.id]})
+        MorangoProfileController(PROFILE_FACILITY_DATA).serialize_into_store()
+
+        self.assertAdHocLearners(item_id, derived_id, learner)
+        for row_id in row_ids:
+            self.assertFalse(Store.objects.get(id=row_id).deleted, row_id)
+
+    @override_settings(MORANGO_TEST_POSTGRESQL=True)
+    def test_readded_group_assignment_serializes_as_present(self):
+        group = LearnerGroup.objects.create(name="Group", parent=self.classroom)
+        item_id = self.adhoc_item.id
+        self.patch_item(item_id, {"assignments": [group.id]})
+        assignment_id = self.assignment_model.objects.get(collection=group).id
+        MorangoProfileController(PROFILE_FACILITY_DATA).serialize_into_store()
+
+        self.patch_item(item_id, {"assignments": []})
+        self.patch_item(item_id, {"assignments": [group.id]})
+        MorangoProfileController(PROFILE_FACILITY_DATA).serialize_into_store()
+
+        self.assertFalse(Store.objects.get(id=assignment_id).deleted)

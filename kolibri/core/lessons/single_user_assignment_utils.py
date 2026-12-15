@@ -1,6 +1,7 @@
 from django.db.models import Q
 
 from kolibri.core.auth.utils.delete import DisablePostDeleteSignal
+from kolibri.core.auth.utils.delete import forget_deletions
 from kolibri.core.auth.utils.sync import learner_canonicalized_assignments
 from kolibri.core.content.signals import add_removal_requests
 from kolibri.core.content.utils.assignment import DeletedAssignment
@@ -38,8 +39,9 @@ def update_individual_syncable_lessons_from_assignments(user_id):
     )
 
     # create new syncable lesson objects for all new assignments
+    created_ids = []
     for assignment in to_create:
-        IndividualSyncableLesson.objects.create(
+        syncablelesson = IndividualSyncableLesson.objects.create(
             user_id=user_id,
             lesson_id=assignment.lesson_id,
             serialized_lesson=IndividualSyncableLesson.serialize_lesson(
@@ -47,6 +49,8 @@ def update_individual_syncable_lessons_from_assignments(user_id):
             ),
             collection=assignment.collection,
         )
+        created_ids.append(syncablelesson.id)
+    forget_deletions(created_ids)
 
     # update existing syncable lesson objects for all active assignments
     for syncablelesson in to_update:
