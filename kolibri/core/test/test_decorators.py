@@ -64,8 +64,8 @@ class CacheNoUserDataTestCase(SimpleTestCase):
         device_setting.start()
         self.addCleanup(device_setting.stop)
 
-    def _request(self, path="/en/learn/", **extra):
-        request = self.factory.get(path, **extra)
+    def _request(self, path="/en/learn/", method="get", **extra):
+        request = getattr(self.factory, method)(path, **extra)
         request.session = {}
         return request
 
@@ -106,15 +106,10 @@ class CacheNoUserDataTestCase(SimpleTestCase):
 
         return CachedGetView.as_view(), render_count
 
-    def _method_request(self, method, path="/en/learn/"):
-        request = getattr(self.factory, method)(path)
-        request.session = {}
-        return request
-
     def test_a_disallowed_method_gets_405_before_the_page_is_cached(self):
         view, render_count = self._get_only_view()
 
-        response = view(self._method_request("post"))
+        response = view(self._request(method="post"))
 
         self.assertEqual(response.status_code, 405)
         self.assertEqual(len(render_count), 0)
@@ -122,8 +117,8 @@ class CacheNoUserDataTestCase(SimpleTestCase):
     def test_a_disallowed_method_gets_405_after_the_page_is_cached(self):
         view, render_count = self._get_only_view()
 
-        view(self._method_request("get"))
-        response = view(self._method_request("post"))
+        view(self._request())
+        response = view(self._request(method="post"))
 
         self.assertEqual(response.status_code, 405)
         self.assertNotIn(b"body-1", response.content)
@@ -132,9 +127,9 @@ class CacheNoUserDataTestCase(SimpleTestCase):
     def test_get_and_head_are_served_from_the_cache(self):
         view, render_count = self._get_only_view()
 
-        view(self._method_request("get"))
-        get = view(self._method_request("get"))
-        head = view(self._method_request("head"))
+        view(self._request())
+        get = view(self._request())
+        head = view(self._request(method="head"))
 
         self.assertEqual(get.status_code, 200)
         self.assertEqual(head.status_code, 200)
