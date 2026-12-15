@@ -52,6 +52,7 @@
 
   import uniq from 'lodash/uniq';
   import map from 'lodash/map';
+  import flatMap from 'lodash/flatMap';
   import { mapActions, mapGetters } from 'vuex';
   import commonCoreStrings from 'kolibri/uiText/commonCoreStrings';
   import { NotificationObjects } from '../../../constants/notificationsConstants';
@@ -105,7 +106,7 @@
         return {
           resource: [
             ...uniq(map(this.notifications, 'object')),
-            ...uniq(map(this.notifications, 'resource.type')),
+            ...uniq(flatMap(this.notifications, 'resource.learning_activities')),
           ],
           progress: uniq(map(this.notifications, 'event')),
         };
@@ -146,7 +147,9 @@
           } else if (this.resourceFilter === this.filters.QUIZ) {
             resourcePasses = notification.object === QUIZ;
           } else {
-            resourcePasses = notification.resource.type === this.resourceFilter;
+            resourcePasses = notification.resource.learning_activities.includes(
+              this.resourceFilter,
+            );
           }
         }
         return progressPasses && resourcePasses;
