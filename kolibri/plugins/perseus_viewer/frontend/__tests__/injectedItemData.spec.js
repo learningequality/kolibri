@@ -89,6 +89,98 @@ function embellishedItemData({
   return { perseusItemString: JSON.stringify(perseusItem(imageRef)), packageFiles, sourceId };
 }
 
+function numericInput(value) {
+  return {
+    type: 'numeric-input',
+    graded: true,
+    version: { major: 0, minor: 0 },
+    options: {
+      static: false,
+      coefficient: false,
+      size: 'normal',
+      rightAlign: false,
+      labelText: '',
+      answers: [
+        {
+          value,
+          status: 'correct',
+          message: '',
+          simplify: 'required',
+          strict: false,
+          maxError: null,
+        },
+      ],
+    },
+  };
+}
+
+const OUTSIDE_ID = 'numeric-input 1';
+const NESTED_ID = 'numeric-input 2';
+const EXPLANATION_PROMPT = 'Show explanation';
+const GRADED_GROUP_HINT_PROMPT = perseusTranslator.explain$();
+
+function nestedFieldItem(type, options) {
+  const nestedRenderer = widgetItem({ [NESTED_ID]: numericInput(7) }).question;
+  return widgetItem({
+    [OUTSIDE_ID]: numericInput(1),
+    [`${type} 1`]: {
+      type,
+      graded: true,
+      options: options(nestedRenderer),
+      version: { major: 0, minor: 0 },
+    },
+  });
+}
+
+const NESTED_FIELD_ITEMS = {
+  group: { item: nestedFieldItem('group', renderer => renderer) },
+  explanation: {
+    item: nestedFieldItem('explanation', ({ content, widgets }) => ({
+      showPrompt: EXPLANATION_PROMPT,
+      hidePrompt: 'Hide explanation',
+      explanation: content,
+      widgets,
+      static: false,
+    })),
+    reveal: EXPLANATION_PROMPT,
+  },
+  'graded-group hint': {
+    item: nestedFieldItem('graded-group', hint => ({
+      title: 'Part',
+      content: 'Part content',
+      images: {},
+      widgets: {},
+      hint,
+    })),
+    reveal: GRADED_GROUP_HINT_PROMPT,
+  },
+};
+
+async function typeKey(field, digit) {
+  const key = { key: digit, code: `Digit${digit}` };
+  await fireEvent.keyDown(field, key);
+  await fireEvent.keyUp(field, key);
+}
+
+async function mountNestedFieldItem(name) {
+  const { item, reveal } = NESTED_FIELD_ITEMS[name];
+  const rendered = await mountRenderer({
+    perseusItemString: JSON.stringify(item),
+    packageFiles: {},
+    sourceId: name,
+  });
+  await waitFor(() => expect(rendered.api().checkAnswer()).not.toBeNull(), { timeout: 5000 });
+  if (reveal) {
+    await fireEvent.click(await screen.findByRole('button', { name: reveal }));
+  }
+  const [outside, nested] = await waitFor(() => {
+    const fields = rendered.container.querySelectorAll('.keypad-input');
+    expect(fields).toHaveLength(2);
+    return fields;
+  });
+  return { outside, nested, userInput: () => rendered.api().checkAnswer().answerState.userInput };
+}
+
 async function mountRenderer(
   itemData,
   {
@@ -546,6 +638,39 @@ describe('PerseusRendererIndex with fixture items', () => {
     expect(onKeyUp).not.toHaveBeenCalled();
     expect(api().checkAnswer().answerState).toEqual(before);
   });
+
+  it('types each key into the focused field when moving into a group and back', async () => {
+    const { outside, nested, userInput } = await mountNestedFieldItem('group');
+    const outsideValue = () => userInput()[OUTSIDE_ID].currentValue;
+    outside.focus();
+    await typeKey(outside, '1');
+    nested.focus();
+    await typeKey(nested, '7');
+    expect(outsideValue()).toBe('1');
+    expect(userInput()['group 1'][NESTED_ID].currentValue).toBe('7');
+    await fireEvent.click(screen.getByRole('button', { name: '9' }));
+    expect(outsideValue()).toBe('1');
+
+    outside.focus();
+    await typeKey(outside, '2');
+    await fireEvent.click(screen.getByRole('button', { name: '3' }));
+    const four = screen.getByRole('button', { name: '4' });
+    four.focus();
+    await fireEvent.click(four);
+    expect(outsideValue()).toBe('1234');
+  });
+
+  it.each(['explanation', 'graded-group hint'])(
+    'keeps keys typed in a field inside the %s out of the field outside it',
+    async name => {
+      const { outside, nested, userInput } = await mountNestedFieldItem(name);
+      outside.focus();
+      await typeKey(outside, '1');
+      nested.focus();
+      await typeKey(nested, '7');
+      expect(userInput()[OUTSIDE_ID].currentValue).toBe('1');
+    },
+  );
 
   it('does not report programmatic changes as learner interaction by default', async () => {
     const itemData = embellishedItemData({ packageFiles: {}, sourceId: 'radio' });
