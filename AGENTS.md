@@ -97,6 +97,9 @@ Viewset permissions use `KolibriAuthPermissions` from `kolibri.core.auth.permiss
 
 See `docs/backend_architecture/api_patterns.rst`.
 
+### ⚠️ Save Signal Receivers Never See Synced Data
+Morango saves synced records with `pre_save`/`post_save` muted, so save receivers never see synced data ([morango 0.8.15 `sync/operations.py`](https://github.com/learningequality/morango/blob/v0.8.15/morango/sync/operations.py#L453), pinned in `pyproject.toml`); synced deletes mute only `post_delete`, so `pre_delete` receivers do run ([`models/core.py`](https://github.com/learningequality/morango/blob/v0.8.15/morango/models/core.py#L499-L500)).
+
 ### ⚠️ Testing is Required
 - **Python:** pytest is the test runner. Django API tests extend `APITestCase` from `rest_framework.test`. Other Django tests extend `django.test.TestCase`. Only use bare pytest-style function tests for non-Django code.
 - **Frontend:** Jest runner + Vue Testing Library. Do NOT import from `vitest` or `@vue/test-utils`. `describe`/`it`/`expect` are Jest globals (no import needed). Use `jest.fn()` and `jest.mock()`:
@@ -113,9 +116,17 @@ See `docs/backend_architecture/api_patterns.rst`.
   ```
 - **Assertions:** Find elements by role + `name`, `within()` around a role query, or, when no role fits, test id + `toHaveTextContent`. Do NOT assert that a `*ByText` match exists, even inside `within()`; pair every negated `queryByText` with a test where the same query matches — the one place a `*ByText` match may be asserted. → "Assert on specific elements, not text presence" in `docs/frontend_architecture/unit_testing.rst`
 - **TDD:** Write a failing test first, then make it pass. This is especially important for bug fixes — always write a test that reproduces the bug before fixing it.
+- **Console:** Jest fails any test that writes to the console at any level; the only global exemption is vue-router's `<router-link>` `event` prop deprecation warning (`packages/kolibri-jest-config/jest.conf/setup.js`). → "Jest and jsdom traps" in `docs/frontend_architecture/unit_testing.rst`
+- **Network mocks:** Mock the network in Jest with `jest.mock('kolibri/client')` plus `jest.mock('kolibri/urls')` (`packages/kolibri/__mocks__/`); never automock a Resource module: its `useList`/`useRetrieve` become mocks returning `undefined` (`packages/kolibri/apiResource.js`).
 
 ### ⚠️ Pre-commit Auto-fixes Files
 When a commit fails: prek auto-fixes files → **`git add` the fixed files** → re-commit.
+
+### ⚠️ Builds Truncate Tracked Static Files
+`make assets`, `make dist`, android `make stage-workspace-tar` and desktop-app `make stage-workspace-whl` truncate tracked files under `kolibri/*/**/static/` (`Makefile`, `platforms/android/Makefile`, `platforms/desktop-app/Makefile`, `package.json`, `packages/kolibri-build/src/compress.js`); `git checkout -- kolibri/` before staging.
+
+### ⚠️ Dependencies Resolve Only Releases 7+ Days Old
+Set in `pnpm-workspace.yaml` and `pyproject.toml`; kolibri-constants, kolibri-design-system, le-utils and morango are exempt. Check `npm view <pkg> time` before pinning.
 
 ## Project Structure
 
@@ -141,6 +152,8 @@ kolibri/
 
 **Python:** F-strings preferred. One import per line. `DateTimeTzField` for timestamps (not Django's `DateTimeField`). `UUIDField` from morango for syncable models. Descriptive migration names (no `_auto_`). All imports at file top — inline imports are only permitted to prevent circular imports.
 
+**Python floor is 3.6:** CI runs pytest on 3.6/3.7 `-buster` containers and on Windows with 3.8 (`.github/workflows/tox.yml`); ruff's lowest target is `py37` (`pyproject.toml`), so it passes 3.7-only syntax such as `from __future__ import annotations`.
+
 **Vue:** PascalCase filenames. Component `name` must match filename. Use `computed()` for derived values.
 
 **Git:** Imperative commit messages, no conventional-commit prefixes. Logical commit ordering for review. Ruff/Prettier enforced by prek.
@@ -159,6 +172,8 @@ prek run --from-ref upstream/develop --to-ref HEAD    # Lint (whole branch, comm
 prek run --files path/to/File.vue                     # Lint (specific file)
 ```
 
+Run one pytest at a time per worktree: `pytest.ini` sets `KOLIBRI_HOME=./.pytest_kolibri_home` over any exported value, and session teardown deletes that directory (`kolibri/conftest.py`).
+
 Lint the diff, not the tree.
 
 - `prek run --all-files` hands every hook the whole repo, so `lint-frontend`'s `files:` filter still matches every `.js`/`.vue`/`.scss`/`.css` in the tree — even on a branch that changed none.
@@ -170,4 +185,4 @@ Do NOT use `npx jest` or invoke Jest directly — always use `pnpm test-jest`. A
 
 ## Docs Reference
 
-Testing: `docs/testing.rst`, `docs/frontend_architecture/unit_testing.rst`, `docs/backend_architecture/testing.rst` | Frontend arch: `docs/frontend_architecture/` | Backend arch: `docs/backend_architecture/` | i18n: `docs/i18n.rst` | Code quality: `docs/code_quality.rst` | How-tos: `docs/howtos/` | Workflow: `docs/development_workflow.rst` | Multi-agent setup: `docs/howtos/multi_agent_setup.md` | User docs: https://kolibri.readthedocs.io/
+Testing: `docs/testing.rst`, `docs/frontend_architecture/unit_testing.rst`, `docs/backend_architecture/testing.rst` | Frontend arch: `docs/frontend_architecture/` | Backend arch: `docs/backend_architecture/` | i18n: `docs/i18n.rst` | Code quality: `docs/code_quality.rst` | How-tos: `docs/howtos/` | Workflow: `docs/development_workflow.rst` | Multi-agent setup: `docs/howtos/multi_agent_setup.md` | Traps: "Jest and jsdom traps" in `docs/frontend_architecture/unit_testing.rst`, "Request and error traps" in `docs/frontend_architecture/resource_layer.rst`, "Startup, bundle and CSS traps" in `docs/frontend_architecture/core.rst`, "Message formatting traps" in `docs/i18n.rst`, "ORM, field and task traps" in `docs/backend_architecture/api_patterns.rst`, "Database, platform and CI traps" in `docs/backend_architecture/testing.rst`, "Scripting and debugging traps" in `docs/development_workflow.rst` | User docs: https://kolibri.readthedocs.io/
