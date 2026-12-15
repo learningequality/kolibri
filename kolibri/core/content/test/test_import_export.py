@@ -2253,6 +2253,64 @@ class ImportContentTestCase(TestCase):
             drive_id=None,
         )
 
+    def _write_manifest_with_byte_order_mark(self, import_source_dir):
+        manifest_path = os.path.join(import_source_dir, "content", "manifest.json")
+        os.makedirs(os.path.dirname(manifest_path), exist_ok=True)
+        with open(manifest_path, "w", encoding="utf-8-sig") as manifest_file:
+            json.dump(
+                {
+                    "channels": [
+                        {
+                            "id": self.the_channel_id,
+                            "version": self.the_channel_version,
+                            "include_node_ids": [self.c2c1_node_id],
+                        }
+                    ]
+                },
+                manifest_file,
+            )
+        return manifest_path
+
+    def test_local_import_with_detected_manifest_file_with_byte_order_mark(
+        self,
+        get_import_export_mock,
+        channel_list_status_mock,
+    ):
+        import_source_dir = tempfile.mkdtemp()
+        self._write_manifest_with_byte_order_mark(import_source_dir)
+        get_import_export_mock.return_value = (0, [], 0)
+
+        DiskChannelResourceImportManager.from_manifest(
+            self.the_channel_id,
+            path=import_source_dir,
+        ).run()
+
+        self.assertEqual(
+            get_import_export_mock.call_args.args[1], {str(self.c2c1_node_id)}
+        )
+
+    def test_local_import_with_manifest_option_with_byte_order_mark(
+        self,
+        get_import_export_mock,
+        channel_list_status_mock,
+    ):
+        import_source_dir = tempfile.mkdtemp()
+        manifest_path = self._write_manifest_with_byte_order_mark(import_source_dir)
+        get_import_export_mock.return_value = (0, [], 0)
+
+        call_command(
+            "importcontent",
+            "--manifest",
+            manifest_path,
+            "disk",
+            self.the_channel_id,
+            import_source_dir,
+        )
+
+        self.assertEqual(
+            get_import_export_mock.call_args.args[1], {str(self.c2c1_node_id)}
+        )
+
     def test_local_import_with_detected_manifest_file_and_unlisted_channel(
         self,
         get_import_export_mock,
@@ -3225,6 +3283,42 @@ class ExportContentTestCase(TestCase):
         copy_content_files_mock.assert_not_called()
 
         ContentManifestMock.return_value.write.assert_called_once()
+
+
+@override_option("Paths", "CONTENT_DIR", tempfile.mkdtemp())
+@patch("kolibri.core.content.utils.resource_export.get_import_export_nodes")
+@patch("kolibri.core.content.utils.resource_export.get_content_nodes_data")
+class ExportContentManifestEncodingTestCase(TestCase):
+    """
+    exportcontent reads the manifest.json already at its destination.
+    """
+
+    fixtures: ClassVar[list] = ["content_test.json"]
+    the_channel_id = "6199dde695db4ee4ab392222d5af1e5c"
+
+    @patch(
+        "kolibri.core.content.utils.resource_export.JobProgressMixin.is_cancelled",
+        return_value=False,
+    )
+    def test_a_manifest_that_is_not_utf_8_is_a_command_error_naming_it(
+        self,
+        is_cancelled_mock,
+        get_content_nodes_data_mock,
+        get_import_export_nodes_mock,
+    ):
+        get_content_nodes_data_mock.return_value = (0, [], 0)
+        destination = tempfile.mkdtemp()
+        manifest_path = os.path.join(destination, "content", "manifest.json")
+        os.makedirs(os.path.dirname(manifest_path))
+        with open(manifest_path, "wb") as f:
+            f.write('{"channels": [], "note": "café"}'.encode("cp1252"))
+
+        with self.assertRaises(CommandError) as context:
+            call_command(
+                "exportcontent", self.the_channel_id, destination, manifest_only=True
+            )
+
+        self.assertIn(manifest_path, str(context.exception))
 
 
 class TestFilesToTransfer(TestCase):

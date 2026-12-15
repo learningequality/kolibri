@@ -2,6 +2,7 @@ import logging
 
 from django.core.management.base import CommandError
 
+from kolibri.core.content.utils.content_manifest import ContentManifestParseError
 from kolibri.core.content.utils.resource_export import DiskChannelResourceExportManager
 from kolibri.core.tasks.management.base import AsyncCommand
 
@@ -78,4 +79,7 @@ class Command(AsyncCommand):
             export_content=True,
             manifest_only=manifest_only,
         )
-        manager.run()
+        try:
+            manager.run()
+        except ContentManifestParseError as e:
+            raise CommandError(str(e)) from e

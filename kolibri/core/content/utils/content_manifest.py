@@ -46,8 +46,8 @@ class ContentManifest:
         Read content manifest data from a file path, or a list of file paths.
         Returns the number of files which have been read successfully. Note
         that if a path does not exist, it will be silently skipped, but if
-        there is an issue with a file's contents, this function will raise
-        `ContentManifestParseError` as with `read_file`.
+        there is an issue with a file's contents, or it is not UTF-8, this
+        function will raise `ContentManifestParseError` as with `read_file`.
         """
 
         if not isinstance(filenames, list):
@@ -57,10 +57,14 @@ class ContentManifest:
 
         for filename in filenames:
             try:
-                with open(filename, encoding="utf-8") as fp:
+                with open(filename, encoding="utf-8-sig") as fp:
                     self.read_file(fp, validate=validate)
             except FileNotFoundError:
                 pass
+            except UnicodeDecodeError as error:
+                raise ContentManifestParseError(
+                    f"{filename} is not encoded as UTF-8"
+                ) from error
             else:
                 files_read.append(filename)
 
