@@ -628,6 +628,34 @@ class CourseSessionAPITestCase(APITestCase):
         # Confirm it is an AdHocGroup
         self.assertEqual(adhoc_group.kind, collection_kinds.ADHOCLEARNERSGROUP)
 
+    def test_retrieve_lists_learners_of_every_adhoc_group(self):
+        learner_a, learner_b, learner_both = (
+            FacilityUser.objects.create(username=username, facility=self.facility)
+            for username in ("a", "b", "both")
+        )
+        for learners in ((learner_a, learner_both), (learner_b, learner_both)):
+            group = AdHocGroup.objects.create(name="Ad hoc", parent=self.classroom)
+            for learner in learners:
+                self.classroom.add_member(learner)
+                group.add_member(learner)
+            models.CourseSessionAssignment.objects.create(
+                course_session=self.courseSession,
+                collection=group,
+                assigned_by=self.admin,
+            )
+        self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
+        response = self.client.get(
+            reverse(
+                "kolibri:core:coursesession-detail",
+                kwargs={"pk": self.courseSession.id},
+            )
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertCountEqual(
+            response.data["learner_ids"],
+            [learner_a.id, learner_b.id, learner_both.id],
+        )
+
     def test_logged_in_admin_course_session_update_learner_assignments_wrong_collection(
         self,
     ):
