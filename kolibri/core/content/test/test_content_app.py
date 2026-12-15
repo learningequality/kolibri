@@ -3484,6 +3484,60 @@ class ContentNodeAPITestCase(ContentNodeAPIBase, APITestCase):
         # Compare as a list: a set would hide a repeated node.
         self.assertEqual([node["id"] for node in response.json()], [sibling.id])
 
+    def test_next_steps_sibling_from_completed_channel_only(self):
+        def make_node(channel_id, kind, parent=None):
+            return content.ContentNode.objects.create(
+                id=uuid.uuid4().hex,
+                channel_id=channel_id,
+                content_id=uuid.uuid4().hex,
+                title=kind,
+                kind=kind,
+                parent=parent,
+                available=True,
+            )
+
+        def make_channel():
+            channel_id = uuid.uuid4().hex
+            root = make_node(channel_id, content_kinds.TOPIC)
+            content.ChannelMetadata.objects.create(
+                id=channel_id, name=channel_id, root=root, public=True
+            )
+            return [make_node(channel_id, content_kinds.VIDEO, root) for _ in range(3)]
+
+        a_first, a_second, _ = make_channel()
+        _, b_second, b_third = make_channel()
+        self.assertEqual(b_second.lft, a_first.rght + 1)
+
+        facility = Facility.objects.create(name="MyFac")
+        user = FacilityUser.objects.create(username="user", facility=facility)
+        user.set_password(DUMMY_PASSWORD)
+        user.save()
+        self.client.login(username=user.username, password=DUMMY_PASSWORD)
+
+        def complete(node):
+            ContentSummaryLog.objects.create(
+                channel_id=node.channel_id,
+                content_id=node.content_id,
+                user_id=user.id,
+                progress=1,
+                start_timestamp=timezone.now(),
+                kind=node.kind,
+            )
+
+        def next_step_ids():
+            response = self.client.get(
+                reverse("kolibri:core:usercontentnode-list"),
+                data={"next_steps": True},
+            )
+            self.assertEqual(response.status_code, 200)
+            return [node["id"] for node in response.json()]
+
+        complete(a_first)
+        self.assertEqual(next_step_ids(), [a_second.id])
+
+        complete(b_second)
+        self.assertEqual(next_step_ids(), [a_second.id, b_third.id])
+
     def test_lesson_filter(self):
         classroom = Classroom.objects.create(name="classroom", parent=self.facility)
         user = FacilityUser.objects.create(username="user", facility=self.facility)
