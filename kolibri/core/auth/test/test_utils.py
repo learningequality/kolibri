@@ -4,18 +4,22 @@ from unittest import mock
 
 from django.core.management.base import CommandError
 from django.test import TestCase
+from morango.models import Store
 from morango.registry import syncable_models
 from morango.sync.context import CompositeSessionContext
 from morango.sync.context import LocalSessionContext
 from morango.sync.context import NetworkSessionContext
+from morango.sync.controller import MorangoProfileController
 from rest_framework.exceptions import AuthenticationFailed
 
 from kolibri.core import error_constants
+from kolibri.core.auth.constants.morango_sync import PROFILE_FACILITY_DATA
 from kolibri.core.auth.management import utils
 from kolibri.core.auth.models import AdHocGroup
 from kolibri.core.auth.models import Classroom
 from kolibri.core.auth.models import FacilityUser
 from kolibri.core.auth.models import LearnerGroup
+from kolibri.core.auth.models import Membership
 from kolibri.core.auth.sync_event_hook_utils import _local_event_handler
 from kolibri.core.auth.test.test_api import ClassroomFactory
 from kolibri.core.auth.test.test_api import FacilityFactory
@@ -24,6 +28,7 @@ from kolibri.core.auth.test.test_api import LearnerGroupFactory
 from kolibri.core.auth.utils.delete import get_delete_group_for_facility
 from kolibri.core.auth.utils.migrate import fork_facility
 from kolibri.core.auth.utils.migrate import merge_users
+from kolibri.core.auth.utils.users import bulk_create_adhoc_group_memberships
 from kolibri.core.auth.utils.users import get_remote_user_info
 from kolibri.core.auth.utils.users import get_remote_users_info
 from kolibri.core.discovery.utils.network.errors import NetworkLocationConnectionFailure
@@ -870,3 +875,28 @@ class GetRemoteUsersInfoErrorPathsTestCase(TestCase):
         info = self._call()
         self.assertEqual(info["users"], [user])
         self.assertEqual(info["user"], user)
+
+
+class BulkCreateAdhocGroupMembershipsSyncTestCase(TestCase):
+    def setUp(self):
+        facility = FacilityFactory.create()
+        classroom = ClassroomFactory.create(parent=facility)
+        self.adhoc_group = AdHocGroupFactory.create(parent=classroom)
+        self.learner = FacilityUserFactory.create(facility=facility)
+        self.other_learner = FacilityUserFactory.create(facility=facility)
+        bulk_create_adhoc_group_memberships(
+            self.adhoc_group, [self.learner, self.other_learner]
+        )
+        memberships = Membership.objects.filter(collection=self.adhoc_group)
+        self.membership_id = memberships.get(user=self.learner).id
+        self.other_membership_id = memberships.get(user=self.other_learner).id
+        MorangoProfileController(PROFILE_FACILITY_DATA).serialize_into_store()
+        memberships.delete()
+        bulk_create_adhoc_group_memberships(self.adhoc_group, [self.learner])
+        MorangoProfileController(PROFILE_FACILITY_DATA).serialize_into_store()
+
+    def test_readded_membership_serializes_as_present(self):
+        self.assertFalse(Store.objects.get(id=self.membership_id).deleted)
+
+    def test_removed_membership_serializes_as_deleted(self):
+        self.assertTrue(Store.objects.get(id=self.other_membership_id).deleted)

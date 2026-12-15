@@ -8,6 +8,7 @@ from kolibri.core.auth.constants.demographics import NOT_SPECIFIED
 from kolibri.core.auth.models import AdHocGroup
 from kolibri.core.auth.models import Membership
 from kolibri.core.auth.utils.bulk_create import _prepare_for_bulk_create
+from kolibri.core.auth.utils.delete import forget_deletions
 from kolibri.core.discovery.utils.network.client import NetworkClient
 from kolibri.core.discovery.utils.network.errors import NetworkLocationConnectionFailure
 from kolibri.core.discovery.utils.network.errors import NetworkLocationResponseFailure
@@ -25,6 +26,7 @@ def bulk_create_adhoc_group_memberships(adhoc_group, learners):
     for membership in memberships:
         _prepare_for_bulk_create(membership)
     Membership.objects.bulk_create(memberships)
+    forget_deletions([membership.id for membership in memberships])
 
 
 def create_adhoc_group_for_learners(classroom, learners):
