@@ -1,5 +1,4 @@
 import sortBy from 'lodash/sortBy';
-import { ContentNodeKinds } from 'kolibri/constants';
 import * as actions from './actions';
 
 function defaultState() {
@@ -36,9 +35,6 @@ export default {
       // filter out errors
       history = history.filter(interaction => interaction.type !== 'error');
       return history;
-    },
-    kind(state) {
-      return state.exam ? ContentNodeKinds.EXAM : ContentNodeKinds.EXERCISE;
     },
   },
   mutations: {
