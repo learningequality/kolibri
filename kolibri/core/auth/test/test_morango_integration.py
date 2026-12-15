@@ -62,6 +62,7 @@ from ..models import LearnerGroup
 from ..models import Membership
 from ..models import Role
 from . import sync_scenarios
+from .helpers import AdHocGroupTestMixin
 from .helpers import create_superuser
 from .helpers import DUMMY_PASSWORD
 from .helpers import provision_device
@@ -1899,3 +1900,123 @@ class PicturePasswordsSyncHookTestCase(MultipleServerTestCase):
 
         assert _get_pwd(id=learner_no_pwd.id) == assigned_password
         assert _get_pwd(username="existing_pwd_learner") == "1.2.3"
+
+
+@unittest.skipIf(
+    not os.environ.get("INTEGRATION_TEST"),
+    "This test will only be run during integration testing.",
+)
+class AdHocGroupConvergenceIntegrationTestCase(
+    AdHocGroupTestMixin, MultipleServerTestCase
+):
+    assignment_model = ExamAssignment
+    parent_field = "exam"
+
+    def _create_quiz(self, s0, s1):
+        self.facility, _, _ = s0.generate_base_data()
+        s0.run_scenario(
+            sync_scenarios.create_quiz_for_classroom_learners,
+            facility_id=self.facility.id,
+            coach_username="adhoc_coach",
+            learner_usernames=["adhoc_a", "adhoc_b"],
+            quiz_title="Ad hoc quiz",
+        )
+        s1.sync(s0, self.facility)
+        users = FacilityUser.objects.using(s0.db_alias)
+        self.coach = users.get(username="adhoc_coach")
+        self.learner_a = users.get(username="adhoc_a")
+        self.learner_b = users.get(username="adhoc_b")
+        self.quiz = Exam.objects.using(s0.db_alias).get(title="Ad hoc quiz")
+        self.classroom = Classroom.objects.using(s0.db_alias).get(
+            id=self.quiz.collection_id
+        )
+        self.derived_id = self.derived_adhoc_group_id(self.quiz.id)
+
+    def _run_quiz_scenario(self, server, scenario, *learners):
+        server.run_scenario(
+            scenario,
+            exam_id=self.quiz.id,
+            learner_ids=[learner.id for learner in learners],
+            assigned_by_id=self.coach.id,
+        )
+
+    def _set_learners(self, server, *learners):
+        self._run_quiz_scenario(
+            server, sync_scenarios.set_quiz_adhoc_learners, *learners
+        )
+
+    def _assign_random_id_groups(self, server, *learners):
+        self._run_quiz_scenario(
+            server, sync_scenarios.assign_quiz_to_random_id_adhoc_groups, *learners
+        )
+        return list(self._adhoc_group_ids(server))
+
+    def _adhoc_group_ids(self, server):
+        return self.adhoc_assignments(self.quiz.id, server.db_alias).values_list(
+            "collection_id", flat=True
+        )
+
+    def assertQuizAdHocLearners(self, server, group_id, *learners):
+        self.assertAdHocLearners(
+            self.quiz.id, group_id, *learners, using=server.db_alias
+        )
+
+    @multiple_kolibri_servers(2)
+    def test_learners_set_on_each_server_converge_on_one_group(self, servers):
+        s0, s1 = servers
+        self._create_quiz(s0, s1)
+        self._set_learners(s0, self.learner_a)
+        self._set_learners(s1, self.learner_b)
+
+        s1.sync(s0, self.facility)
+
+        for server in servers:
+            self.assertQuizAdHocLearners(
+                server, self.derived_id, self.learner_a, self.learner_b
+            )
+
+    @multiple_kolibri_servers(2)
+    def test_received_random_id_groups_merge_into_derived_id_group(self, servers):
+        s0, s1 = servers
+        self._create_quiz(s0, s1)
+        random_ids = self._assign_random_id_groups(s0, self.learner_a, self.learner_b)
+
+        s1.sync(s0, self.facility)
+
+        for server in servers:
+            self.assertQuizAdHocLearners(
+                server, self.derived_id, self.learner_a, self.learner_b
+            )
+            self.assertFalse(
+                AdHocGroup.objects.using(server.db_alias)
+                .filter(id__in=random_ids)
+                .exists()
+            )
+        sender_store = Store.objects.using(s0.db_alias)
+        self.assertFalse(sender_store.get(id=self.derived_id).deleted)
+        self.assertEqual(
+            set(sender_store.filter(id__in=random_ids).values_list("id", "deleted")),
+            {(group_id, True) for group_id in random_ids},
+        )
+
+    @multiple_kolibri_servers(2)
+    def test_refill_unsynced_when_receiving_an_empty_keeps_the_learners(self, servers):
+        s0, s1 = servers
+        self._create_quiz(s0, s1)
+        self._set_learners(s0, self.learner_a)
+        s1.sync(s0, self.facility)
+
+        self._set_learners(s0)
+        self._set_learners(s1)
+        self.assertEqual(list(self._adhoc_group_ids(s1)), [])
+        self._set_learners(s1, self.learner_a)
+        s1.sync(s0, self.facility)
+
+        for server in servers:
+            self.assertQuizAdHocLearners(server, self.derived_id, self.learner_a)
+
+        self._set_learners(s0, self.learner_b)
+        s1.sync(s0, self.facility)
+
+        for server in servers:
+            self.assertQuizAdHocLearners(server, self.derived_id, self.learner_b)

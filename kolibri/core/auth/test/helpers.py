@@ -318,23 +318,25 @@ class AdHocGroupTestMixin:
             _morango_source_id=item_id,
         ).calculate_uuid()
 
-    def adhoc_assignments(self, item_id):
-        return self.assignment_model.objects.filter(
+    def adhoc_assignments(self, item_id, using="default"):
+        return self.assignment_model.objects.using(using).filter(
             **{f"{self.parent_field}_id": item_id},
             collection__kind=ADHOCLEARNERSGROUP,
         )
 
-    def assertAdHocLearners(self, item_id, group_id, *learners):
+    def assertAdHocLearners(self, item_id, group_id, *learners, using="default"):
         self.assertEqual(
             list(
-                self.adhoc_assignments(item_id).values_list("collection_id", flat=True)
+                self.adhoc_assignments(item_id, using).values_list(
+                    "collection_id", flat=True
+                )
             ),
             [group_id],
         )
         self.assertCountEqual(
-            Membership.objects.filter(collection_id=group_id).values_list(
-                "user_id", flat=True
-            ),
+            Membership.objects.using(using)
+            .filter(collection_id=group_id)
+            .values_list("user_id", flat=True),
             [learner.id for learner in learners],
         )
 
