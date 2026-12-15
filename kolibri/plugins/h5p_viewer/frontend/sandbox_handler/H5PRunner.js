@@ -33,6 +33,8 @@ const debounceVerbs = ['interacted'];
 const debounceDelay = 5;
 // Max time that debounce should delay by.
 const maxDelay = 30;
+// Time in seconds between H5P's autosaves.
+const saveFreq = 5;
 
 const completionVerbs = ['completed', 'mastered', 'passed'];
 const completionVerbMap = {};
@@ -242,10 +244,19 @@ export default class H5PRunner {
     // internal data storage for the H5P component.
     H5P.getUserData = function (contentId, dataId, done, subContentId = 0) {
       const data = get(self.data, [subContentId, dataId]);
+      if (data === undefined) {
+        return done(undefined, undefined);
+      }
       if (data === 'RESET') {
         return done(undefined, null);
       }
-      return done(undefined, data);
+      let parsed;
+      try {
+        parsed = JSON.parse(data);
+      } catch (err) {
+        return done(err);
+      }
+      return done(undefined, parsed);
     };
     // Store data from H5P into our own internal data storage
     H5P.setUserData = function (
@@ -261,6 +272,9 @@ export default class H5PRunner {
           errorCallback(err);
         }
         return; // Failed to serialize.
+      }
+      if (data === get(self.data, [subContentId, dataId])) {
+        return;
       }
       set(self.data, [subContentId, dataId], data);
       self.stateUpdated();
@@ -398,6 +412,7 @@ export default class H5PRunner {
       l10n: {
         H5P: {},
       },
+      saveFreq,
       get loadedJs() {
         return Object.keys(self.loadedJs);
       },
