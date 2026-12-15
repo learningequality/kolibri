@@ -402,6 +402,10 @@ class KolibriView(object):
             event.Skip()
 
     def OnBeforeLoad(self, event):
+        # wxWidgets 3.3's Edge backend raises this event for sub-frames, which
+        # 3.2's did not; the WebKit backend always has.
+        if WINDOWS and not event.IsTargetMainFrame():
+            return
         if not self.app.should_load_url(event.URL):
             event.Veto()
 
