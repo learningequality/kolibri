@@ -1,3 +1,4 @@
+from django.db import transaction
 from rest_framework import serializers
 from rest_framework.exceptions import AuthenticationFailed
 from rest_framework.exceptions import NotFound
@@ -16,21 +17,68 @@ from kolibri.core.serializers import sanitize_remote_list
 from kolibri.core.utils.urls import reverse_path
 
 
-def bulk_create_adhoc_group_memberships(adhoc_group, learners):
-    distinct_learners = {learner.id: learner for learner in learners}.values()
-    memberships = [
+def _derived_adhoc_group(item):
+    return AdHocGroup(
+        name="Ad hoc",
+        parent_id=item.collection_id,
+        dataset_id=item.dataset_id,
+        _morango_source_id=item.id,
+    )
+
+
+def _set_memberships(adhoc_group, learners):
+    learners_by_id = {learner.id: learner for learner in learners}
+    memberships = Membership.objects.filter(collection=adhoc_group)
+    current_ids = set(memberships.values_list("user_id", flat=True))
+    stale_ids = current_ids - learners_by_id.keys()
+    if stale_ids:
+        memberships.filter(user_id__in=stale_ids).delete()
+    new_memberships = [
         Membership(user=learner, collection=adhoc_group)
-        for learner in distinct_learners
+        for learner_id, learner in learners_by_id.items()
+        if learner_id not in current_ids
     ]
-    for membership in memberships:
+    for membership in new_memberships:
         _prepare_for_bulk_create(membership)
-    Membership.objects.bulk_create(memberships)
+    Membership.objects.bulk_create(new_memberships)
 
 
-def create_adhoc_group_for_learners(classroom, learners):
-    adhoc_group = AdHocGroup.objects.create(name="Ad hoc", parent=classroom)
-    bulk_create_adhoc_group_memberships(adhoc_group, learners)
-    return adhoc_group
+def set_adhoc_learners(item, learners, assignment_model, parent_field, assigned_by):
+    """
+    :param parent_field: the assignment model's foreign key to the item, e.g. ``"exam"``
+    """
+    with transaction.atomic():
+        groups = list(
+            AdHocGroup.objects.filter(
+                id__in=assignment_model.objects.filter(**{parent_field: item}).values(
+                    "collection_id"
+                )
+            )
+        )
+        if not learners:
+            for group in groups:
+                group.delete()
+            return
+        if len(groups) == 1:
+            _set_memberships(groups[0], learners)
+            return
+        derived_group = _derived_adhoc_group(item)
+        derived_id = derived_group.calculate_uuid()
+        kept = next((group for group in groups if group.id == derived_id), None)
+        if kept is None:
+            if assigned_by is None:
+                return
+            kept = derived_group
+            kept.save()
+            assignment_model.objects.create(
+                **{parent_field: item},
+                collection=kept,
+                assigned_by=assigned_by,
+            )
+        _set_memberships(kept, learners)
+        for group in groups:
+            if group.id != derived_id:
+                group.delete()
 
 
 class _RemoteFacilityUserSerializer(serializers.Serializer):

@@ -16,6 +16,7 @@ from kolibri.core.auth.models import Facility
 from kolibri.core.auth.models import FacilityUser
 from kolibri.core.auth.models import LearnerGroup
 from kolibri.core.auth.models import Membership
+from kolibri.core.auth.test.helpers import AdHocLearnersAPITestMixin
 from kolibri.core.auth.test.helpers import create_collections_outside_classroom
 from kolibri.core.auth.test.helpers import create_superuser
 from kolibri.core.auth.test.helpers import KolibriAPITestCase as APITestCase
@@ -799,8 +800,15 @@ class BaseExamTest:
         self.assertExamExists(id=self.exam.id, instant_report_visibility=False)
 
 
-class ExamAPITestCase(BaseExamTest, APITestCase):
+class ExamAPITestCase(AdHocLearnersAPITestMixin, BaseExamTest, APITestCase):
     class_object = models.Exam
+    assignment_model = models.ExamAssignment
+    parent_field = "exam"
+    detail_url_name = "kolibri:core:exam-detail"
+
+    @property
+    def adhoc_item(self):
+        return self.exam
 
     @parameterized.expand(
         [
@@ -1190,6 +1198,8 @@ class ExamAPITestCase(BaseExamTest, APITestCase):
         self.assertEqual(response.status_code, 201)
         return response.data["id"]
 
+    post_item_for_learners = post_exam_for_learners
+
     def test_update_adds_learner_to_existing_adhoc_group(self):
         learner_a = self.create_classroom_learner("a")
         learner_b = self.create_classroom_learner("b")
@@ -1237,25 +1247,6 @@ class ExamAPITestCase(BaseExamTest, APITestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertLearnerAssignments(exam_id, learner_a, learner_b)
-
-    def test_retrieve_lists_learners_of_every_adhoc_group(self):
-        learner_a = self.create_classroom_learner("a")
-        learner_b = self.create_classroom_learner("b")
-        learner_both = self.create_classroom_learner("both")
-        for learners in ((learner_a, learner_both), (learner_b, learner_both)):
-            group = AdHocGroup.objects.create(name="Ad hoc", parent=self.classroom)
-            for learner in learners:
-                group.add_member(learner)
-            models.ExamAssignment.objects.create(
-                exam=self.exam, collection=group, assigned_by=self.admin
-            )
-        self.login_as_admin()
-        response = self.get_exam_detail(self.exam.id)
-        self.assertEqual(response.status_code, 200)
-        self.assertCountEqual(
-            response.data["learner_ids"],
-            [learner_a.id, learner_b.id, learner_both.id],
-        )
 
 
 class ExamDraftAPITestCase(BaseExamTest, APITestCase):
