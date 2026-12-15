@@ -217,10 +217,6 @@ Alternatively, you can run the devserver with `hot reload <https://vue-loader.vu
 
 For a complete reference of the commands that can be run and what they do, inspect the ``scripts`` section of the root *./package.json* file.
 
-.. warning::
-
-  Some functionality, such as right-to-left language support, is broken when hot-reload is enabled
-
 .. tip::
 
   If you get an error similar to "Node Sass could not find a binding for your current environment", try running ``npm rebuild node-sass``
