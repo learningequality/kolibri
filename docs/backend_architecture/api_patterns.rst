@@ -425,3 +425,23 @@ Related Documentation
 - :doc:`testing` - Testing ValuesViewset endpoints
 - `Django Querysets <https://docs.djangoproject.com/en/stable/ref/models/querysets/>`__
 - `Django values() <https://docs.djangoproject.com/en/stable/ref/models/querysets/#values>`__
+
+ORM, field and task traps
+-------------------------
+
+- ``ContentNode.objects`` always orders by ``(tree_id, lft)``, and Django adds both to the GROUP BY of ``.values(...).annotate(...)``; call ``.order_by()`` first (``kolibri/core/content/models.py``).
+- ``annotate_array_aggregate`` passes no ordering to ``ArrayAgg``/``GroupConcat``, so element order is undefined; for an ordered list, rebuild it in ``consolidate()`` (``kolibri/core/query.py``).
+- A ``kolibri.core.fields.JSONField`` column needs an explicit ``serializers.JSONField()``: it subclasses ``jsonfield``'s field, which ``KolibriModelSerializer`` maps to ``CharField`` (``kolibri/core/fields.py``).
+- ``__inline_in`` embeds values as literals to dodge SQLite's variable limit, and logs a warning past 10000 (``kolibri/core/mixins.py``): use it for lists bounded by a roster; batch lists that grow with the data.
+- ``filter_by_uuids(<queryset>)`` filters with a plain ``__in`` subquery; under ``.using(alias)`` the subquery runs on the alias, so ``list()`` it first (``kolibri/core/mixins.py``).
+- On SQLite, notifications, sync queue, network locations, sessions and job storage are separate databases: no ORM join from them to default-DB models (``kolibri/deployment/default/settings/base.py``).
+- morango's ``UUIDField`` stores dashless hex, so compare with ``uuid.UUID(x).hex`` (`morango 0.8.15 models/fields/uuids.py <https://github.com/learningequality/morango/blob/v0.8.15/morango/models/fields/uuids.py#L35-L43>`__).
+- morango's ``UUIDField`` is a ``uuid`` column on Postgres: ``uuid_field__in=<CharField values_list>`` raises ``operator does not exist: uuid = character varying`` there only; materialise the list (`morango 0.8.15 models/fields/uuids.py <https://github.com/learningequality/morango/blob/v0.8.15/morango/models/fields/uuids.py#L32-L33>`__).
+- SQLite ignores ``CharField.max_length``; only the Postgres CI jobs catch an overflow, e.g. a task ``job_id`` past ``Job.id``'s 36 chars (``kolibri/core/tasks/models.py``).
+- ``enqueue_in=timedelta(0)`` is falsy: ``EnqueueArgsSerializer`` then rejects ``repeat`` and ``repeat_interval``, and without them the tasks API enqueues a one-off job; use ``enqueue_at=timezone.now()`` (``kolibri/core/tasks/validation.py``, ``kolibri/core/tasks/viewsets/tasks.py``).
+- A ``MasteryLog`` that progress tracking creates gets ``end_timestamp=start_timestamp``, and one migrated from an open exam log has a null end: test in progress with ``complete=False``, not a null end (``kolibri/core/logger/viewsets/progress_tracking.py``, ``kolibri/core/logger/utils/exam_log_migration.py``).
+- A plain ``magicbus.base.Bus`` has no ``throws``, so a listener error surfaces as ``AttributeError``; subclass with ``throws = (Exception,)`` as ``DiscoveryEventBus`` does (``kolibri/core/discovery/utils/network/broadcast.py``).
+- The picture-password learner test (no roles, not superuser) is repeated in ``PicturePasswordAuthScope``, ``_can_sign_in_without_password``, ``assign_picture_passwords_to_facility``, ``LearnerCounterCache``, ``PicturePasswordsSyncHook`` and ``DeletedFacilityUserViewSet.restore``; the two sign-in checks also admit a superuser on a partially imported facility (``kolibri/core/auth/backends.py``, ``kolibri/core/auth/viewsets/auth_views.py``, ``kolibri/core/auth/tasks.py``, ``kolibri/core/auth/utils/picture_passwords.py``, ``kolibri/core/auth/kolibri_plugin.py``, ``kolibri/core/auth/viewsets/facility_user.py``).
+- Change them together: the unauthenticated ``SetNonSpecifiedPasswordView`` sets a password on any account with no password set (``NOT_SPECIFIED``) and no OS user that ``_can_sign_in_without_password`` rejects (``kolibri/core/auth/viewsets/auth_views.py``).
+- ``kolibri manage generate_schema <N>`` rewrites ``schema_ddl/N.sql``, ``columns/content_columns_N.py`` and ``fixtures/N_content_data.json`` from the current models (``kolibri/core/content/management/commands/generate_schema.py``).
+- Regenerating 6 today adds an ``upstream_url`` column to ``6.sql``, ``content_columns_6.py`` and the fixture's localfile rows, and resets the hand-set ``min_schema_version`` ``"6"`` to ``"1"``; restore what you did not mean to change (``kolibri/core/content/fixtures/6_content_data.json``).
