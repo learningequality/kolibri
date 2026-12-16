@@ -9,6 +9,7 @@ from kolibri.core.auth.management.utils import get_facility
 from kolibri.core.discovery.utils.network.errors import NetworkClientError
 from kolibri.core.discovery.utils.network.errors import NetworkLocationResponseFailure
 from kolibri.core.utils.portal import registerfacility
+from kolibri.utils.uuids import uuid_arg
 
 
 class Command(BaseCommand):
@@ -17,7 +18,10 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("token", action="store", type=str, help="Token of project")
         parser.add_argument(
-            "--facility", action="store", type=str, help="ID of facility to register"
+            "--facility",
+            action="store",
+            type=uuid_arg,
+            help="ID of facility to register",
         )
         parser.add_argument("--noninteractive", action="store_true")
 
