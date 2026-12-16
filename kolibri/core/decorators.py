@@ -399,6 +399,12 @@ class _CachedBody:
         self._dispatch = view_class.dispatch
 
     def __call__(self, view, request, *args, **kwargs):
+        # Only safe methods are served from the cache. The view's own dispatch
+        # answers any other method, so one it does not allow still gets a 405.
+        if request.method not in ("GET", "HEAD"):
+            response = self._dispatch(view, request, *args, **kwargs)
+            add_never_cache_headers(response)
+            return response
         # Drop the session so the session middleware does not add Vary: Cookie,
         # which would split the cache per user.
         del request.session
