@@ -5,6 +5,7 @@ from kolibri.core.auth.errors import FacilityDeletionCountMismatch
 from kolibri.core.auth.management.utils import confirm_or_exit
 from kolibri.core.auth.management.utils import get_facility
 from kolibri.core.auth.utils.delete_facility import FacilityDeleteManager
+from kolibri.utils.uuids import uuid_arg
 
 
 class Command(BaseCommand):
@@ -14,7 +15,7 @@ class Command(BaseCommand):
         parser.add_argument(
             "--facility",
             action="store",
-            type=str,
+            type=uuid_arg,
             help="The ID of the facility to delete",
         )
         parser.add_argument(
