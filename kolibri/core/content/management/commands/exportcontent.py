@@ -2,8 +2,12 @@ import logging
 
 from django.core.management.base import CommandError
 
+from kolibri.core.content.models import ChannelMetadata
+from kolibri.core.content.utils.content_manifest import ContentManifestParseError
 from kolibri.core.content.utils.resource_export import DiskChannelResourceExportManager
 from kolibri.core.tasks.management.base import AsyncCommand
+from kolibri.utils.uuids import uuid_arg
+from kolibri.utils.uuids import uuid_list_arg
 
 from ...utils import paths
 
@@ -27,7 +31,7 @@ class Command(AsyncCommand):
             "--node_ids",
             "-n",
             # Split the comma separated string we get, into a list of strings
-            type=lambda x: x.split(",") if x else [],
+            type=uuid_list_arg,
             default=None,
             required=False,
             dest="node_ids",
@@ -44,14 +48,14 @@ class Command(AsyncCommand):
         """
         parser.add_argument(
             "--exclude_node_ids",
-            type=lambda x: x.split(",") if x else [],
+            type=uuid_list_arg,
             default=None,
             required=False,
             dest="exclude_node_ids",
             help=exclude_node_ids_help_text,
         )
 
-        parser.add_argument("channel_id", type=str)
+        parser.add_argument("channel_id", type=uuid_arg)
         parser.add_argument("destination", type=str)
         parser.add_argument(
             "--manifest-only",
@@ -69,6 +73,11 @@ class Command(AsyncCommand):
         exclude_node_ids = options["exclude_node_ids"]
         manifest_only = options["manifest_only"]
 
+        try:
+            ChannelMetadata.objects.get(id=channel_id)
+        except ChannelMetadata.DoesNotExist as e:
+            raise CommandError(f"Channel with ID {channel_id} does not exist") from e
+
         manager = DiskChannelResourceExportManager(
             channel_id,
             destination,
@@ -78,4 +87,9 @@ class Command(AsyncCommand):
             export_content=True,
             manifest_only=manifest_only,
         )
-        manager.run()
+        try:
+            manager.run()
+        except ContentManifestParseError as e:
+            raise CommandError(
+                f"Invalid manifest in destination {destination}: {e}"
+            ) from e

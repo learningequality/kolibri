@@ -3,8 +3,10 @@ import sqlite3
 from argparse import SUPPRESS
 
 from django.core.management.base import BaseCommand
+from django.core.management.base import CommandError
 from django.db import DatabaseError
 
+from kolibri.core.content.errors import SchemaNotFoundError
 from kolibri.core.content.models import ChannelMetadata
 from kolibri.core.content.utils.paths import get_all_content_dir_paths
 
@@ -120,6 +122,10 @@ class Command(BaseCommand):
         except ChannelMetadata.DoesNotExist:
             # we don't have the channel in our primary database, so it's newer by default
             return True
+        except SchemaNotFoundError as e:
+            raise CommandError(
+                f"Channel database {disk_path} has an unrecognized schema"
+            ) from e
 
     def import_channel_database(self, channel_id, disk_path):
         logger.info("Attempting import of channel database at: %s", disk_path)

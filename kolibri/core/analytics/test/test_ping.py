@@ -92,6 +92,10 @@ class PingTaskTestCase(TestCase):
 
 
 class PingCommandTestCase(BaseDeviceSetupMixin, TestCase):
+    def test_ping_rejects_a_non_numeric_interval(self):
+        with self.assertRaisesRegex(CommandError, "Invalid interval"):
+            call_command("ping", "--interval", "abc")
+
     @mock.patch(
         "kolibri.core.discovery.utils.network.client.NetworkClient.post",
         side_effect=mocked_network_client_post_wrapper({"id": 17}, 200),

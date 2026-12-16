@@ -6,6 +6,7 @@ from kolibri.core.auth.management.utils import confirm_or_exit
 from kolibri.core.auth.management.utils import get_facility
 from kolibri.core.auth.utils.migrate import migrate_facility
 from kolibri.core.tasks.management.base import AsyncCommand
+from kolibri.utils.uuids import uuid_arg
 
 logger = logging.getLogger(__name__)
 
@@ -17,7 +18,7 @@ class Command(AsyncCommand):
         parser.add_argument(
             "--facility",
             action="store",
-            type=str,
+            type=uuid_arg,
             help="The ID of the facility to recreate",
         )
         parser.add_argument("--noninteractive", action="store_true")

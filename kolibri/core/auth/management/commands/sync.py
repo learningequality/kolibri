@@ -4,6 +4,7 @@ from kolibri.core.auth.constants.morango_sync import DATA_PORTAL_SYNCING_BASE_UR
 from kolibri.core.auth.management.utils import InteractiveSyncMixin
 from kolibri.core.auth.management.utils import sync_errors_as_command_errors
 from kolibri.core.auth.utils.sync import SyncManager
+from kolibri.utils.uuids import uuid_arg
 
 
 class InteractiveSyncManager(InteractiveSyncMixin, SyncManager):
@@ -15,7 +16,7 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument(
-            "--facility", action="store", type=str, help="ID of facility to sync"
+            "--facility", action="store", type=uuid_arg, help="ID of facility to sync"
         )
         parser.add_argument(
             "--baseurl", type=str, default=DATA_PORTAL_SYNCING_BASE_URL, dest="baseurl"

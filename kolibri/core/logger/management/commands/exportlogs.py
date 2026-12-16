@@ -19,6 +19,7 @@ from kolibri.core.logger.tasks import log_exports_cleanup
 from kolibri.core.tasks.management.base import AsyncCommand
 from kolibri.core.tasks.utils import get_current_job
 from kolibri.utils.time_utils import local_now
+from kolibri.utils.uuids import uuid_arg
 
 logger = logging.getLogger(__name__)
 
@@ -62,7 +63,7 @@ class Command(AsyncCommand):
         parser.add_argument(
             "--facility",
             action="store",
-            type=str,
+            type=uuid_arg,
             help="Facility id to export log data from",
         )
         parser.add_argument(
@@ -91,7 +92,12 @@ class Command(AsyncCommand):
 
     def get_facility(self, options):
         if options["facility"]:
-            default_facility = Facility.objects.get(pk=options["facility"])
+            try:
+                default_facility = Facility.objects.get(pk=options["facility"])
+            except Facility.DoesNotExist as e:
+                raise CommandError(
+                    f"Facility with ID {options['facility']} does not exist"
+                ) from e
         else:
             default_facility = Facility.get_default_facility()
 
@@ -100,8 +106,12 @@ class Command(AsyncCommand):
     def validate_date(self, date_str):
         try:
             return bool(parser.parse(date_str))
-        except ValueError:
+        except (ValueError, OverflowError):
             return False
+
+    def validate_date_range(self, start_date, end_date):
+        if start_date is None or end_date is None:
+            raise CommandError("Both --start_date and --end_date are required")
 
     def handle_async(self, *args, **options):
         # set language for the translation of the messages
@@ -122,6 +132,7 @@ class Command(AsyncCommand):
             )
 
         facility = self.get_facility(options)
+        self.validate_date_range(start_date, end_date)
         if not facility:
             self.overall_error = str(MESSAGES[NO_FACILITY])
 

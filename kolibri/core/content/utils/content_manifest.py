@@ -89,9 +89,18 @@ class ContentManifest:
         if validate:
             self._validate_manifest_data(manifest_data)
 
+        if not isinstance(manifest_data, dict):
+            raise ContentManifestParseError("Manifest must be a JSON object")
+
         channels_list = manifest_data.get("channels", [])
+        if not isinstance(channels_list, list):
+            raise ContentManifestParseError("Manifest channels must be a JSON list")
 
         for channel_data in channels_list:
+            if not isinstance(channel_data, dict):
+                raise ContentManifestParseError(
+                    "Manifest channel entries must be JSON objects"
+                )
             channel_id = channel_data.get("id", None)
             channel_version = channel_data.get("version", None)
             include_node_ids = channel_data.get("include_node_ids", [])

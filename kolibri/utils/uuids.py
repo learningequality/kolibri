@@ -1,4 +1,5 @@
 import uuid
+from argparse import ArgumentTypeError
 
 
 def is_valid_uuid(uuid_to_test, version=None):
@@ -18,3 +19,15 @@ def is_valid_uuid(uuid_to_test, version=None):
         return False
 
     return uuid_obj.hex == uuid_to_test
+
+
+def uuid_arg(value):
+    """argparse type that rejects anything that is not a Kolibri UUID."""
+    if not is_valid_uuid(value):
+        raise ArgumentTypeError(f"{value!r} is not a valid UUID")
+    return value
+
+
+def uuid_list_arg(value):
+    """argparse type for comma-separated UUIDs, such as --node_ids."""
+    return [uuid_arg(item) for item in value.split(",")]
