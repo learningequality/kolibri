@@ -55,7 +55,7 @@ describe('Bookmarks', () => {
     renderBookmarks();
 
     expect(screen.getByRole('heading', { name: bookmarksHeader$() })).toBeInTheDocument();
-    expect(await screen.findByText(noBookmarks$())).toBeInTheDocument();
+    expect(await screen.findByTestId('no-bookmarks')).toHaveTextContent(noBookmarks$());
     expect(screen.queryByRole('button', { name: viewMoreAction$() })).not.toBeInTheDocument();
   });
 
@@ -66,7 +66,7 @@ describe('Bookmarks', () => {
     const cardTitle = await screen.findByRole('heading', { name: firstBookmark.title });
     await userEvent.click(screen.getByRole('button', { name: removeFromBookmarks$() }));
 
-    expect(await screen.findByText(noBookmarks$())).toBeInTheDocument();
+    expect(await screen.findByTestId('no-bookmarks')).toHaveTextContent(noBookmarks$());
     expect(cardTitle).not.toBeInTheDocument();
     expect(client).toHaveBeenCalledWith(
       expect.objectContaining({ method: 'DELETE', url: '/kolibri:core:bookmarks_detail/1' }),
