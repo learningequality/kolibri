@@ -25,8 +25,8 @@ from kolibri.core.utils.urls import reverse_path
 class Command(AsyncCommand):
     def add_arguments(self, parser):
         parser.add_argument("--dataset-id", type=str)
-        parser.add_argument("--no-push", type=bool, default=False)
-        parser.add_argument("--no-pull", type=bool, default=False)
+        parser.add_argument("--no-push", action="store_true")
+        parser.add_argument("--no-pull", action="store_true")
         parser.add_argument("--base-url", type=str)
         parser.add_argument("--username", type=str)
         parser.add_argument("--password", type=str)
