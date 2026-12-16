@@ -5,6 +5,7 @@ from django.core.management.base import CommandError
 
 from kolibri.core.auth.management.utils import confirm_or_exit
 from kolibri.core.auth.models import FacilityUser
+from kolibri.utils.uuids import uuid_arg
 
 logger = logging.getLogger(__name__)
 
@@ -19,7 +20,7 @@ class Command(BaseCommand):
         parser.add_argument(
             "--facility",
             action="store",
-            type=str,
+            type=uuid_arg,
             help="Facility ID that user is associated with",
         )
 
