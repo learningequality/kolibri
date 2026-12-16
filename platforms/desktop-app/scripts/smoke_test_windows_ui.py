@@ -24,6 +24,7 @@ LOG_DIR = r"C:\ProgramData\kolibri\logs"
 SERVER_LOG = "kolibri-app-server.txt"
 DEBUGGING_PORT_SWITCH = "--remote-debugging-port="
 STARTUP_TIMEOUT = 120  # seconds
+MUI_LANGUAGE_NAME = 0x8
 # Match kolibri_app.view.KolibriView.OnScriptMessage and show_print_dialog.
 PRINT_REQUEST_LOG = "Print requested"
 PRINT_UI_LOG = "Opening the WebView2 print UI"
@@ -184,6 +185,22 @@ def is_kolibri_url(url):
     return parsed.scheme == "http" and parsed.hostname in ("localhost", "127.0.0.1")
 
 
+# Matches kolibri_app.i18n.windows_display_language.
+def windows_display_language():
+    get_languages = ctypes.windll.kernel32.GetUserPreferredUILanguages
+    count = ctypes.c_ulong()
+    size = ctypes.c_ulong()
+    get_languages(MUI_LANGUAGE_NAME, ctypes.byref(count), None, ctypes.byref(size))
+    buffer = ctypes.create_unicode_buffer(size.value)
+    check(
+        get_languages(
+            MUI_LANGUAGE_NAME, ctypes.byref(count), buffer, ctypes.byref(size)
+        ),
+        "GetUserPreferredUILanguages failed",
+    )
+    return buffer[: size.value].split("\0")[0]
+
+
 def webview_browser_command_lines():
     # The browser process is the msedgewebview2.exe with no --type= switch.
     query = (
@@ -215,7 +232,11 @@ def browser_command_line(process):
     return webview_browser_command_line()
 
 
-def check_page(page):
+def first_language_tag(accept_language):
+    return accept_language.split(",")[0].split(";")[0].strip()
+
+
+def check_page(page, command_line):
     page.wait_for_url(is_kolibri_url, timeout=STARTUP_TIMEOUT * 1000)
     page.wait_for_function("document.readyState === 'complete'")
     logger.info("Page URL: %s", page.url)
@@ -226,6 +247,31 @@ def check_page(page):
     logger.info("window.print: %s", print_source)
     check(bridge_type == "function", "window.kolibriBridge.postMessage is missing")
     check("kolibriBridge" in print_source, "window.print is not the bridge override")
+
+    display_language = windows_display_language()
+    expected = display_language.lower()
+    navigator_language = page.evaluate("navigator.language")
+    logger.info("Windows display language: %s", display_language)
+    logger.info("navigator.language: %s", navigator_language)
+    logger.info("navigator.languages: %s", page.evaluate("navigator.languages"))
+    logger.info("msedgewebview2.exe browser command line: %s", command_line)
+    check(
+        f"--lang={expected}" in command_line.lower(),
+        f"WebView2 was not started with --lang={display_language}",
+    )
+    check(
+        navigator_language.lower() == expected,
+        f"navigator.language {navigator_language!r} is not {display_language!r}",
+    )
+
+    response = page.reload()
+    accept_language = response.request.all_headers().get("accept-language", "")
+    logger.info("accept-language: %s", accept_language)
+    check(
+        first_language_tag(accept_language).lower() == expected,
+        f"accept-language {accept_language!r} does not start with {display_language!r}",
+    )
+
 
 
 def watch_print_previews(browser):
@@ -303,7 +349,7 @@ def run_smoke_test():
         with sync_playwright() as p:
             browser = p.chromium.connect_over_cdp(cdp_url)
             page = wait_until(lambda: first_page(browser), "WebView2 opened no page")
-            check_page(page)
+            check_page(page, command_line)
             check_print_preview(page, watch_print_previews(browser))
         ui_log = read_ui_log_since(log_sizes)
         errors = [
