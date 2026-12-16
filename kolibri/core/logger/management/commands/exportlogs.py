@@ -18,6 +18,7 @@ from kolibri.core.logger.models import GenerateCSVLogRequest
 from kolibri.core.logger.tasks import log_exports_cleanup
 from kolibri.core.tasks.management.base import AsyncCommand
 from kolibri.core.tasks.utils import get_current_job
+from kolibri.core.utils.csv import get_csv_export_filepath
 from kolibri.utils.time_utils import local_now
 
 logger = logging.getLogger(__name__)
@@ -136,8 +137,8 @@ class Command(AsyncCommand):
 
             log_info = classes_info[log_type]
 
-            filename = log_info["filename"].format(
-                facility.name, facility.id[:4], start_date[:10], end_date[:10]
+            filename = get_csv_export_filepath(
+                facility.name, facility.id, log_type, start_date, end_date
             )
 
             storage_filepath = None

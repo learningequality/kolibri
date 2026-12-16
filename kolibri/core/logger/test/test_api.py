@@ -21,9 +21,6 @@ from kolibri.core.auth.constants import user_kinds
 from kolibri.core.auth.models import Classroom
 from kolibri.core.auth.test.helpers import provision_device
 from kolibri.core.auth.test.test_api import FacilityFactory
-from kolibri.core.auth.utils.bulk_export import (
-    CSV_EXPORT_FILENAMES as USER_CSV_EXPORT_FILENAMES,
-)
 from kolibri.core.content.models import ChannelMetadata
 from kolibri.core.content.models import ContentNode
 from kolibri.core.device.models import DevicePermissions
@@ -31,6 +28,7 @@ from kolibri.core.logger.csv_export import labels
 from kolibri.core.logger.tasks import get_filepath
 from kolibri.core.logger.tasks import log_exports_cleanup
 from kolibri.core.storage import private_storage
+from kolibri.core.utils.csv import get_csv_export_filepath
 from kolibri.core.utils.csv import open_csv_for_reading
 from kolibri.utils.time_utils import local_now
 
@@ -90,6 +88,29 @@ class ContentSummaryLogCSVExportTestCase(APITestCase):
                 log_type="summary", facility=self.facility.id
             ).exists()
         )
+
+    @mock.patch.object(log_exports_cleanup, "enqueue", return_value=None)
+    def test_local_export_sanitizes_facility_name(self, mock_enqueue):
+        self.facility.name = "../../sweepfac"
+        self.facility.save()
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with mock.patch(
+                "kolibri.core.logger.management.commands.exportlogs.os.getcwd",
+                return_value=tmpdir,
+            ):
+                call_command(
+                    "exportlogs",
+                    log_type="summary",
+                    overwrite=True,
+                    start_date=self.start_date,
+                    end_date=self.end_date,
+                )
+            self.assertEqual(
+                os.listdir(tmpdir),
+                [
+                    f"sweepfac_{self.facility.id[:4]}_content_summary_logs_from_{self.start_date[:10]}_to_{self.end_date[:10]}.csv"
+                ],
+            )
 
     def test_csv_download_deleted_content(self):
         expected_count = ContentSummaryLog.objects.count()
@@ -230,8 +251,8 @@ class ContentSummaryLogCSVExportTestCase(APITestCase):
             log_request.selected_start_date.strftime(date_format),
             log_request.selected_end_date.strftime(date_format),
         )
-        expected_users_csv_file_path = USER_CSV_EXPORT_FILENAMES["user"].format(
-            self.facility.name, self.facility.id[:4]
+        expected_users_csv_file_path = get_csv_export_filepath(
+            self.facility.name, self.facility.id, "user"
         )
         assert os.path.basename(expected_file_path) in files_uploaded
         assert os.path.basename(expected_users_csv_file_path) in files_uploaded
@@ -413,8 +434,8 @@ class ContentSessionLogCSVExportTestCase(APITestCase):
             log_request.selected_start_date.strftime(date_format),
             log_request.selected_end_date.strftime(date_format),
         )
-        expected_users_csv_file_path = USER_CSV_EXPORT_FILENAMES["user"].format(
-            self.facility.name, self.facility.id[:4]
+        expected_users_csv_file_path = get_csv_export_filepath(
+            self.facility.name, self.facility.id, "user"
         )
         assert os.path.basename(expected_file_path) in files_uploaded
         assert os.path.basename(expected_users_csv_file_path) in files_uploaded

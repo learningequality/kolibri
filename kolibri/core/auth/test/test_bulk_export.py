@@ -1,5 +1,7 @@
 import csv
+import os
 import tempfile
+from unittest import mock
 
 from django.test import override_settings
 from django.test import TestCase
@@ -8,6 +10,7 @@ from django.utils import translation
 from kolibri.core.auth.constants import role_kinds
 from kolibri.core.auth.constants.demographics import NOT_SPECIFIED
 from kolibri.core.auth.errors import BulkUserExportError
+from kolibri.core.auth.models import Facility
 from kolibri.core.utils.csv import open_csv_for_reading
 
 from ..utils import bulk_export as b
@@ -136,6 +139,17 @@ class UserExportTestCase(TestCase):
                 assert row[b.labels["kind"]] == "FACILITY_COACH"
             elif row[b.labels["username"]] in assignable_coaches:
                 assert row[b.labels["kind"]] == "CLASS_COACH"
+
+    def test_unsafe_facility_name_writes_in_working_directory(self):
+        facility = Facility.objects.create(name="../../sweepfac")
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with mock.patch(
+                "kolibri.core.auth.utils.bulk_export.os.getcwd", return_value=tmpdir
+            ):
+                b.BulkUserExportManager(facility_id=facility.id).run()
+            self.assertEqual(
+                os.listdir(tmpdir), [f"sweepfac_{facility.id[:4]}_users.csv"]
+            )
 
     def test_failed_export_restores_language(self):
         _, existing_file = tempfile.mkstemp(suffix=".csv")

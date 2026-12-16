@@ -4,9 +4,11 @@ Also tests whether the users with permissions can create logs.
 """
 
 import datetime
+import re
 import uuid
 from typing import ClassVar
 from unittest import mock
+from urllib.parse import unquote
 from wsgiref.util import setup_testing_defaults
 
 import pytz
@@ -20,16 +22,13 @@ from rest_framework.test import APITestCase
 from kolibri.core.auth.test.helpers import DUMMY_PASSWORD
 from kolibri.core.auth.test.helpers import provision_device
 from kolibri.core.auth.test.test_api import FacilityFactory
-from kolibri.core.auth.utils.bulk_export import (
-    CSV_EXPORT_FILENAMES as USER_CSV_EXPORT_FILENAMES,
-)
-from kolibri.core.logger.csv_export import CSV_EXPORT_FILENAMES
 from kolibri.core.logger.models import GenerateCSVLogRequest
 from kolibri.core.logger.tasks import log_exports_cleanup
 from kolibri.core.logger.test.factory_logger import ContentSessionLogFactory
 from kolibri.core.logger.test.factory_logger import ContentSummaryLogFactory
 from kolibri.core.logger.test.factory_logger import FacilityUserFactory
 from kolibri.core.storage import private_storage
+from kolibri.core.utils.csv import get_csv_export_filepath
 from kolibri.deployment.default.wsgi import application
 from kolibri.utils.time_utils import utc_now
 
@@ -132,6 +131,7 @@ class ContentSummaryLogCSVExportTestCase(APITestCase):
             )
         )
         self.assertEqual(response.status_code, 200)
+        response.close()
 
 
 class ContentSessionLogCSVExportTestCase(APITestCase):
@@ -221,6 +221,7 @@ class ContentSessionLogCSVExportTestCase(APITestCase):
             )
         )
         self.assertEqual(response.status_code, 200)
+        response.close()
 
 
 class UserCSVExportTestCase(APITestCase):
@@ -285,6 +286,7 @@ class UserCSVExportTestCase(APITestCase):
             )
         )
         self.assertEqual(response.status_code, 200)
+        response.close()
 
     def test_csv_not_served_as_media(self):
         self.client.login(
@@ -300,9 +302,7 @@ class UserCSVExportTestCase(APITestCase):
         )
         self.assertEqual(download.status_code, 200)
 
-        filename = USER_CSV_EXPORT_FILENAMES["user"].format(
-            self.facility.name, self.facility.id[:4]
-        )
+        filename = get_csv_export_filepath(self.facility.name, self.facility.id, "user")
         status = wsgi_get_status(settings.MEDIA_URL + filename)
         self.assertEqual(status, 404)
 
@@ -368,11 +368,12 @@ class FacilityCSVViewsInputValidationTestCase(APITestCase):
             selected_start_date=utc_now(),
             selected_end_date=utc_now(),
         )
-        filename = CSV_EXPORT_FILENAMES["summary"].format(
+        filename = get_csv_export_filepath(
             self.facility.name,
-            self.facility.id[:4],
-            log_request.selected_start_date.isoformat()[:10],
-            log_request.selected_end_date.isoformat()[:10],
+            self.facility.id,
+            "summary",
+            log_request.selected_start_date,
+            log_request.selected_end_date,
         )
         saved_filename = private_storage.save(filename, ContentFile(b""))
         self.addCleanup(private_storage.delete, saved_filename)
@@ -381,3 +382,102 @@ class FacilityCSVViewsInputValidationTestCase(APITestCase):
         response = self._get("exportedcsvinfo", facility_id="")
         self.assertEqual(response.status_code, 200)
         self.assertIsNotNone(response.json()["summary"])
+
+
+class CSVDownloadFilenameTestCase(APITestCase):
+    databases = "__all__"
+
+    @classmethod
+    def setUpTestData(cls):
+        provision_device()
+
+    @staticmethod
+    def filename_from_disposition(disposition):
+        # Django sends filename*=utf-8''... for non-ASCII names and a quoted
+        # filename for ASCII ones (RFC 6266).
+        match = re.search(r"filename\*=utf-8''([^;]+)", disposition)
+        if match:
+            return unquote(match.group(1))
+        match = re.search(r'filename="([^"]*)"', disposition)
+        return match.group(1) if match else None
+
+    def create_facility_with_admin(self, name):
+        facility = FacilityFactory.create(name=name)
+        admin = FacilityUserFactory.create(facility=facility)
+        facility.add_admin(admin)
+        self.client.login(
+            username=admin.username,
+            password=DUMMY_PASSWORD,
+            facility=facility,
+        )
+        return facility
+
+    def download(self, csv_type, facility):
+        return self.client.get(
+            reverse(
+                "kolibri:kolibri.plugins.facility:download_csv_file",
+                kwargs={"csv_type": csv_type, "facility_id": facility.id},
+            )
+        )
+
+    def test_user_csv_content_disposition(self):
+        cases = [
+            ("../../x", "x"),
+            ("शाला", "शाला"),
+            ("Semi; colon", "Semi; colon"),
+            ("Two words", "Two words"),
+            ("Line\nBreak", "LineBreak"),
+        ]
+        for facility_name, expected_name in cases:
+            with self.subTest(facility_name=facility_name):
+                facility = self.create_facility_with_admin(facility_name)
+                call_command(
+                    "bulkexportusers",
+                    facility=facility.id,
+                    use_storage=True,
+                    overwrite=True,
+                )
+                exported = get_csv_export_filepath(facility.name, facility.id, "user")
+                self.addCleanup(private_storage.delete, exported)
+
+                response = self.download("user", facility)
+                try:
+                    self.assertEqual(response.status_code, 200)
+                    disposition = response.headers["Content-Disposition"]
+                    self.assertTrue(disposition.startswith("attachment;"))
+                    self.assertEqual(
+                        self.filename_from_disposition(disposition),
+                        f"{expected_name}_{facility.id[:4]}_users.csv",
+                    )
+                finally:
+                    response.close()
+
+    @mock.patch.object(log_exports_cleanup, "enqueue", return_value=None)
+    def test_log_csv_content_disposition_for_unsafe_facility_name(self, mock_enqueue):
+        facility = self.create_facility_with_admin("../../x")
+        start = datetime.datetime(2020, 10, 21, tzinfo=pytz.UTC).isoformat()
+        end = utc_now().isoformat()
+        call_command(
+            "exportlogs",
+            log_type="summary",
+            facility=facility.id,
+            use_storage=True,
+            overwrite=True,
+            start_date=start,
+            end_date=end,
+        )
+        exported = get_csv_export_filepath(
+            facility.name, facility.id, "summary", start, end
+        )
+        self.addCleanup(private_storage.delete, exported)
+
+        response = self.download("summary", facility)
+        try:
+            self.assertEqual(response.status_code, 200)
+            disposition = response.headers["Content-Disposition"]
+            self.assertTrue(disposition.startswith("attachment;"))
+            self.assertTrue(
+                self.filename_from_disposition(disposition).startswith("x_")
+            )
+        finally:
+            response.close()

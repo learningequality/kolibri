@@ -2,23 +2,20 @@ from django.core.management import call_command
 from rest_framework import serializers
 
 from kolibri.core.auth.models import Facility
-from kolibri.core.auth.utils.bulk_export import (
-    CSV_EXPORT_FILENAMES as USER_CSV_EXPORT_FILENAMES,
-)
-from kolibri.core.logger.csv_export import CSV_EXPORT_FILENAMES
 from kolibri.core.logger.models import GenerateCSVLogRequest
 from kolibri.core.storage import private_storage
 from kolibri.core.tasks.decorators import register_task
 from kolibri.core.tasks.permissions import IsAdminForJob
 from kolibri.core.tasks.validation import JobValidator
+from kolibri.core.utils.csv import get_csv_export_filepath
 
 LOGS_CLEANUP_JOB_ID = "18"
 
 
 def get_filepath(log_type, facility_id, start_date, end_date):
     facility = Facility.objects.get(id=facility_id)
-    return CSV_EXPORT_FILENAMES[log_type].format(
-        facility.name, facility.id[:4], start_date[:10], end_date[:10]
+    return get_csv_export_filepath(
+        facility.name, facility.id, log_type, start_date, end_date
     )
 
 
@@ -47,11 +44,9 @@ def get_valid_users_csv_filenames():
     based on the objects stored in Facility.
     """
     valid_filenames_set = set()
-    facilities = Facility.objects.values("id", "name").all()
-    for facility in facilities:
-        file_name = USER_CSV_EXPORT_FILENAMES["user"].format(
-            facility["name"], facility["id"][:4]
-        )
+    facilities = Facility.objects.values_list("id", "name").all()
+    for facility_id, facility_name in facilities:
+        file_name = get_csv_export_filepath(facility_name, facility_id, "user")
         valid_filenames_set.add(file_name)
     return valid_filenames_set
 
