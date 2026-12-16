@@ -33,6 +33,7 @@ from kolibri.core.auth.permissions import KolibriAuthPermissions
 from kolibri.core.auth.permissions import KolibriAuthPermissionsFilter
 from kolibri.core.auth.serializers import AssignableCollectionField
 from kolibri.core.auth.serializers import consolidate_assignments
+from kolibri.core.auth.serializers import validate_classroom_assignments
 from kolibri.core.auth.utils.users import create_adhoc_group_for_learners
 from kolibri.core.content.models import ChannelMetadata
 from kolibri.core.content.models import ContentNode
@@ -149,6 +150,7 @@ class CourseSessionSerializer(ModelSerializer):
     def validate(self, attrs):
         # first condition is for creating object, second is for updating
         collection = attrs.get("collection") or self.instance.collection
+        validate_classroom_assignments(collection, attrs.get("assignments", []))
 
         if self.initial_data.get("learner_ids") and (
             len(self.initial_data["learner_ids"])

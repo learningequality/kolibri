@@ -10,9 +10,7 @@ module.exports = ({ mode = 'development', hot = false, cache = false, transpile 
 
   // Have to pass this option to prevent complaints about empty exports:
   // https://github.com/vuejs/vue-loader/issues/1742#issuecomment-715294278
-  const cssInsertionLoader = hot
-    ? require.resolve('style-loader')
-    : { loader: MiniCssExtractPlugin.loader, options: { esModule: false } };
+  const cssInsertionLoader = { loader: MiniCssExtractPlugin.loader, options: { esModule: false } };
 
   const base_dir = path.join(__dirname, '..');
 

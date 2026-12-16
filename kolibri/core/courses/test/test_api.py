@@ -15,6 +15,8 @@ from kolibri.core.auth.models import Classroom
 from kolibri.core.auth.models import Facility
 from kolibri.core.auth.models import FacilityUser
 from kolibri.core.auth.models import LearnerGroup
+from kolibri.core.auth.test.helpers import create_collections_outside_classroom
+from kolibri.core.auth.test.helpers import create_superuser
 from kolibri.core.auth.test.helpers import KolibriAPITestCase as APITestCase
 from kolibri.core.auth.test.helpers import provision_device
 from kolibri.core.content.models import ChannelMetadata
@@ -236,11 +238,11 @@ class CourseSessionAPITestCase(APITestCase):
         )
         self.assertEqual(assignment.collection_id, group.id)
 
-    def post_course_session_assigned_to(self, collection):
+    def post_course_session_assigned_to(self, collection, session_collection=None):
         return self.client.post(
             reverse("kolibri:core:coursesession-list"),
             {
-                "collection": self.classroom.id,
+                "collection": (session_collection or self.classroom).id,
                 "course": self.course.id,
                 "assignments": [collection.id],
             },
@@ -302,6 +304,66 @@ class CourseSessionAPITestCase(APITestCase):
                 collection=other_classroom
             ).exists()
         )
+
+    def assertCourseSessionAssignmentRefused(self, collection, session_collection=None):
+        count = models.CourseSession.objects.count()
+        response = self.post_course_session_assigned_to(collection, session_collection)
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data[0]["metadata"]["field"], "assignments")
+        self.assertEqual(models.CourseSession.objects.count(), count)
+
+    def test_logged_in_admin_course_session_create_with_assignment_outside_classroom(
+        self,
+    ):
+        self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
+        for name, collection in create_collections_outside_classroom(
+            self.facility
+        ).items():
+            with self.subTest(name):
+                self.assertCourseSessionAssignmentRefused(collection)
+
+    def test_logged_in_admin_course_session_update_with_assignment_outside_classroom(
+        self,
+    ):
+        self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
+        for name, collection in create_collections_outside_classroom(
+            self.facility
+        ).items():
+            with self.subTest(name):
+                response = self.client.patch(
+                    reverse(
+                        "kolibri:core:coursesession-detail",
+                        kwargs={"pk": self.courseSession.id},
+                    ),
+                    {"assignments": [collection.id]},
+                    format="json",
+                )
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.data[0]["metadata"]["field"], "assignments")
+                self.assertFalse(
+                    models.CourseSessionAssignment.objects.filter(
+                        course_session=self.courseSession, collection=collection
+                    ).exists()
+                )
+
+    def test_logged_in_admin_facility_course_session_assignments_refused(self):
+        self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
+        for collection in (self.facility, self.classroom):
+            with self.subTest(collection.name):
+                self.assertCourseSessionAssignmentRefused(collection, self.facility)
+
+    def test_superuser_course_session_create_with_other_facility_classroom_assignment(
+        self,
+    ):
+        superuser = create_superuser(self.facility)
+        self.client.login(
+            username=superuser.username,
+            password=DUMMY_PASSWORD,
+            facility=self.facility,
+        )
+        other_facility = Facility.objects.create(name="Other")
+        other_classroom = Classroom.objects.create(name="Other", parent=other_facility)
+        self.assertCourseSessionAssignmentRefused(other_classroom)
 
     def test_logged_in_admin_course_session_create_with_adhoc_group_assignment(self):
         self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
