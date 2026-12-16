@@ -2286,7 +2286,7 @@ class ImportContentTestCase(TestCase):
         ).run()
 
         self.assertEqual(
-            get_import_export_mock.call_args.args[1], {str(self.c2c1_node_id)}
+            get_import_export_mock.call_args[0][1], {str(self.c2c1_node_id)}
         )
 
     def test_local_import_with_manifest_option_with_byte_order_mark(
@@ -2308,7 +2308,7 @@ class ImportContentTestCase(TestCase):
         )
 
         self.assertEqual(
-            get_import_export_mock.call_args.args[1], {str(self.c2c1_node_id)}
+            get_import_export_mock.call_args[0][1], {str(self.c2c1_node_id)}
         )
 
     def test_local_import_with_detected_manifest_file_and_unlisted_channel(
