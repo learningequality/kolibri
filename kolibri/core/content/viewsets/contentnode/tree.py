@@ -29,34 +29,18 @@ NUM_CHILDREN = 12
 NUM_GRANDCHILDREN_PER_CHILD = 12
 
 
+class TreeQueryParamsSerializer(serializers.Serializer):
+    depth = serializers.IntegerField(min_value=1, max_value=2, default=2)
+    # Named next__gt, not lft__gt: lft__gt is a contentnode_filter_fields
+    # entry, so the filterset would consume the cursor as a filter.
+    # max_value is the safe range of lft's PositiveIntegerField, so an
+    # oversized cursor is a 400 here rather than an OverflowError in SQLite.
+    next__gt = serializers.IntegerField(
+        min_value=1, max_value=2147483647, required=False
+    )
+
+
 class TreeQueryMixin:
-    def validate_and_return_params(self, request):
-        depth = request.query_params.get("depth", 2)
-        # Named next__gt, not lft__gt: lft__gt is a contentnode_filter_fields
-        # entry, so the filterset would consume the cursor as a filter.
-        next__gt = request.query_params.get("next__gt")
-
-        try:
-            depth = int(depth)
-            if depth < 1 or depth > 2:
-                raise ValueError
-        except ValueError as e:
-            raise serializers.ValidationError(
-                "Depth query parameter must have the value 1 or 2"
-            ) from e
-
-        if next__gt is not None:
-            try:
-                next__gt = int(next__gt)
-                if next__gt < 1:
-                    raise ValueError
-            except ValueError as e:
-                raise serializers.ValidationError(
-                    "next__gt query parameter must be a positive integer if specified"
-                ) from e
-
-        return depth, next__gt
-
     def _get_gc_by_parent(self, qs, child_ids):
         # Use this to keep track of how many grand children we have accumulated per child of the parent node
         gc_by_parent = defaultdict(list)
@@ -106,7 +90,10 @@ class TreeQueryMixin:
         except ValueError as e:
             raise Http404 from e
 
-        depth, next__gt = self.validate_and_return_params(request)
+        serializer = TreeQueryParamsSerializer(data=request.query_params)
+        serializer.is_valid(raise_exception=True)
+        depth = serializer.validated_data["depth"]
+        next__gt = serializer.validated_data.get("next__gt")
 
         child_ids = self.get_child_ids(base_qs, pk, next__gt)
 

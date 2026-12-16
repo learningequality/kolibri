@@ -543,34 +543,30 @@ class ContentNodeAPIBase:
     def test_contentnode_tree_invalid_depth(self):
         root = content.ContentNode.objects.get(title="root")
         for depth in ("abc", "1.5", "0", "3"):
-            response = self.client.get(
-                reverse(
-                    "kolibri:core:contentnode_tree-detail",
-                    kwargs={"pk": root.id},
+            with self.subTest(depth=depth):
+                response = self.client.get(
+                    reverse(
+                        "kolibri:core:contentnode_tree-detail",
+                        kwargs={"pk": root.id},
+                    )
+                    + f"?depth={depth}"
                 )
-                + f"?depth={depth}"
-            )
-            self.assertEqual(response.status_code, 400)
-            self.assertEqual(
-                response.json(),
-                ["Depth query parameter must have the value 1 or 2"],
-            )
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(set(response.json()), {"depth"})
 
     def test_contentnode_tree_invalid_next__gt(self):
         root = content.ContentNode.objects.get(title="root")
-        for next__gt in ("abc", "1.5", "0", "-1"):
-            response = self.client.get(
-                reverse(
-                    "kolibri:core:contentnode_tree-detail",
-                    kwargs={"pk": root.id},
+        for next__gt in ("abc", "1.5", "0", "-1", "99999999999999999999"):
+            with self.subTest(next__gt=next__gt):
+                response = self.client.get(
+                    reverse(
+                        "kolibri:core:contentnode_tree-detail",
+                        kwargs={"pk": root.id},
+                    )
+                    + f"?next__gt={next__gt}"
                 )
-                + f"?next__gt={next__gt}"
-            )
-            self.assertEqual(response.status_code, 400)
-            self.assertEqual(
-                response.json(),
-                ["next__gt query parameter must be a positive integer if specified"],
-            )
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(set(response.json()), {"next__gt"})
 
     @unittest.skipIf(
         settings.DATABASES["default"]["ENGINE"] == "django.db.backends.postgresql",
