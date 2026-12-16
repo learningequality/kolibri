@@ -16,7 +16,6 @@ import { toValue, useEventListener, useMutationObserver } from '@vueuse/core';
 import { createTranslator, currentLanguage, isRtl } from 'kolibri/utils/i18n';
 import { coreStrings } from 'kolibri/uiText/commonCoreStrings';
 import { error } from 'kolibri/utils/appError';
-import { metaInfoComponents } from './internal/metaInfoTracker';
 
 const { errorPageTitle$ } = createTranslator('PageTitleStrings', {
   errorPageTitle: {
@@ -94,11 +93,8 @@ export function usePageHeading(container, hiddenHeading) {
 }
 
 // watch() reads its sources at import, before i18nSetup() resolves, so they must not translate.
-// Not immediate: the server-rendered site title, or vue-meta's, stands until a page registers.
-watch([innermostParts, showsErrorTitle, metaInfoComponents], ([parts, isError, metaInfoCount]) => {
-  if (metaInfoCount) {
-    return;
-  }
+// Not immediate: the server-rendered site title stands until a page registers.
+watch([innermostParts, showsErrorTitle], ([parts, isError]) => {
   document.title = formatDocumentTitle(isError ? [errorPageTitle$()] : parts);
 });
 
