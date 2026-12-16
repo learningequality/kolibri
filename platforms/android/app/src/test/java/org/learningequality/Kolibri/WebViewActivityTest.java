@@ -1235,7 +1235,7 @@ public class WebViewActivityTest {
   /** The script a restore to {@code url} injects, guard and all. */
   private static String restoreScript(String url) {
     String quoted = JSONObject.quote(url);
-    return RESTORE_GUARD + quoted + ") location.replace(" + quoted + ");";
+    return RESTORE_GUARD + quoted + ") { location.replace(" + quoted + "); location.reload(); }";
   }
 
   private void assertCovered() {

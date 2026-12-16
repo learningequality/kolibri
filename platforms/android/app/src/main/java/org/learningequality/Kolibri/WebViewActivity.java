@@ -435,9 +435,16 @@ public class WebViewActivity extends AppCompatActivity {
               // Guarded on the live location, which `url` cannot speak for: the page's router may
               // reach the saved route between this load finishing and the script running, and
               // replacing a route with itself makes vue-router reject the navigation.
+              // Reloaded because vue-router 3.6 drops a hash change made before its first route
+              // resolves, then writes that route back over it.
               String quoted = JSONObject.quote(restoreUrl);
               view.evaluateJavascript(
-                  "if (location.href !== " + quoted + ") location.replace(" + quoted + ");", null);
+                  "if (location.href !== "
+                      + quoted
+                      + ") { location.replace("
+                      + quoted
+                      + "); location.reload(); }",
+                  null);
             }
             backNavigationCallback.setEnabled(view.canGoBack());
           }
