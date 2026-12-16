@@ -1,0 +1,72 @@
+name: Keyboard layout check (temporary, #16092)
+on:
+  pull_request:
+    paths:
+      - .github/workflows/keyboard_layout_check.yml
+      - .github/keyboard_layout_check/**
+permissions:
+  contents: read
+jobs:
+  layouts:
+    name: ${{ matrix.runs-on }} layouts
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows
+            runs-on: windows-latest
+          - platform: macos
+            runs-on: macos-15-intel
+          - platform: macos
+            runs-on: macos-15
+    runs-on: ${{ matrix.runs-on }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Add the Windows layouts to the user's language list
+        if: matrix.platform == 'windows'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $list = Get-WinUserLanguageList
+          $tips = @(
+            @('fa-IR', '0429:00050429'), @('fa-IR', '0429:00000429'), @('ps-AF', '0463:00000463'),
+            @('ur-PK', '0420:00000420'), @('ar-SA', '0401:00000401'), @('el-GR', '0408:00000408')
+          )
+          foreach ($tip in $tips) {
+            if (-not ($list | Where-Object LanguageTag -eq $tip[0])) { $list.Add($tip[0]) }
+            $language = $list | Where-Object LanguageTag -eq $tip[0]
+            if ($language.InputMethodTips -notcontains $tip[1]) { $language.InputMethodTips.Add($tip[1]) }
+          }
+          Set-WinUserLanguageList $list -Force
+          Get-WinUserLanguageList | Format-List LanguageTag, InputMethodTips
+      - name: Clear Firefox's quarantine flag
+        if: matrix.platform == 'macos'
+        run: xattr -dr com.apple.quarantine /Applications/Firefox.app || true
+      - name: Record keydown events
+        run: python .github/keyboard_layout_check/${{ matrix.platform }}.py keyboard-layout-results
+      - name: Screenshot the desktop
+        if: always() && matrix.platform == 'macos'
+        run: screencapture -x keyboard-layout-results/desktop.png || true
+      - name: Screenshot the desktop
+        if: always() && matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $image = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+          [System.Drawing.Graphics]::FromImage($image).CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+          New-Item -ItemType Directory -Force keyboard-layout-results | Out-Null
+          $image.Save("keyboard-layout-results/desktop.png")
+      - name: Write summary
+        if: always()
+        shell: bash
+        run: cat keyboard-layout-results/summary.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: keyboard-layout-results-${{ matrix.runs-on }}
+          path: keyboard-layout-results/

@@ -398,7 +398,7 @@
         // MathInput also presses physical keys on keyup, even when its item is read-only.
         // Stopping the event before React's root listener keeps it from pressing the key.
         const handled = interactive.value
-          ? handleKeyboardEvent(event, lang.value?.id)
+          ? handleKeyboardEvent(event, lang.value?.id, divideLabel.value)
           : event.type === 'keyup';
         if (handled) {
           event.stopPropagation();
