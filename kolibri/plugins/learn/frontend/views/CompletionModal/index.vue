@@ -8,6 +8,7 @@
       class="modal-overlay"
       role="presentation"
       @keyup.esc.stop="emitCloseEvent"
+      @keydown.enter="enterPressedInModal = true"
       @keyup.enter="goToNextContentNode"
     >
       <div
@@ -15,6 +16,7 @@
         class="modal"
         :tabindex="0"
         role="dialog"
+        aria-modal="true"
         aria-labelledby="modal-title"
         :style="[modalSizeStyles, { background: 'var(--tokens-surface)' }]"
       >
@@ -150,12 +152,14 @@
 
 <script>
 
+  import { ref } from 'vue';
   import useKResponsiveWindow from 'kolibri-design-system/lib/composables/useKResponsiveWindow';
   import UiAlert from 'kolibri-design-system/lib/keen/UiAlert';
   import { MaxPointsPerContent } from 'kolibri/constants';
   import ContentNodeResource from 'kolibri-common/apiResources/ContentNodeResource';
   import commonCoreStrings from 'kolibri/uiText/commonCoreStrings';
   import useUser from 'kolibri/composables/useUser';
+  import useReturnFocusOnUnmount from 'kolibri-common/composables/useReturnFocusOnUnmount';
   import { currentDeviceData } from '../../composables/useDevices';
   import useDeviceSettings from '../../composables/useDeviceSettings';
   import useLearnerResources from '../../composables/useLearnerResources';
@@ -183,6 +187,10 @@
     },
     mixins: [commonLearnStrings, commonCoreStrings],
     setup() {
+      const modal = ref(null);
+      // The modal-fade leave transition keeps this dialog, and the focus inside it,
+      // in the document until the fade ends.
+      useReturnFocusOnUnmount(modal);
       const { canAccessUnassignedContent } = useDeviceSettings();
       const { fetchLesson } = useLearnerResources();
       const { genContentLinkKeepCurrentBackLink } = useContentLink();
@@ -190,6 +198,7 @@
       const { windowBreakpoint, windowHeight, windowWidth } = useKResponsiveWindow();
       const { hasRole } = useUser();
       return {
+        modal,
         baseurl,
         canAccessUnassignedContent,
         fetchLesson,
@@ -233,9 +242,6 @@
     },
     data() {
       return {
-        // where the focus was before opening the modal
-        // so we can return it back after it's closed
-        lastFocus: null,
         /**
          * If there is at least one resource in this array
          * of recommended resources, "You may find helpful"
@@ -250,6 +256,7 @@
          */
         nextContentNode: null,
         loading: true,
+        enterPressedInModal: false,
       };
     },
     computed: {
@@ -331,27 +338,25 @@
       }
       Promise.all(promises).then(() => {
         this.loading = false;
+        this.$nextTick(() => {
+          if (document.activeElement === this.$refs.modal) {
+            this.focusFirstEl();
+          }
+        });
       });
-    },
-    beforeMount() {
-      this.lastFocus = document.activeElement;
     },
     mounted() {
       // Remove scrollbars from the <html> tag, so user's can't scroll while modal is open
       window.document.documentElement.style['overflow'] = 'hidden';
       this.$nextTick(() => {
-        this.focusFirstEl();
+        this.focusModal();
       });
+      window.addEventListener('focus', this.focusElementTest, true);
     },
     destroyed() {
       // Restore scrollbars to <html> tag
       window.document.documentElement.style['overflow'] = '';
-      // Wait for events to finish propagating before changing the focus.
-      // Otherwise the `lastFocus` item receives events such as 'enter'.
-      // (setTimeout(fn, 0) will execute the next event cycle, as soon as the main thread stack
-      // is empty, not immediately. See note in
-      // https://developer.mozilla.org/en-US/docs/Learn/JavaScript/Asynchronous/Timeouts_and_intervals#settimeout)
-      window.setTimeout(() => this.lastFocus.focus());
+      window.removeEventListener('focus', this.focusElementTest, true);
     },
     methods: {
       focusLastEl() {
@@ -399,7 +404,9 @@
         this.$emit('close');
       },
       goToNextContentNode() {
-        this.$router.push(this.nextContentNodeRoute);
+        if (this.enterPressedInModal && this.nextContentNode) {
+          this.$router.push(this.nextContentNodeRoute);
+        }
       },
       /**
        * Handles focus events to trap focus within the modal when appropriate.
@@ -433,11 +440,16 @@
           this.focusModal();
         }
       },
+      focusModal() {
+        this.$refs.modal.focus();
+      },
       focusFirstEl() {
         if (this.nextContentNode && this.$refs.nextContentNodeSection) {
           this.$refs.nextContentNodeSection.getButtonRef().$el.focus();
         } else if (this.$refs.staySection) {
           this.$refs.staySection.getButtonRef().$el.focus();
+        } else {
+          this.focusLastEl();
         }
       },
     },
