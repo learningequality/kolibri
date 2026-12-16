@@ -26,7 +26,6 @@
     "kolibri-logging": "workspace:*",
     "regenerator-runtime": "^0.14.1",
     "vue": "catalog:",
-    "vue-meta": "catalog:",
     "vue-router": "catalog:",
     "vuex": "catalog:",
     "web-streams-polyfill": "catalog:"
