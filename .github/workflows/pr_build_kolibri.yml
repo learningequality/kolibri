@@ -254,7 +254,7 @@ jobs:
     name: Windows EXE smoke test
     needs: exe
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7.0.1
       - name: Download Windows installer
@@ -265,6 +265,24 @@ jobs:
       - name: Run smoke test
         shell: bash
         run: ./platforms/desktop-app/scripts/smoke_test_windows.sh "./artifacts/${{ needs.exe.outputs.exe-file-name }}"
+      - name: Install Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Install Playwright and Pillow
+        run: pip install "playwright<2" Pillow
+      - name: Check the app window
+        shell: bash
+        env:
+          SCREENSHOT_PATH: ${{ runner.temp }}/windows_smoke_test_screenshot.png
+        run: python platforms/desktop-app/scripts/smoke_test_windows_ui.py
+      - name: Upload screenshot
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows_smoke_test_screenshot
+          path: ${{ runner.temp }}/windows_smoke_test_screenshot.png
+          if-no-files-found: ignore
   flatpak_smoke_test:
     name: Flatpak smoke test
     needs: flatpak
