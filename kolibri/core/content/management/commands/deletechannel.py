@@ -3,13 +3,14 @@ import logging
 from django.core.management.base import BaseCommand
 
 from kolibri.core.content.utils.content_delete import delete_content
+from kolibri.utils.uuids import uuid_arg
 
 logger = logging.getLogger(__name__)
 
 
 class Command(BaseCommand):
     def add_arguments(self, parser):
-        parser.add_argument("channel_id", type=str)
+        parser.add_argument("channel_id", type=uuid_arg)
 
     def handle(self, *args, **options):
         channel_id = options["channel_id"]
