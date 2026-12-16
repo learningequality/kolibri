@@ -8,11 +8,14 @@ import threading
 import zipfile
 from collections import namedtuple
 from collections import OrderedDict
+from contextlib import closing
+from contextlib import ExitStack
 from gzip import GzipFile
 from http import HTTPStatus
 from io import BufferedIOBase
 from io import BytesIO
 from urllib.parse import parse_qs
+from urllib.parse import unquote
 from urllib.parse import urljoin
 from wsgiref.headers import Headers
 
@@ -29,6 +32,7 @@ from whitenoise.responders import StaticFile
 from whitenoise.string_utils import decode_path_info
 
 from kolibri.core.content.utils.paths import get_content_storage_file_path
+from kolibri.core.content.utils.paths import get_content_storage_remote_url
 from kolibri.core.content.zip_wsgi import add_security_headers
 from kolibri.core.content.zip_wsgi import error_page
 from kolibri.core.content.zip_wsgi import is_html_entry
@@ -502,9 +506,9 @@ class StreamingStaticFile(EndRangeStaticFile):
 class _ZipEntryHandle(BufferedIOBase):
     CHUNK_SIZE = 8192
 
-    def __init__(self, entry_file, *owned):
+    def __init__(self, entry_file, owner=None):
         self._entry_file = entry_file
-        self._owned = owned
+        self._owner = owner
         self._position = 0
 
     def read(self, size=-1):
@@ -525,8 +529,8 @@ class _ZipEntryHandle(BufferedIOBase):
 
     def close(self):
         self._entry_file.close()
-        for owned in self._owned:
-            owned.close()
+        if self._owner is not None:
+            self._owner.close()
         super().close()
 
 
@@ -574,13 +578,26 @@ def _missing_entry_message(entry, zipped_filename):
     return f'"{entry}" does not exist inside "{zipped_filename}"'
 
 
+def _peer_unavailable_message(zipped_filename, remote_baseurl):
+    return f"{zipped_filename} is either not available on the remote {remote_baseurl}, or cannot be fetched"
+
+
 class ZipEntryStaticFile(EndRangeStaticFile):
+    unavailable_errors = (FileNotFoundError,)
+
     def __init__(self, zip_path, entry, headers):
         self.zip_path = zip_path
-        with zipfile.ZipFile(zip_path) as zf:
+        with ExitStack() as stack:
+            zf = self.open_zip(stack)
             self.info = zf.getinfo(entry)
             self.html = parse_html(zf.read(self.info)) if is_html_entry(entry) else None
         super().__init__(zip_path, headers)
+
+    def open_zip(self, stack):
+        return stack.enter_context(zipfile.ZipFile(self.zip_path))
+
+    def unavailable_message(self):
+        return _missing_zip_message(os.path.basename(self.zip_path))
 
     def get_file_stats(self, path, encodings, stat_cache):
         try:
@@ -593,8 +610,9 @@ class ZipEntryStaticFile(EndRangeStaticFile):
     def open_file(self, path):
         if self.html is not None:
             return BytesIO(self.html)
-        zf = zipfile.ZipFile(path)
-        return _ZipEntryHandle(zf.open(self.info), zf)
+        with ExitStack() as stack:
+            entry_file = self.open_zip(stack).open(self.info)
+            return _ZipEntryHandle(entry_file, stack.pop_all())
 
     def get_range_response(self, range_header, base_headers, file_handle):
         if self.html is not None:
@@ -604,10 +622,47 @@ class ZipEntryStaticFile(EndRangeStaticFile):
     def get_response(self, method, request_headers):
         try:
             return super().get_response(method, request_headers)
-        except FileNotFoundError:
-            return _ZipErrorFile(
-                _missing_zip_message(os.path.basename(self.zip_path))
-            ).get_response(method, request_headers)
+        except self.unavailable_errors:
+            return _ZipErrorFile(self.unavailable_message()).get_response(
+                method, request_headers
+            )
+
+
+class PeerZipEntryStaticFile(ZipEntryStaticFile):
+    unavailable_errors = (Exception,)
+
+    def __init__(self, zip_path, entry, headers, remote_baseurl):
+        self.remote_baseurl = remote_baseurl
+        self.remote_url = get_content_storage_remote_url(
+            os.path.basename(zip_path), baseurl=remote_baseurl
+        )
+        with ExitStack() as stack:
+            # ZipFile never closes a file object it was given.
+            remote_file = stack.enter_context(
+                closing(RemoteFile(zip_path, self.remote_url))
+            )
+            self._zip = stack.enter_context(zipfile.ZipFile(remote_file))
+            super().__init__(zip_path, entry, headers)
+            self._remote = stack.pop_all()
+
+    def open_zip(self, stack):
+        return self._zip
+
+    def open_file(self, path):
+        if self.html is not None:
+            return super().open_file(path)
+        return _ZipEntryHandle(self._zip.open(self.info), self._remote.pop_all())
+
+    def get_response(self, method, request_headers):
+        try:
+            return super().get_response(method, request_headers)
+        finally:
+            self._remote.close()
+
+    def unavailable_message(self):
+        return _peer_unavailable_message(
+            os.path.basename(self.zip_path), self.remote_baseurl
+        )
 
 
 class _LRUCache:
@@ -781,7 +836,7 @@ class DynamicWhiteNoise(WhiteNoise):
         match = path_regex.match(path)
         if match is None:
             return _ZipErrorFile(f"Path not found: {path}")
-        _remote_baseurl, zipped_filename, entry = match.groups()
+        remote_baseurl, zipped_filename, entry = match.groups()
         entry = normalize_entry_path(entry)
         if method == "OPTIONS":
             accept_ranges = "none" if is_html_entry(entry) else "bytes"
@@ -793,19 +848,40 @@ class DynamicWhiteNoise(WhiteNoise):
                 )
             )
         zip_path = get_content_storage_file_path(zipped_filename)
-        if not os.path.exists(zip_path):
-            return _ZipErrorFile(_missing_zip_message(zipped_filename))
         url = f"{self.zip_content_prefix}{zipped_filename}/{entry}"
+        if not os.path.exists(zip_path):
+            if not remote_baseurl:
+                return _ZipErrorFile(_missing_zip_message(zipped_filename))
+            return self.get_peer_zip_entry_file(
+                zip_path, entry, url, unquote(remote_baseurl)
+            )
         static_file = self._dynamic_files.get(url)
         if static_file is None or static_file.zip_path != zip_path:
             try:
-                static_file = self.get_zip_entry_file(zip_path, entry, url)
+                static_file = self.get_zip_entry_file(
+                    ZipEntryStaticFile, zip_path, entry, url
+                )
             except KeyError:
                 return _ZipErrorFile(_missing_entry_message(entry, zipped_filename))
             self._dynamic_files[url] = static_file
         return static_file
 
-    def get_zip_entry_file(self, zip_path, entry, url):
+    def get_peer_zip_entry_file(self, zip_path, entry, url, remote_baseurl):
+        zipped_filename = os.path.basename(zip_path)
+        if NetworkClient.known_location_for_address(remote_baseurl) is None:
+            return _ZipErrorFile(f"{remote_baseurl} is not a known peer")
+        try:
+            return self.get_zip_entry_file(
+                PeerZipEntryStaticFile, zip_path, entry, url, remote_baseurl
+            )
+        except KeyError:
+            return _ZipErrorFile(_missing_entry_message(entry, zipped_filename))
+        except Exception:
+            return _ZipErrorFile(
+                _peer_unavailable_message(zipped_filename, remote_baseurl)
+            )
+
+    def get_zip_entry_file(self, static_file_class, zip_path, entry, url, *args):
         headers = Headers([])
         headers["Content-Type"] = (
             mimetypes.guess_type(entry)[0] or "application/octet-stream"
@@ -815,7 +891,7 @@ class DynamicWhiteNoise(WhiteNoise):
             self.add_headers_function(headers, zip_path, url)
         if is_html_entry(entry):
             headers["Accept-Ranges"] = "none"
-        return ZipEntryStaticFile(zip_path, entry, headers.items())
+        return static_file_class(zip_path, entry, headers.items(), *args)
 
     def get_dynamic_path(self, url):
         try:

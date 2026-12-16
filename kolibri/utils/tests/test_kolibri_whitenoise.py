@@ -14,6 +14,7 @@ from io import BytesIO
 from unittest.mock import MagicMock
 from unittest.mock import mock_open
 from unittest.mock import patch
+from urllib.parse import quote
 from wsgiref.util import setup_testing_defaults
 
 import pytest
@@ -841,3 +842,140 @@ class ZipEntryTestCase(TestCase):
 
         self.assertEqual(cached.body, parse_html(HTML))
         self.assertEqual(rebuilt.body, parse_html(rewritten))
+
+    def test_cached_entry_follows_zip_between_primary_and_fallback_storage(self):
+        fallback_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(fallback_dir.cleanup)
+        fallback_zip_path = get_content_storage_file_path(
+            self.filename, contentfolder=fallback_dir.name
+        )
+        os.makedirs(os.path.dirname(fallback_zip_path))
+        _write_zip(fallback_zip_path, {"text.txt": b"fallback"})
+        with override_option("Paths", "CONTENT_FALLBACK_DIRS", [fallback_dir.name]):
+            from_primary = self._get("text.txt")
+            os.remove(self.zip_path)
+            from_fallback = self._get("text.txt")
+            _write_zip(self.zip_path, {"text.txt": TEXT})
+            back_to_primary = self._get("text.txt")
+
+        self.assertEqual(from_primary.body, TEXT)
+        self.assertEqual(from_fallback.status, 200)
+        self.assertEqual(from_fallback.body, b"fallback")
+        self.assertEqual(back_to_primary.status, 200)
+        self.assertEqual(back_to_primary.body, TEXT)
+
+
+@override_option("Paths", "CONTENT_DIR", tempfile.mkdtemp())
+class PeerZipEntryTestCase(TestCase):
+    databases = "__all__"
+    peer_base_url = "http://peer.example:8080/"
+
+    def setUp(self):
+        NetworkLocation.objects.create(base_url=self.peer_base_url)
+        self.filename = f"{uuid.uuid4().hex}.zip"
+        peer_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(peer_dir.cleanup)
+        self.peer_zip_path = os.path.join(peer_dir.name, self.filename)
+        _write_zip(self.peer_zip_path, {"text.txt": TEXT, "index.html": HTML})
+        self.app = DynamicWhiteNoise(
+            _fallback_application, zip_content_prefix=ZIP_PREFIX
+        )
+
+    def _open_peer_zip(self, local_path, remote_url):
+        return open(self.peer_zip_path, "rb")
+
+    def _patch_remote_file(self, side_effect=None):
+        return patch(
+            "kolibri.utils.kolibri_whitenoise.RemoteFile",
+            side_effect=side_effect or self._open_peer_zip,
+        )
+
+    def _get(self, entry, peer=None, method="GET", **extra):
+        peer_segment = quote(peer or self.peer_base_url, safe="")
+        path = f"{ZIP_PREFIX}{peer_segment}/{self.filename}/{entry}"
+        return _request(self.app, path, method, **extra)
+
+    def test_peer_entry_serves_ranges_head_and_html(self):
+        with self._patch_remote_file():
+            get = self._get("text.txt")
+            ranged = self._get("text.txt", HTTP_RANGE="bytes=0-3")
+            head = self._get("text.txt", method="HEAD")
+            html = self._get("index.html")
+
+        self.assertEqual(get.status, 200)
+        self.assertEqual(get.body, TEXT)
+        self.assertEqual(ranged.status, 206)
+        self.assertEqual(ranged.body, TEXT[:4])
+        self.assertEqual(head.headers, get.headers)
+        self.assertEqual(head.body, b"")
+        self.assertEqual(html.body, parse_html(HTML))
+
+    def test_peer_entry_opens_remote_file_once_and_closes_it(self):
+        requests = [
+            ("text.txt", {}),
+            ("text.txt", {"method": "HEAD"}),
+            ("index.html", {}),
+            ("text.txt", {"HTTP_IF_MODIFIED_SINCE": ENTRY_LAST_MODIFIED}),
+        ]
+        opened = []
+
+        def open_peer_zip(local_path, remote_url):
+            opened.append(self._open_peer_zip(local_path, remote_url))
+            return opened[-1]
+
+        for entry, kwargs in requests:
+            with self.subTest(entry=entry, **kwargs):
+                opened.clear()
+                with self._patch_remote_file(side_effect=open_peer_zip):
+                    self._get(entry, **kwargs)
+
+                self.assertEqual(len(opened), 1)
+                self.assertTrue(opened[0].closed)
+
+    def test_unavailable_peer_zip_returns_error_page(self):
+        unavailable = "is either not available on the remote"
+        fetch_failed = OSError("peer unreachable")
+        with self._patch_remote_file(side_effect=fetch_failed):
+            _assert_error_page(self, self._get("text.txt"), unavailable)
+        with self._patch_remote_file():
+            _assert_error_page(
+                self,
+                self._get("missing.txt"),
+                f"missing.txt&quot; does not exist inside &quot;{self.filename}",
+            )
+        with self._patch_remote_file(), patch.object(
+            zipfile.ZipFile, "open", side_effect=fetch_failed
+        ):
+            _assert_error_page(self, self._get("text.txt"), unavailable)
+
+    def test_peer_entries_are_fetched_on_every_request(self):
+        rewritten_html = b"<html><head></head><body>rewritten</body></html>"
+        with self._patch_remote_file():
+            self._get("text.txt")
+            self._get("index.html")
+            _write_zip(
+                self.peer_zip_path,
+                {"text.txt": b"rewritten", "index.html": rewritten_html},
+            )
+            text = self._get("text.txt")
+            html = self._get("index.html")
+
+        self.assertEqual(text.body, b"rewritten")
+        self.assertEqual(html.body, parse_html(rewritten_html))
+
+    def test_if_modified_since_returns_304_only_for_unchanged_existing_entry(self):
+        _write_zip(self.peer_zip_path, {"text.txt": TEXT})
+        day_before = formatdate(ENTRY_TIMESTAMP - 86400, usegmt=True)
+        with self._patch_remote_file():
+            last_modified = _headers(self._get("text.txt"))["Last-Modified"]
+            unchanged = self._get("text.txt", HTTP_IF_MODIFIED_SINCE=last_modified)
+            changed = self._get("text.txt", HTTP_IF_MODIFIED_SINCE=day_before)
+            missing = self._get(
+                "missing.txt", HTTP_IF_MODIFIED_SINCE=ENTRY_LAST_MODIFIED
+            )
+
+        self.assertEqual(last_modified, ENTRY_LAST_MODIFIED)
+        self.assertEqual(unchanged.status, 304)
+        self.assertEqual(changed.status, 200)
+        self.assertEqual(changed.body, TEXT)
+        _assert_error_page(self, missing, "does not exist inside")
