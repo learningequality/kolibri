@@ -4,6 +4,7 @@ from django.core.management.base import CommandError
 
 from kolibri.core.content.utils.resource_export import DiskChannelResourceExportManager
 from kolibri.core.tasks.management.base import AsyncCommand
+from kolibri.utils.uuids import uuid_arg
 
 from ...utils import paths
 
@@ -51,7 +52,7 @@ class Command(AsyncCommand):
             help=exclude_node_ids_help_text,
         )
 
-        parser.add_argument("channel_id", type=str)
+        parser.add_argument("channel_id", type=uuid_arg)
         parser.add_argument("destination", type=str)
         parser.add_argument(
             "--manifest-only",
