@@ -424,6 +424,7 @@ class KolibriView(object):
             logging.warning(f"Unparseable {BRIDGE_NAME} message: {raw!r}")
             return
         if message_type == BRIDGE_MSG_PRINT:
+            logging.info("Print requested")
             # Defer so we leave the WebView2 message callback before re-entering
             # the COM object. Coalesce rapid-fire calls (e.g. JS in a loop) so
             # we only enqueue one dialog.
@@ -465,6 +466,7 @@ class KolibriView(object):
     def show_print_dialog(self):
         self._print_pending = False
         if WINDOWS:
+            logging.info("Opening the WebView2 print UI")
             try:
                 webview2_native.show_print_ui(
                     self.webview.GetNativeBackend(),
