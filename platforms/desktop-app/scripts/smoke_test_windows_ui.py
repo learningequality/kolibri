@@ -1,5 +1,7 @@
+import ctypes
 import glob
 import json
+import locale
 import logging
 import os
 import re
@@ -190,6 +192,11 @@ def is_kolibri_url(url):
     return parsed.scheme == "http" and parsed.hostname in ("localhost", "127.0.0.1")
 
 
+def windows_display_language():
+    lcid = ctypes.windll.kernel32.GetUserDefaultUILanguage()
+    return locale.windows_locale[lcid].replace("_", "-")
+
+
 def webview_browser_command_lines():
     # The browser process is the msedgewebview2.exe with no --type= switch.
     query = (
@@ -221,7 +228,11 @@ def browser_command_line(process):
     return webview_browser_command_line()
 
 
-def check_page(page, cdp_url):
+def first_language_tag(accept_language):
+    return accept_language.split(",")[0].split(";")[0].strip()
+
+
+def check_page(page, cdp_url, command_line):
     page.wait_for_url(is_kolibri_url, timeout=STARTUP_TIMEOUT * 1000)
     page.wait_for_function("document.readyState === 'complete'")
     logger.info("Page URL: %s", page.url)
@@ -232,6 +243,30 @@ def check_page(page, cdp_url):
     logger.info("window.print: %s", print_source)
     check(bridge_type == "function", "window.kolibriBridge.postMessage is missing")
     check("kolibriBridge" in print_source, "window.print is not the bridge override")
+
+    display_language = windows_display_language()
+    expected = display_language.lower()
+    navigator_language = page.evaluate("navigator.language")
+    logger.info("Windows display language: %s", display_language)
+    logger.info("navigator.language: %s", navigator_language)
+    logger.info("navigator.languages: %s", page.evaluate("navigator.languages"))
+    logger.info("msedgewebview2.exe browser command line: %s", command_line)
+    check(
+        f"--lang={expected}" in command_line.lower(),
+        f"WebView2 was not started with --lang={display_language}",
+    )
+    check(
+        navigator_language.lower() == expected,
+        f"navigator.language {navigator_language!r} is not {display_language!r}",
+    )
+
+    response = page.reload()
+    accept_language = response.request.all_headers().get("accept-language", "")
+    logger.info("accept-language: %s", accept_language)
+    check(
+        first_language_tag(accept_language).lower() == expected,
+        f"accept-language {accept_language!r} does not start with {display_language!r}",
+    )
 
     page.evaluate("window.print()")
     try:
@@ -280,6 +315,7 @@ def run_smoke_test():
             check_page(
                 wait_until(lambda: first_page(browser), "WebView2 opened no page"),
                 cdp_url,
+                command_line,
             )
         ui_log = read_ui_log_since(log_sizes)
         errors = [

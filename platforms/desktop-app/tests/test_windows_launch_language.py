@@ -6,6 +6,9 @@ from urllib.parse import urlsplit
 
 import pytest
 from windows_stubs import application
+from windows_stubs import single_instance_checker
+from windows_stubs import starting_app
+from windows_stubs import wx
 
 from kolibri.utils.i18n import KOLIBRI_SUPPORTED_LANGUAGES
 from kolibri_app.webview_location import LastPage
@@ -55,3 +58,34 @@ def test_launch_without_an_enabled_display_language_opens_the_root(
 ):
     display_languages.languages = display
     assert launch_next(tmp_path, {}, languages=languages) is None
+
+
+def start_window_app():
+    app = application.KolibriApp.__new__(application.KolibriApp)
+    app.tray_only = False
+    locale_at_window = []
+    with (
+        patch.object(wx, "Locale") as locale,
+        starting_app(app, [single_instance_checker(False)]),
+        patch.object(application, "is_webview2_installed", return_value=True),
+        patch.object(
+            app,
+            "create_kolibri_window",
+            side_effect=lambda: locale_at_window.extend(locale.call_args_list),
+        ),
+    ):
+        app.OnInit()
+    return app, locale, locale_at_window
+
+
+@pytest.mark.parametrize("tag", ["fr-FR", "ha-Latn-NG"])
+def test_selects_the_display_language_locale_before_the_window(display_languages, tag):
+    display_languages.languages = [tag, "en-US"]
+    app, locale, locale_at_window = start_window_app()
+    assert [call.args for call in locale_at_window] == [(tag, tag, tag)]
+    assert app.locale is locale.return_value
+
+
+def test_selects_no_locale_without_a_display_language(display_languages):
+    display_languages.languages = []
+    assert start_window_app()[2] == []
