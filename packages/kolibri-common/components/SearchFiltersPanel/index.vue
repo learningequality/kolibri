@@ -34,15 +34,16 @@
         class="section"
         @input="handleActivity"
       />
-
-      <AccordionSelectGroup
-        v-model="inputValue"
-        :showChannels="showChannels"
-        :activeCategories="activeCategories"
-        :handleCategory="handleCategory"
-        style="margin-top: 1em"
-      />
     </div>
+    <AccordionSelectGroup
+      v-show="!currentCategory"
+      ref="accordionSelectGroup"
+      v-model="inputValue"
+      :showChannels="showChannels"
+      :activeCategories="activeCategories"
+      :handleCategory="handleCategory"
+      style="margin-top: 1em"
+    />
     <div v-if="currentCategory">
       <CategorySearchModal
         ref="searchModal"
@@ -187,7 +188,7 @@
       },
       selectCategory(category) {
         this.setCategory(category);
-        this.currentCategory = null;
+        this.closeCategorySearch();
       },
       /**
        * Focuses on correct first element for FocusTrap depending on content
@@ -203,8 +204,11 @@
        * Exit the nested category-selection view and return to the main panel.
        * @public
        */
-      closeCategorySearch() {
+      async closeCategorySearch() {
+        const key = this.currentCategory;
         this.currentCategory = null;
+        await this.$nextTick();
+        this.$refs.accordionSelectGroup?.focusCategory(key);
       },
     },
     $trs: {
