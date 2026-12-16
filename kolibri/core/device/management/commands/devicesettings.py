@@ -2,11 +2,13 @@ import json
 import logging
 
 from django.core.management.base import BaseCommand
+from django.core.management.base import CommandError
 
 from kolibri.core.device.models import DeviceSettings
 from kolibri.core.device.models import extra_settings_schema
 from kolibri.core.device.utils import get_device_setting
 from kolibri.core.device.utils import set_device_settings
+from kolibri.core.device.utils import validate_device_settings
 
 logger = logging.getLogger(__name__)
 
@@ -97,6 +99,13 @@ class Command(BaseCommand):
             setting, _ = self._arg_to_setting(option_key)
             if option_value is not None and setting in EDITABLE_FIELDS:
                 updated_settings[setting] = option_value
+
+        try:
+            updated_settings = validate_device_settings(
+                updated_settings, allow_extra_settings=True
+            )
+        except ValueError as e:
+            raise CommandError(str(e)) from e
 
         set_device_settings(**updated_settings)
         logger.info("Device settings updated")
