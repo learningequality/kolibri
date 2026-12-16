@@ -66,8 +66,8 @@ def last_rule(css, selector):
 class H5PTemplateTestCase(SimpleTestCase):
     def test_template_bootstraps_the_sandbox(self):
         """
-        The H5P host page is served from the sandbox origin rather than through
-        zip_wsgi, so nothing injects the script for it at request time.
+        The H5P host page is served from the sandbox origin rather than as a
+        zipcontent entry, so nothing injects the script for it at request time.
         """
         with open(TEMPLATE, encoding="utf-8") as f:
             self.assertIn(INITIALIZE_SANDBOX_FROM_IFRAME, f.read())

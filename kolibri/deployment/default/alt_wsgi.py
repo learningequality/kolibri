@@ -16,12 +16,18 @@ os.environ.setdefault(
 )
 
 
+def _not_found_application(environ, start_response):
+    start_response(
+        "404 Not Found", [("Content-Type", "text/plain"), ("Content-Length", "0")]
+    )
+    return []
+
+
 def generate_alt_wsgi_application():
     django.setup(set_prefix=False)
 
     # Defer these imports until after django setup has run, as they depend
     # on Django models (via the NetworkClient) or the plugin registry
-    from kolibri.core.content.zip_wsgi import get_application  # noqa: PLC0415
     from kolibri.utils.kolibri_whitenoise import DynamicWhiteNoise  # noqa: PLC0415
 
     alt_content_path = "/" + paths.get_content_url(
@@ -39,12 +45,12 @@ def generate_alt_wsgi_application():
 
     # Mount static files
     return DynamicWhiteNoise(
-        get_application(),
+        _not_found_application,
         dynamic_locations=[
             (alt_content_path, content_dir) for content_dir in content_dirs
         ]
         + static_locations,
-        app_paths=[paths.get_zip_content_base_path()],
+        zip_content_prefix=paths.get_zip_content_base_path(),
         dynamic_cache_size=conf.OPTIONS["Cache"]["CACHE_MAX_ENTRIES"],
     )
 

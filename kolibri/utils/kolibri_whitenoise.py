@@ -699,7 +699,6 @@ class DynamicWhiteNoise(WhiteNoise):
         dynamic_locations=None,
         static_prefix=None,
         writable_locations=(0,),
-        app_paths=None,
         dynamic_cache_size=1000,
         zip_content_prefix=None,
         **kwargs,
@@ -738,9 +737,6 @@ class DynamicWhiteNoise(WhiteNoise):
             if self.writable_locations
             else None
         )
-        self.app_path_check = (
-            re.compile("^({})".format("|".join(app_paths))) if app_paths else None
-        )
         if static_prefix is not None and not static_prefix.endswith("/"):
             raise ValueError("Static prefix must end in '/'")
         self.static_prefix = static_prefix
@@ -771,9 +767,7 @@ class DynamicWhiteNoise(WhiteNoise):
             static_file = self.files.get(path)
         if static_file is None:
             static_file = self._dynamic_files.get(path)
-        if static_file is None and (
-            self.app_path_check is None or not self.app_path_check.match(path)
-        ):
+        if static_file is None:
             static_file = self.find_and_cache_dynamic_file(path, remote_baseurl)
         if static_file is None:
             return self.application(environ, start_response)

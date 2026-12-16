@@ -6,29 +6,47 @@ import shutil
 import tempfile
 import uuid
 import zipfile
+from collections import namedtuple
 from unittest import mock
 from urllib.parse import quote
+from wsgiref.headers import Headers
 from wsgiref.util import setup_testing_defaults
 
-from django.conf import settings
-from django.core.cache import cache
 from django.test import override_settings
 from django.test import TestCase
-from django.utils.http import http_date
 
 from kolibri.core.content.utils.paths import get_content_storage_file_path
-from kolibri.core.content.zip_wsgi import generate_zip_content_response
+from kolibri.core.content.utils.paths import get_zip_content_base_path
 from kolibri.core.content.zip_wsgi import INITIALIZE_SANDBOX_FROM_IFRAME
 from kolibri.core.content.zip_wsgi import parse_html
 from kolibri.core.discovery.models import NetworkLocation
+from kolibri.deployment.default.alt_wsgi import generate_alt_wsgi_application
 from kolibri.utils.tests.helpers import override_option
 
 sandbox_injection = (
     f'<script type="text/javascript">{INITIALIZE_SANDBOX_FROM_IFRAME}</script>'
 )
 
-# datetime.datetime(2016, 9, 10, 19, 14, 7) in time from EPOCH
-caching_http_date = http_date(1473560047.0)
+_Response = namedtuple("_Response", ["status_code", "headers", "content"])
+
+
+def _call(app, path, environ=None):
+    if environ is None:
+        environ = {}
+        setup_testing_defaults(environ)
+    environ["PATH_INFO"] = get_zip_content_base_path() + path.lstrip("/")
+    started = []
+    body = app(
+        environ,
+        lambda status, headers, exc_info=None: started.append((status, headers)),
+    )
+    try:
+        content = b"".join(body)
+    finally:
+        if hasattr(body, "close"):
+            body.close()
+    status, headers = started[0]
+    return _Response(int(status.split()[0]), Headers(headers), content)
 
 
 @override_option("Paths", "CONTENT_DIR", tempfile.mkdtemp())
@@ -85,24 +103,27 @@ class ZipContentTestCase(TestCase):
 
         self.zip_file_base_url = f"/{self.filename}/"
 
+        self.app = generate_alt_wsgi_application()
         self.environ = {}
         setup_testing_defaults(self.environ)
 
     def _get_file(self, file_name, base_url=None, **kwargs):
         if base_url is None:
             base_url = self.zip_file_base_url
-        self.environ["PATH_INFO"] = base_url + file_name
         self.environ.update(kwargs)
-        return generate_zip_content_response(self.environ)
+        return _call(self.app, base_url + file_name, self.environ)
+
+    def _last_modified(self, file_name):
+        return self._get_file(file_name).headers["Last-Modified"]
 
     def test_zip_file_internal_file_access(self):
         # test reading the data from file #1 inside the zip
         response = self._get_file(self.test_name_1)
-        self.assertEqual(next(response.streaming_content).decode(), self.test_str_1)
+        self.assertEqual(response.content.decode(), self.test_str_1)
 
         # test reading the data from file #2 inside the zip
         response = self._get_file(self.test_name_2)
-        self.assertEqual(next(response.streaming_content).decode(), self.test_str_2)
+        self.assertEqual(response.content.decode(), self.test_str_2)
 
     def test_nonexistent_zip_file_access(self):
         bad_base_url = self.zip_file_base_url.replace(
@@ -150,22 +171,25 @@ class ZipContentTestCase(TestCase):
 
     def test_not_modified_response_when_if_modified_since_header_set(self):
         response = self._get_file(
-            self.test_name_1, HTTP_IF_MODIFIED_SINCE=caching_http_date
+            self.test_name_1,
+            HTTP_IF_MODIFIED_SINCE=self._last_modified(self.test_name_1),
         )
         self.assertEqual(response.status_code, 304)
 
     def test_last_modified_set_on_response(self):
         response = self._get_file(self.test_name_1)
-        self.assertIsNotNone(response.get("Last-Modified"))
+        self.assertIsNotNone(response.headers.get("Last-Modified"))
 
-    def test_expires_set_on_response(self):
+    def test_cache_control_set_on_response(self):
         response = self._get_file(self.test_name_1)
-        self.assertIsNotNone(response.get("Expires"))
+        self.assertEqual(
+            response.headers["Cache-Control"], "max-age=315360000, public, immutable"
+        )
 
     def test_content_security_policy_header_http_host(self):
         response = self._get_file(self.test_name_1, HTTP_HOST="testserver.com")
         self.assertEqual(
-            response.get("Content-Security-Policy"),
+            response.headers.get("Content-Security-Policy"),
             "default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob:",
         )
 
@@ -173,7 +197,7 @@ class ZipContentTestCase(TestCase):
         self.environ.pop("HTTP_HOST")
         response = self._get_file(self.test_name_1, SERVER_NAME="testserver.com")
         self.assertEqual(
-            response.get("Content-Security-Policy"),
+            response.headers.get("Content-Security-Policy"),
             "default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob:",
         )
 
@@ -184,15 +208,15 @@ class ZipContentTestCase(TestCase):
             HTTP_X_FORWARDED_HOST="testserver:1234",
         )
         self.assertEqual(
-            response.get("Content-Security-Policy"),
+            response.headers.get("Content-Security-Policy"),
             "default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob:",
         )
 
     def test_access_control_allow_origin_header(self):
         response = self._get_file(self.test_name_1)
-        self.assertEqual(response.get("Access-Control-Allow-Origin"), "*")
+        self.assertEqual(response.headers.get("Access-Control-Allow-Origin"), "*")
         response = self._get_file(self.test_name_1, REQUEST_METHOD="OPTIONS")
-        self.assertEqual(response.get("Access-Control-Allow-Origin"), "*")
+        self.assertEqual(response.headers.get("Access-Control-Allow-Origin"), "*")
 
     def test_options_returns_empty(self):
         response = self._get_file(self.test_name_1, REQUEST_METHOD="OPTIONS")
@@ -200,7 +224,7 @@ class ZipContentTestCase(TestCase):
 
     def test_x_frame_options_header(self):
         response = response = self._get_file(self.test_name_1)
-        self.assertEqual(response.get("X-Frame-Options", ""), "")
+        self.assertEqual(response.headers.get("X-Frame-Options", ""), "")
 
     def test_access_control_allow_headers(self):
         headerval = "X-Penguin-Dance-Party"
@@ -209,12 +233,16 @@ class ZipContentTestCase(TestCase):
             REQUEST_METHOD="OPTIONS",
             HTTP_ACCESS_CONTROL_REQUEST_HEADERS=headerval,
         )
-        self.assertEqual(response.get("Access-Control-Allow-Headers", ""), headerval)
+        self.assertEqual(
+            response.headers.get("Access-Control-Allow-Headers", ""), headerval
+        )
         response = self._get_file(
             self.test_name_1,
             HTTP_ACCESS_CONTROL_REQUEST_HEADERS=headerval,
         )
-        self.assertEqual(response.get("Access-Control-Allow-Headers", ""), headerval)
+        self.assertEqual(
+            response.headers.get("Access-Control-Allow-Headers", ""), headerval
+        )
 
     def test_request_for_html_no_head_return_sandbox_modified_html(self):
         response = self._get_file("")
@@ -243,15 +271,11 @@ class ZipContentTestCase(TestCase):
 
     def test_request_for_embedded_file_return_embedded_file(self):
         response = self._get_file(self.embedded_file_name)
-        self.assertEqual(
-            next(response.streaming_content).decode(), self.embedded_file_str
-        )
+        self.assertEqual(response.content.decode(), self.embedded_file_str)
 
     def test_request_for_embedded_file_with_double_slashes_return_embedded_file(self):
         response = self._get_file(self.embedded_file_name.replace("/", "//"))
-        self.assertEqual(
-            next(response.streaming_content).decode(), self.embedded_file_str
-        )
+        self.assertEqual(response.content.decode(), self.embedded_file_str)
 
     def test_request_for_html_doctype_return_with_doctype(self):
         response = self._get_file(self.doctype_name)
@@ -301,14 +325,17 @@ class ZipContentTestCase(TestCase):
         self.assertEqual(response.headers["Content-Type"], "text/html")
 
     def test_not_modified_response_when_if_modified_since_header_set_index_file(self):
-        response = self._get_file("", HTTP_IF_MODIFIED_SINCE=caching_http_date)
+        response = self._get_file(
+            "", HTTP_IF_MODIFIED_SINCE=self._last_modified(self.index_name)
+        )
         self.assertEqual(response.status_code, 304)
 
     def test_not_modified_response_when_if_modified_since_header_set_other_html_file(
         self,
     ):
         response = self._get_file(
-            self.other_name, HTTP_IF_MODIFIED_SINCE=caching_http_date
+            self.other_name,
+            HTTP_IF_MODIFIED_SINCE=self._last_modified(self.other_name),
         )
         self.assertEqual(response.status_code, 304)
 
@@ -331,16 +358,14 @@ class ZipContentTestCase(TestCase):
     def test_range_request_full_file(self):
         """Ensure normal request works with Accept-Ranges header"""
         response = self._get_file(self.test_name_1)
-        self.assertEqual(next(response.streaming_content).decode(), self.test_str_1)
+        self.assertEqual(response.content.decode(), self.test_str_1)
         self.assertEqual(response.headers["Accept-Ranges"], "bytes")
         self.assertEqual(response.status_code, 200)
 
     def test_range_request_partial_file(self):
         """Test successful range request for partial file"""
         response = self._get_file(self.test_name_1, HTTP_RANGE="bytes=2-5")
-        self.assertEqual(
-            next(response.streaming_content).decode(), self.test_str_1[2:6]
-        )
+        self.assertEqual(response.content.decode(), self.test_str_1[2:6])
         self.assertEqual(response.status_code, 206)
         self.assertEqual(
             response.headers["Content-Range"], f"bytes 2-5/{len(self.test_str_1)}"
@@ -351,9 +376,7 @@ class ZipContentTestCase(TestCase):
     def test_range_request_end_of_file(self):
         """Test range request for last few bytes of file"""
         response = self._get_file(self.test_name_1, HTTP_RANGE="bytes=-4")
-        self.assertEqual(
-            next(response.streaming_content).decode(), self.test_str_1[-4:]
-        )
+        self.assertEqual(response.content.decode(), self.test_str_1[-4:])
         self.assertEqual(response.status_code, 206)
 
     def test_range_request_beyond_eof(self):
@@ -362,20 +385,32 @@ class ZipContentTestCase(TestCase):
             self.test_name_1,
             HTTP_RANGE=f"bytes={len(self.test_str_1) + 1}-{len(self.test_str_1) + 4}",
         )
-        self.assertEqual(response.status_code, 200)  # Should return full file
-        self.assertEqual(next(response.streaming_content).decode(), self.test_str_1)
+        self.assertEqual(response.status_code, 416)
+        self.assertEqual(
+            response.headers["Content-Range"], f"bytes */{len(self.test_str_1)}"
+        )
 
     def test_range_request_malformed(self):
         """Test malformed range header"""
         response = self._get_file(self.test_name_1, HTTP_RANGE="bytes=invalid")
         self.assertEqual(response.status_code, 200)  # Should return full file
-        self.assertEqual(next(response.streaming_content).decode(), self.test_str_1)
+        self.assertEqual(response.content.decode(), self.test_str_1)
 
     def test_range_request_multiple_ranges(self):
-        """Test multiple ranges - should return full file as we don't support multipart responses"""
         response = self._get_file(self.test_name_1, HTTP_RANGE="bytes=0-2,4-6")
-        self.assertEqual(response.status_code, 200)  # Should return full file
-        self.assertEqual(next(response.streaming_content).decode(), self.test_str_1)
+        self.assertEqual(response.status_code, 206)
+        self.assertTrue(
+            response.headers["Content-Type"].startswith("multipart/byteranges;")
+        )
+        size = len(self.test_str_1)
+        self.assertIn(
+            f"Content-Range: bytes 0-2/{size}\r\n\r\n{self.test_str_1[0:3]}\r\n".encode(),
+            response.content,
+        )
+        self.assertIn(
+            f"Content-Range: bytes 4-6/{size}\r\n\r\n{self.test_str_1[4:7]}\r\n".encode(),
+            response.content,
+        )
 
     def test_range_request_html_file(self):
         """Test range requests on HTML files that get modified - should return full file"""
@@ -398,7 +433,7 @@ class ZipContentTestCase(TestCase):
         end = 2048
         response = self._get_file(large_file, HTTP_RANGE=f"bytes={start}-{end}")
 
-        content = next(response.streaming_content).decode()
+        content = response.content.decode()
         self.assertEqual(content, large_str[start : end + 1])
         self.assertEqual(response.status_code, 206)
         self.assertEqual(response.headers["Content-Length"], str(end - start + 1))
@@ -436,19 +471,13 @@ class UrlPrefixZipContentTestCase(ZipContentTestCase):
     pass
 
 
-@override_settings(
-    CACHES={
-        **settings.CACHES,
-        "default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"},
-    }
-)
 @override_option("Paths", "CONTENT_DIR", tempfile.mkdtemp())
 class PeerZipContentCacheTestCase(TestCase):
     databases = "__all__"
     peer_base_url = "http://peer.example:8080/"
 
     def setUp(self):
-        cache.clear()
+        self.app = generate_alt_wsgi_application()
         NetworkLocation.objects.create(base_url=self.peer_base_url)
         self.filename = f"{uuid.uuid4().hex}.zip"
         self.zip_path = get_content_storage_file_path(self.filename)
@@ -470,15 +499,12 @@ class PeerZipContentCacheTestCase(TestCase):
             zf.writestr("index.html", f"<html><body>{body}</body></html>")
 
     def _get(self, path):
-        environ = {}
-        setup_testing_defaults(environ)
-        environ["PATH_INFO"] = path
-        return generate_zip_content_response(environ)
+        return _call(self.app, path)
 
     def _get_from_peer(self):
         with mock.patch(
-            "kolibri.core.content.zip_wsgi.RemoteFile",
-            side_effect=lambda filepath, remote_url: self.peer_zip_path,
+            "kolibri.utils.kolibri_whitenoise.RemoteFile",
+            side_effect=lambda filepath, remote_url: open(self.peer_zip_path, "rb"),
         ):
             return self._get(
                 f"/{quote(self.peer_base_url, safe='')}/{self.filename}/index.html"
@@ -509,7 +535,7 @@ class PeerZipContentCacheTestCase(TestCase):
             with self.subTest(peer=peer):
                 path = f"/{quote(peer, safe='')}/{self.filename}/index.html"
                 with mock.patch(
-                    "kolibri.core.content.zip_wsgi.RemoteFile", side_effect=OSError
+                    "kolibri.utils.kolibri_whitenoise.RemoteFile", side_effect=OSError
                 ) as remote_file:
                     self.assertEqual(self._get(path).status_code, 404)
                 remote_file.assert_not_called()
@@ -518,7 +544,6 @@ class PeerZipContentCacheTestCase(TestCase):
                 self.assertEqual(response.status_code, 200)
                 self.assertIn("local", response.content.decode())
                 self._remove_local_zip()
-                cache.clear()
 
 
 class ParseHtmlEdgeCasesTestCase(TestCase):
