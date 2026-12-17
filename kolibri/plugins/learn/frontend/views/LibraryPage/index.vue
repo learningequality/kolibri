@@ -274,11 +274,9 @@
         moreLoading,
         results,
         more,
-        search,
         searchMore,
         currentRoute,
       } = useSearch(null, { announceResults: true });
-      search();
       const { fetchResumableContentNodes } = useLearnerResources();
 
       const { topBarHeight } = useNav();
