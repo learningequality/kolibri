@@ -1,5 +1,6 @@
 import { mount, shallowMount, createLocalVue, enableAutoDestroy } from '@vue/test-utils';
 import { render, screen, within } from '@testing-library/vue';
+import userEvent from '@testing-library/user-event';
 import flushPromises from 'flush-promises';
 import Vuex, { Store } from 'vuex';
 import VueRouter from 'vue-router';
@@ -32,8 +33,17 @@ import useDevices, {
 } from '../../composables/useDevices';
 /* eslint-enable import-x/named */
 import { setSeedingBaseLanguages } from '../../composables/useLanguageFilter';
+import { languageFilterEmptyMessageStrings } from '../LanguageFilterEmptyMessage';
 
 jest.mock('kolibri/utils/appError');
+
+const mockLockrStore = {};
+jest.mock('lockr', () => ({
+  get: jest.fn((key, missing) => (key in mockLockrStore ? mockLockrStore[key] : missing)),
+  set: jest.fn((key, value) => {
+    mockLockrStore[key] = value;
+  }),
+}));
 
 const localVue = createLocalVue();
 localVue.use(Vuex);
@@ -639,6 +649,23 @@ describe('LibraryPage', () => {
       expect(handleApiError).toHaveBeenCalledWith({ error, reloadOnReconnect: true });
     });
 
+    it('does not reload a filter-emptied library when a search is cleared', async () => {
+      const displayingSearchResults = ref(false);
+      useBaseSearch.mockImplementation(() =>
+        useBaseSearchMock({ displayingSearchResults, search }),
+      );
+      fetchChannels.mockResolvedValue([]);
+      ContentNodeResource.list.mockResolvedValue([
+        { id: 'root', title: 'root', channel_id: CHANNEL_ID },
+      ]);
+      await renderPage();
+      set(displayingSearchResults, true);
+      await flushPromises();
+      set(displayingSearchResults, false);
+      await flushPromises();
+      expect(fetchChannels).toHaveBeenCalledTimes(1);
+    });
+
     it('reports a failed request after a search changed the path', async () => {
       const error = new Error('Channel list failed');
       const request = pending();
@@ -833,6 +860,162 @@ describe('LibraryPage', () => {
         expect.not.objectContaining({ base_languages: expect.anything() }),
       );
       expect(screen.getByTestId('channel-cards')).toBeInTheDocument();
+    });
+  });
+
+  describe('when the language filter empties the channel list', () => {
+    const PEER_ID = 'peer-id';
+    const USER_ID = 'user-1';
+    const ROOT_NODE = { id: 'root', title: 'root', channel_id: CHANNEL_ID };
+    const deviceDataDefaults = currentDeviceData();
+    const setCurrentDeviceDefault = setCurrentDevice.getMockImplementation();
+    const viewRouter = new VueRouter({
+      routes: [
+        {
+          path: '/library/:deviceId?',
+          name: PageNames.LIBRARY,
+          component: LibraryPage,
+          props: true,
+        },
+      ],
+    });
+    let fetchChannels;
+
+    async function goTo(query, params = {}) {
+      await viewRouter.replace({ name: PageNames.LIBRARY, params, query }).catch(() => {});
+    }
+
+    async function renderPage() {
+      render({ render: h => h('router-view') }, { store: makeStore(), router: viewRouter });
+      await flushPromises();
+    }
+
+    async function routeToPeer() {
+      mockPeer();
+      await goTo({ base_languages: 'es' }, { deviceId: PEER_ID });
+      await renderPage();
+    }
+
+    function showAllLanguagesButton() {
+      return screen.queryByRole('button', {
+        name: languageFilterEmptyMessageStrings.showAllLanguagesAction$(),
+      });
+    }
+
+    beforeEach(async () => {
+      jest.clearAllMocks();
+      document.title = '';
+      fetchChannels = jest.fn(params => Promise.resolve(params.base_languages ? [] : [CHANNEL]));
+      useChannels.mockImplementation(() => useChannelsMock({ fetchChannels }));
+      useBaseSearch.mockImplementation(() => useBaseSearchMock({ displayingSearchResults: false }));
+      useUser.mockImplementation(() => useUserMock());
+      useDevices.mockImplementation(() => useDevicesMock());
+      usePinnedDevices.mockImplementation(() => usePinnedDevicesMock());
+      ContentNodeResource.list.mockImplementation(() => Promise.resolve([ROOT_NODE]));
+      await goTo({ base_languages: 'es' });
+    });
+
+    afterEach(() => {
+      currentDeviceData.mockReturnValue(deviceDataDefaults);
+      setCurrentDevice.mockImplementation(setCurrentDeviceDefault);
+    });
+
+    it('offers to show all languages in place of the empty library', async () => {
+      await renderPage();
+      expect(showAllLanguagesButton()).toBeInTheDocument();
+      const headings = screen.getAllByRole('heading', { level: 1 });
+      expect(headings).toHaveLength(1);
+      expect(headings[0]).toHaveTextContent(coreStrings.yourLibrary$());
+      expect(document.title).toBe(`${learnStrings.learnLabel$()} - ${coreStrings.kolibriLabel$()}`);
+      expect(fetchChannels).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the search bar and filter pills on the local library', async () => {
+      await renderPage();
+      expect(showAllLanguagesButton()).toBeInTheDocument();
+      expect(screen.getByRole('combobox')).toBeInTheDocument();
+      expect(screen.getByTestId('horizontal-filter-pills')).toBeInTheDocument();
+    });
+
+    it('shows the empty library page when the library is empty without the filter', async () => {
+      ContentNodeResource.list.mockImplementation(() => Promise.resolve([]));
+      await renderPage();
+      expect(document.title).toBe(
+        `${pageTitleStrings.documentTitle$()} - ${coreStrings.kolibriLabel$()}`,
+      );
+      expect(showAllLanguagesButton()).not.toBeInTheDocument();
+    });
+
+    it('shows the empty library page when no language filter is applied', async () => {
+      await goTo({ base_languages: '' });
+      fetchChannels.mockImplementation(() => Promise.resolve([]));
+      await renderPage();
+      expect(document.title).toBe(
+        `${pageTitleStrings.documentTitle$()} - ${coreStrings.kolibriLabel$()}`,
+      );
+      expect(showAllLanguagesButton()).not.toBeInTheDocument();
+    });
+
+    it("offers to show all languages on a peer's library without redirecting", async () => {
+      await routeToPeer();
+      expect(showAllLanguagesButton()).toBeInTheDocument();
+      expect(viewRouter.currentRoute.params.deviceId).toBe(PEER_ID);
+    });
+
+    it("redirects to the local library when a peer's library is empty without the filter", async () => {
+      ContentNodeResource.list.mockImplementation(() => Promise.resolve([]));
+      await routeToPeer();
+      expect(viewRouter.currentRoute.name).toBe(PageNames.LIBRARY);
+      expect(viewRouter.currentRoute.params.deviceId).toBeUndefined();
+    });
+
+    it("stays on the current peer when an earlier peer's empty channel list lands last", async () => {
+      const peerA = pending();
+      fetchChannels
+        .mockReturnValueOnce(peerA.promise)
+        .mockReturnValueOnce(Promise.resolve([CHANNEL]));
+      mockPeer();
+      await goTo({ base_languages: '' }, { deviceId: 'peer-a' });
+      await renderPage();
+      await goTo({ base_languages: '' }, { deviceId: 'peer-b' });
+      await flushPromises();
+      peerA.resolve([]);
+      await flushPromises();
+      expect(viewRouter.currentRoute.params.deviceId).toBe('peer-b');
+    });
+
+    it("stays on the current peer's library when an earlier peer fails to load last", async () => {
+      const peerA = pending();
+      fetchChannels.mockImplementation(() => Promise.resolve([CHANNEL]));
+      mockPeer();
+      setCurrentDevice.mockReturnValueOnce(peerA.promise);
+      await goTo({ base_languages: 'es' }, { deviceId: 'peer-a' });
+      await renderPage();
+      await goTo({ base_languages: 'es' }, { deviceId: 'peer-b' });
+      await flushPromises();
+      peerA.reject(new Error('Peer unreachable'));
+      await flushPromises();
+      expect(handleApiError).not.toHaveBeenCalled();
+      expect(viewRouter.currentRoute.params.deviceId).toBe('peer-b');
+      expect(screen.getByTestId('channel-cards')).toBeInTheDocument();
+    });
+
+    it('lists every channel and stores the choice when "Show all languages" is activated', async () => {
+      useUser.mockImplementation(() =>
+        useUserMock({ isUserLoggedIn: true, currentUserId: USER_ID }),
+      );
+      await renderPage();
+      await userEvent.click(showAllLanguagesButton());
+      await flushPromises();
+      expect(viewRouter.currentRoute.query.base_languages).toBe('');
+      expect(mockLockrStore[`languagePreference_${USER_ID}`]).toBe('');
+      expect(fetchChannels).toHaveBeenLastCalledWith(
+        expect.not.objectContaining({ base_languages: expect.anything() }),
+      );
+      expect(showAllLanguagesButton()).not.toBeInTheDocument();
+      const cards = within(screen.getByTestId('channel-cards'));
+      expect(cards.getByRole('heading', { name: CHANNEL.name })).toBeInTheDocument();
+      expect(screen.getByRole('combobox')).toHaveFocus();
     });
   });
 });
