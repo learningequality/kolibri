@@ -24,6 +24,7 @@ jest.mock('kolibri/router', () => {
     getRoute: (name, params, query) => {
       return { name, params, query };
     },
+    getReactiveRoute: () => ({ params: { lessonId: 'lesson-id' } }),
   };
 });
 jest.mock('../../../composables/fetchClassSyncStatus', () => ({

@@ -99,16 +99,16 @@
     },
     computed: {
       resource() {
-        return this.isExam ? this.exam : this.lesson;
+        return (this.isExam ? this.exam : this.lesson) || {};
       },
       isActive() {
-        return this.exam && this.exam.active;
+        return Boolean(this.isExam && this.exam && this.exam.active);
       },
       isExamDraft() {
-        return this.exam.draft;
+        return Boolean(this.isExam && this.exam && this.exam.draft);
       },
       isExamOldVersion() {
-        return this.exam.data_model_version < 3;
+        return Boolean(this.isExam && this.exam && this.exam.data_model_version < 3);
       },
       isFromOldKolibri() {
         return this.isExamOldVersion && !this.isExamDraft && !this.isActive;
