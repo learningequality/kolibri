@@ -120,8 +120,20 @@ class FacilityDatasetSerializer(serializers.ModelSerializer):
             ) from e
 
 
+class FacilityDatasetPermissions(KolibriAuthPermissions):
+    def validator(self, request, view, datum):
+        if view.action == "update_pin":
+            return True
+        return super().validator(request, view, datum)
+
+    def has_object_permission(self, request, view, obj):
+        if view.action == "update_pin":
+            return request.user.can_update(obj)
+        return super().has_object_permission(request, view, obj)
+
+
 class FacilityDatasetViewSet(ValuesViewset):
-    permission_classes = (KolibriAuthPermissions,)
+    permission_classes = (FacilityDatasetPermissions,)
     filter_backends = (
         KolibriAuthPermissionsFilter,
         DjangoFilterBackend,
@@ -148,6 +160,7 @@ class FacilityDatasetViewSet(ValuesViewset):
 
     @decorators.action(methods=["post", "patch"], detail=True, url_path="update-pin")
     def update_pin(self, request, pk):
+        dataset = self.get_object()
         serializer = ExtraFieldsSerializer(data=request.data)
         if not serializer.is_valid():
             return HttpResponseBadRequest("Invalid pin input")
@@ -156,15 +169,11 @@ class FacilityDatasetViewSet(ValuesViewset):
         if request.method == "POST" and not pin_code:
             return HttpResponseBadRequest("Please provide a pin")
 
-        try:
-            dataset = FacilityDataset.objects.get(pk=pk)
-            if dataset.extra_fields is None:
-                dataset.extra_fields = {}
-            dataset.extra_fields["pin_code"] = pin_code
-            dataset.save()
-            return Response(FacilityDatasetSerializer(dataset).data)
-        except FacilityDataset.DoesNotExist as e:
-            raise Http404("Facility not found") from e
+        if dataset.extra_fields is None:
+            dataset.extra_fields = {}
+        dataset.extra_fields["pin_code"] = pin_code
+        dataset.save()
+        return Response(FacilityDatasetSerializer(dataset).data)
 
     @decorators.action(
         methods=["patch"],
