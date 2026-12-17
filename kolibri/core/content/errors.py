@@ -18,9 +18,9 @@ class SchemaNotFoundError(KolibriError):
 
 class SearchUnavailableError(APIException):
     """
-    Base class for what a search adapter raises when it has a level for a search
-    but cannot answer it. Reaches the client for a ``question`` only: a
-    ``search`` falls back to the keyword search.
+    Base class for what a search adapter raises when it has a level for a question
+    but cannot answer it. Reaches the client for an ``elaborate`` request only:
+    any other is redirected to the keyword search.
     """
 
     status_code = HTTP_503_SERVICE_UNAVAILABLE

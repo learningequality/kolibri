@@ -199,7 +199,7 @@ class ShareFileHook(KolibriHook):
 
 
 class SearchRequest(NamedTuple):
-    """What a search adapter receives for one search."""
+    """What a search adapter receives for one question."""
 
     #: The learner's text, as typed
     text: str
@@ -211,8 +211,6 @@ class SearchRequest(NamedTuple):
     interface_language: str
     max_results: int
     elaborate: bool
-    #: False for autocomplete, which must never wait for a language model
-    allow_language_model: bool
 
 
 class SearchAnswer(NamedTuple):
@@ -241,16 +239,19 @@ class SearchAnswer(NamedTuple):
 
 
 @define_hook(only_one_registered=True)
-class ContentNodeSearchHook(KolibriHook):
+class ContentNodeQuestionHook(KolibriHook):
     """
-    An adapter that can answer content node searches in place of the keyword
-    search. With none registered, every search is a keyword search.
+    An adapter that can answer the ``question`` parameter of a content node
+    search. The ``search`` parameter is always a keyword search, and so is
+    ``question`` when no adapter is registered.
     """
 
     @abstractmethod
-    def search(self, search_request):
+    def answer(self, search_request):
         """
-        Answer a search, or decline it so that the keyword search runs.
+        Answer a question, or decline it so that the client is redirected to the
+        keyword search. Busy and failed redirect too, unless the request is to
+        elaborate, which gets the error.
 
         :type search_request: SearchRequest
         :returns: a ``SearchAnswer``, or ``None`` to decline

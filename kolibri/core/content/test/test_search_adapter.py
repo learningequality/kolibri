@@ -1,3 +1,6 @@
+from urllib.parse import parse_qs
+from urllib.parse import urlsplit
+
 from django.test import override_settings
 from django.urls import reverse
 from django.utils.translation import LANGUAGE_SESSION_KEY
@@ -10,7 +13,7 @@ from kolibri.core.auth.test.helpers import provision_device
 from kolibri.core.content.constants import search_levels
 from kolibri.core.content.errors import SearchBusyError
 from kolibri.core.content.errors import SearchFailedError
-from kolibri.core.content.hooks import ContentNodeSearchHook
+from kolibri.core.content.hooks import ContentNodeQuestionHook
 from kolibri.core.content.hooks import SearchAnswer
 from kolibri.core.content.models import ContentNode
 from kolibri.core.content.models import Language
@@ -47,12 +50,12 @@ def _register_adapter(name="FakeAdapter"):
     requests it received.
     """
 
-    class FakeAdapter(ContentNodeSearchHook):
+    class FakeAdapter(ContentNodeQuestionHook):
         def __init__(self):
             self.outcome = None
             self.received = []
 
-        def search(self, search_request):
+        def answer(self, search_request):
             self.received.append(search_request)
             if isinstance(self.outcome, Exception):
                 raise self.outcome
@@ -113,6 +116,17 @@ class SearchAdapterTestCase(APITestCase):
     def test_second_adapter_rejected(self):
         with self.assertRaises(HookSingleInstanceError):
             _register_adapter("OtherAdapter")
+
+    def _assert_redirect(self, response, **expected_params):
+        self.assertEqual(response.status_code, 302)
+        # Relative, so that it also works behind a proxy
+        location = urlsplit(response["Location"])
+        self.assertEqual((location.scheme, location.netloc), ("", ""))
+        self.assertEqual(location.path, self.url)
+        self.assertEqual(
+            parse_qs(location.query),
+            {name: [value] for name, value in expected_params.items()},
+        )
 
     # Answers
 
@@ -180,70 +194,95 @@ class SearchAdapterTestCase(APITestCase):
             ["es"],
         )
 
-    def test_search_answered_at_vector_level(self):
+    def test_question_answered_at_vector_level(self):
         self._answer(level=search_levels.VECTOR)
-        response = self._get(search="c2")
+        response = self._get(question="c2")
         self.assertEqual(self._result_ids(response), self.ranked_ids)
         self.assertEqual(response.data["search_level"], "vector")
 
-    def test_search_answered_at_lm_level_falls_back_to_keyword(self):
-        self._answer(level=search_levels.LM, summary="Not for autocomplete")
-        response = self._get(search="c2")
-        self._assert_keyword_response(response, self.match_ids)
-        self.assertNotIn("summary", response.data)
+    def test_question_answered_when_search_also_sent(self):
+        self._answer()
+        response = self._get(question="videos about c2", search="c2")
+        self.assertEqual(response.data["search_level"], "lm")
+        self.assertEqual(self._received().text, "videos about c2")
 
-    # Declines
+    # Redirects to the keyword search
 
-    @parameterized.expand(["question", "search"])
-    def test_decline_returns_paged_keyword_search(self, param):
-        response = self._get(**{param: "c2", "max_results": 2})
-        self._assert_keyword_response(response, self.match_ids[:2])
+    @parameterized.expand(
+        [
+            ("declined", None),
+            ("busy", SearchBusyError()),
+            ("failed", SearchFailedError()),
+            ("unknown_level", SearchAnswer(level="keyword", node_ids=[])),
+        ]
+    )
+    def test_unanswered_question_redirects_to_search(self, _, outcome):
+        self.adapter.outcome = outcome
+        response = self._get(question="c2")
+        self._assert_redirect(response, search="c2", max_results="25")
         self.assertEqual(len(self.adapter.received), 1)
+
+    def test_redirect_keeps_other_parameters(self):
+        response = self._get(
+            question="¿Qué es c2 & c3?",
+            base_languages="es,sw",
+            kind="content",
+            elaborate="false",
+        )
+        self._assert_redirect(
+            response,
+            search="¿Qué es c2 & c3?",
+            base_languages="es,sw",
+            kind="content",
+            max_results="25",
+        )
+
+    def test_redirect_keeps_search_value(self):
+        response = self._get(question="nothing matches this", search="c2")
+        self._assert_redirect(response, search="c2", max_results="25")
+
+    def test_redirect_replaces_search_value_with_no_terms(self):
+        response = self._get(question="c2", search=" ")
+        self._assert_redirect(response, search="c2", max_results="25")
+
+    def test_followed_redirect_is_a_paged_keyword_search(self):
+        response = self.client.get(
+            self.url, {"question": "c2", "max_results": 2}, follow=True
+        )
+        self._assert_keyword_response(response, self.match_ids[:2])
         # An adapter that becomes able to answer must not take over a list that
         # started as a keyword search.
         self._answer()
         next_page = self.client.get(self.url, response.data["more"])
         self._assert_keyword_response(next_page, self.match_ids[2:4])
+        self.assertEqual(len(self.adapter.received), 1)
 
-    # Busy or failed
+    # Elaborate
 
     @parameterized.expand(
         [("busy", SearchBusyError()), ("failed", SearchFailedError())]
     )
-    def test_unavailable(self, _, error):
+    def test_unavailable_elaborate_is_an_error(self, _, error):
         self.adapter.outcome = error
-        for params in ({"question": "c2"}, {"question": "c2", "search": "c2"}):
-            with self.subTest(params=params):
-                response = self._get(**params)
-                self.assertEqual(response.status_code, 503)
-                self.assertNotIn("results", response.data)
-        self._assert_keyword_response(self._get(search="c2"), self.match_ids)
+        response = self._get(question="c2", elaborate="true")
+        self.assertEqual(response.status_code, 503)
+        self.assertNotIn("results", response.data)
 
-    @parameterized.expand(["question", "search"])
-    def test_unexpected_adapter_error_is_not_hidden(self, param):
+    def test_declined_elaborate_redirects(self):
+        response = self._get(question="c2", elaborate="true")
+        self._assert_redirect(response, search="c2", max_results="25")
+
+    def test_unexpected_adapter_error_is_not_hidden(self):
         self.adapter.outcome = RuntimeError("adapter bug")
         with self.assertRaisesMessage(RuntimeError, "adapter bug"):
-            self._get(**{param: "c2"})
-
-    # Both parameters
-
-    def test_question_and_search_answers_question(self):
-        self._answer()
-        response = self._get(question="videos about c2", search="c2")
-        self.assertEqual(response.data["search_level"], "lm")
-        received = self._received()
-        self.assertEqual(received.text, "videos about c2")
-        self.assertTrue(received.allow_language_model)
-
-    def test_question_and_search_decline_searches_search_value(self):
-        response = self._get(question="nothing matches this", search="c2")
-        self._assert_keyword_response(response, self.match_ids)
+            self._get(question="c2")
 
     # Requests that never reach the adapter
 
-    def test_keywords_only_skips_adapter(self):
+    @parameterized.expand(["search", "keywords"])
+    def test_keyword_search_skips_adapter(self, param):
         self._answer()
-        self._assert_keyword_response(self._get(keywords="c2"), self.match_ids)
+        self._assert_keyword_response(self._get(**{param: "c2"}), self.match_ids)
         self.assertEqual(self.adapter.received, [])
 
     def test_public_endpoint_skips_adapter(self):
@@ -262,7 +301,7 @@ class SearchAdapterTestCase(APITestCase):
             {"max_results": 25},
             {"max_results": 25, "question": ""},
             {"max_results": 25, "question": "  "},
-            {"max_results": 25, "search": "!?,"},
+            {"max_results": 25, "question": "!?,"},
             # Unpaginated responses are a bare list, with no room for an answer
             {"question": "c2"},
             {"question": "c2", "max_results": ""},
@@ -283,14 +322,11 @@ class SearchAdapterTestCase(APITestCase):
         self.assertEqual(received.text, "  What is c2? ")
         self.assertEqual(received.max_results, 7)
         self.assertIs(received.elaborate, True)
-        self.assertIs(received.allow_language_model, True)
         self.assertEqual(received.language_codes, [])
 
-    def test_adapter_inputs_for_search(self):
-        self._get(search="c2")
-        received = self._received()
-        self.assertIs(received.allow_language_model, False)
-        self.assertIs(received.elaborate, False)
+    def test_elaborate_defaults_to_false(self):
+        self._get(question="c2")
+        self.assertIs(self._received().elaborate, False)
 
     def test_candidates_match_filters_but_not_text(self):
         spanish = Language.objects.create(id="es-MX", lang_code="es")
@@ -377,17 +413,16 @@ class SearchAdapterCacheTestCase(APITestCase):
         self.addCleanup(Hook.remove_hook_from_registries)
         return Hook()
 
-    @parameterized.expand(["question", "search"])
-    def test_decline_is_not_reused_once_adapter_answers(self, param):
+    @parameterized.expand([("declined", None), ("busy", SearchBusyError())])
+    def test_redirect_is_not_reused_once_adapter_answers(self, _, outcome):
         adapter = self._register()
-        declined = self._get(param)
-        self.assertEqual(declined.data["search_level"], "keyword")
-        ids = [node["id"] for node in declined.data["results"]]
-        adapter.outcome = SearchAnswer(level=search_levels.VECTOR, node_ids=ids)
-        headers = {}
-        if declined.has_header("ETag"):
-            headers["HTTP_IF_NONE_MATCH"] = declined["ETag"]
-        response = self._get(param, **headers)
+        adapter.outcome = outcome
+        redirect = self._get("question")
+        self.assertEqual(redirect.status_code, 302)
+        self.assertIn("no-store", redirect["Cache-Control"])
+        self.assertFalse(redirect.has_header("ETag"))
+        adapter.outcome = SearchAnswer(level=search_levels.VECTOR, node_ids=[])
+        response = self._get("question")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data["search_level"], "vector")
 
@@ -398,10 +433,11 @@ class SearchAdapterCacheTestCase(APITestCase):
         self.assertTrue(first.has_header("ETag"))
         self.assertEqual(len(second.data["results"]), len(first.data["results"]))
 
-    def test_keywords_stay_cached_with_adapter(self):
+    @parameterized.expand(["search", "keywords"])
+    def test_keyword_search_stays_cached_with_adapter(self, param):
         self._register()
-        first = self._get("keywords")
+        first = self._get(param)
         self._add_match()
-        second = self._get("keywords")
+        second = self._get(param)
         self.assertTrue(first.has_header("ETag"))
         self.assertEqual(len(second.data["results"]), len(first.data["results"]))

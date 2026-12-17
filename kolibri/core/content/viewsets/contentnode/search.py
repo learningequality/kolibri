@@ -1,10 +1,12 @@
 """
-Answers content node searches through the active search adapter, if there is one.
+Answers content node questions through the active search adapter, if there is one.
+A question that it cannot answer is redirected to the keyword search.
 """
 
 import logging
 from collections import OrderedDict
 
+from django.http import HttpResponseRedirect
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework.response import Response
 from rest_framework.serializers import BooleanField
@@ -14,7 +16,7 @@ from rest_framework.serializers import Serializer
 from kolibri.core.content.constants import search_levels
 from kolibri.core.content.errors import SearchFailedError
 from kolibri.core.content.errors import SearchUnavailableError
-from kolibri.core.content.hooks import ContentNodeSearchHook
+from kolibri.core.content.hooks import ContentNodeQuestionHook
 from kolibri.core.content.hooks import SearchRequest
 from kolibri.core.content.models import ContentNode
 from kolibri.core.content.utils.cache import get_remote_cache_key
@@ -30,26 +32,25 @@ logger = logging.getLogger(__name__)
 
 class _SearchParamsSerializer(Serializer):
     question = CharField(default="", allow_blank=True, trim_whitespace=False)
-    search = CharField(default="", allow_blank=True, trim_whitespace=False)
     elaborate = BooleanField(default=False)
 
 
 def _can_use_adapter(params):
     return (
-        ContentNodeSearchHook.registered_hook is not None
+        ContentNodeQuestionHook.registered_hook is not None
         and REMOTE_URL_PARAM not in params
-        # An answer is a single page, so only a declined search has a cursor, and
-        # its later pages must stay keyword results.
+        # An answer is a single page, so a cursor means that the list started as a
+        # keyword search, and its later pages must stay keyword results.
         and OptionalContentNodePagination.cursor_query_param not in params
         # Without a page size the response is a bare list, with no search_level.
         and params.get(OptionalContentNodePagination.page_size_query_param)
-        and any(search_smart_split(params.get(p, "")) for p in ("question", "search"))
+        and search_smart_split(params.get("question", ""))
     )
 
 
 def get_contentnode_cache_key(request, *args, **kwargs):
     """
-    No key, and so no caching, for a search that an adapter could answer. The
+    No key, and so no caching, for a question that an adapter could answer. The
     answer depends on state that the URL and the content cache key do not cover,
     such as the interface language and whether the models are available.
     """
@@ -62,10 +63,9 @@ def _build_search_request(view, request):
     serializer = _SearchParamsSerializer(data=request.query_params)
     serializer.is_valid(raise_exception=True)
     params = serializer.validated_data
-    is_question = bool(search_smart_split(params["question"]))
     language_codes = request.query_params.get("base_languages", "").split(",")
     return SearchRequest(
-        text=params["question"] if is_question else params["search"],
+        text=params["question"],
         candidates=DjangoFilterBackend().filter_queryset(
             request, view.get_queryset(), view
         ),
@@ -73,19 +73,15 @@ def _build_search_request(view, request):
         interface_language=get_language_from_session_or_device(request).split("-")[0],
         max_results=view.paginator.get_page_size(request),
         elaborate=params["elaborate"],
-        allow_language_model=is_question,
     )
 
 
 def _get_answer(search_request):
-    answer = ContentNodeSearchHook.registered_hook.search(search_request)
+    answer = ContentNodeQuestionHook.registered_hook.answer(search_request)
     if answer is None:
         return None
-    allowed_levels = [search_levels.VECTOR]
-    if search_request.allow_language_model:
-        allowed_levels.append(search_levels.LM)
-    if answer.level not in allowed_levels:
-        logger.error("Search adapter answered at disallowed level %s", answer.level)
+    if answer.level not in (search_levels.VECTOR, search_levels.LM):
+        logger.error("Search adapter answered at unknown level %s", answer.level)
         raise SearchFailedError()
     return answer
 
@@ -115,10 +111,20 @@ def _build_response(view, answer, search_request):
     return Response(response)
 
 
+def _redirect_to_keyword_search(request):
+    params = request.query_params.copy()
+    question = params.pop("question")[-1]
+    params.pop("elaborate", None)
+    if not search_smart_split(params.get("search", "")):
+        params["search"] = question
+    return HttpResponseRedirect(f"{request.path}?{params.urlencode()}")
+
+
 def get_adapter_response(view, request):
     """
-    :returns: the active adapter's answer to this request as a ``Response``, or
-        ``None`` when the keyword search should run
+    :returns: the active adapter's answer to this request, or a redirect to the
+        keyword search when it has none. ``None`` when the request is not for an
+        adapter.
     """
     if not _can_use_adapter(request.query_params):
         return None
@@ -126,9 +132,10 @@ def get_adapter_response(view, request):
     try:
         answer = _get_answer(search_request)
     except SearchUnavailableError:
-        if search_request.allow_language_model:
+        # The client already shows an answer, which keyword results must not replace
+        if search_request.elaborate:
             raise
-        return None
+        answer = None
     if answer is None:
-        return None
+        return _redirect_to_keyword_search(request)
     return _build_response(view, answer, search_request)
