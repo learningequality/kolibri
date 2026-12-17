@@ -629,11 +629,23 @@ class PinnedDeviceAPITestCase(APITestCase):
         """
         Tests the API for adding Pinned Devices
         """
+        other_user = FacilityUserFactory(facility=self.facility)
         response = self.client.post(
             reverse("kolibri:core:pinned_devices-list"),
-            data={"user": self.user.id, "instance_id": self.network_location.id},
+            data={"user": other_user.id, "instance_id": self.network_location.id},
         )
         self.assertEqual(response.status_code, HTTP_201_CREATED)
+        pin = models.PinnedDevice.objects.get(pk=response.data["id"])
+        self.assertEqual(pin.user, self.user)
+        self.assertNotIn("user", response.data)
+        response = self.client.put(
+            reverse("kolibri:core:pinned_devices-detail", kwargs={"pk": pin.id}),
+            {"instance_id": self.network_location.id, "user": other_user.id},
+            format="json",
+        )
+        self.assertEqual(response.status_code, HTTP_200_OK)
+        pin.refresh_from_db()
+        self.assertEqual(pin.user, self.user)
 
     def test_fetch_pinned_devices(self):
         """
