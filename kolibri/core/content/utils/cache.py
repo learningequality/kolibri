@@ -91,10 +91,8 @@ def get_remote_cache_key(request, *args, **kwargs):
     return get_cache_key(*args, **kwargs)
 
 
-def remote_metadata_cache(view_func):
-    return session_exempt(
-        metadata_cache(view_func, cache_key_func=get_remote_cache_key)
-    )
+def remote_metadata_cache(view_func, cache_key_func=get_remote_cache_key):
+    return session_exempt(metadata_cache(view_func, cache_key_func=cache_key_func))
 
 
 def no_cache_on_method(view_func):

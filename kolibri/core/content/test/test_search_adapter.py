@@ -1,6 +1,7 @@
 from urllib.parse import parse_qs
 from urllib.parse import urlsplit
 
+from django.core.cache import cache
 from django.test import override_settings
 from django.urls import reverse
 from django.utils.translation import LANGUAGE_SESSION_KEY
@@ -17,6 +18,7 @@ from kolibri.core.content.hooks import ContentNodeQuestionHook
 from kolibri.core.content.hooks import SearchAnswer
 from kolibri.core.content.models import ContentNode
 from kolibri.core.content.models import Language
+from kolibri.core.content.utils.cache import REMOTE_ETAG_CACHE_KEY
 from kolibri.core.content.utils.search import annotate_label_bitmasks
 from kolibri.core.content.viewsets.contentnode.filters import (
     OptionalContentNodePagination,
@@ -229,9 +231,11 @@ class SearchAdapterTestCase(APITestCase):
         self.assertEqual(len(self.adapter.received), 1)
 
     def test_redirect_keeps_other_parameters(self):
+        folder_id = ContentNode.objects.get(title="c2").id
         response = self._get(
             question="¿Qué es c2 & c3?",
             base_languages="es,sw",
+            descendant_of=folder_id,
             kind="content",
             elaborate="false",
         )
@@ -239,6 +243,7 @@ class SearchAdapterTestCase(APITestCase):
             response,
             search="¿Qué es c2 & c3?",
             base_languages="es,sw",
+            descendant_of=folder_id,
             kind="content",
             max_results="25",
         )
@@ -269,6 +274,15 @@ class SearchAdapterTestCase(APITestCase):
         self.assertEqual(len(self.adapter.received), 1)
 
     # Elaborate
+
+    def test_elaborate_answer(self):
+        self._answer(**AI_FIELDS)
+        response = self._get(question="c2", elaborate="true")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self._result_ids(response), self.ranked_ids)
+        self.assertEqual(response.data["search_level"], "lm")
+        for field, value in AI_FIELDS.items():
+            self.assertEqual(response.data[field], value)
 
     @parameterized.expand(
         [("busy", SearchBusyError()), ("failed", SearchFailedError())]
@@ -320,9 +334,6 @@ class SearchAdapterTestCase(APITestCase):
             with self.subTest(params=params):
                 response = self.client.get(self.url, params)
                 self.assertEqual(response.status_code, 200)
-        # Nothing listens there, so the search for another device is a 404
-        response = self._get(question="c2", baseurl="http://127.0.0.1:1")
-        self.assertEqual(response.status_code, 404)
         self.assertEqual(self.adapter.received, [])
 
     # Inputs
@@ -443,6 +454,18 @@ class SearchAdapterCacheTestCase(APITestCase):
         second = self._get("question")
         self.assertTrue(first.has_header("ETag"))
         self.assertEqual(len(second.data["results"]), len(first.data["results"]))
+
+    def test_question_for_another_device_stays_cached_with_adapter(self):
+        self._register()
+        baseurl = "http://127.0.0.1:1"
+        cache.set(REMOTE_ETAG_CACHE_KEY.format(baseurl), "remote-key")
+        # Nothing listens at that address, so only the cache key can answer
+        response = self.client.get(
+            self.url,
+            {"question": "c2", "max_results": 25, "baseurl": baseurl},
+            HTTP_IF_NONE_MATCH='"remote-key"',
+        )
+        self.assertEqual(response.status_code, 304)
 
     @parameterized.expand(["search", "keywords"])
     def test_keyword_search_stays_cached_with_adapter(self, param):

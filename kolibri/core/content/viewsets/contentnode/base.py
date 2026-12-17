@@ -15,10 +15,9 @@ from rest_framework.serializers import Serializer
 
 from kolibri.core.api import ReadOnlyValuesViewset
 from kolibri.core.api import ValuesMethodField
-from kolibri.core.auth.middleware import session_exempt
 from kolibri.core.content import models
-from kolibri.core.content.utils.cache import metadata_cache
 from kolibri.core.content.utils.cache import public_metadata_cache
+from kolibri.core.content.utils.cache import remote_metadata_cache
 from kolibri.core.content.utils.cache import REMOTE_URL_PARAM
 from kolibri.core.content.utils.languages import build_base_language_labels
 from kolibri.core.content.utils.paths import get_local_content_storage_file_url
@@ -333,9 +332,7 @@ class RandomContentNodeParamsSerializer(Serializer):
 
 
 def contentnode_metadata_cache(view_func):
-    return session_exempt(
-        metadata_cache(view_func, cache_key_func=get_contentnode_cache_key)
-    )
+    return remote_metadata_cache(view_func, cache_key_func=get_contentnode_cache_key)
 
 
 @method_decorator(contentnode_metadata_cache, name="dispatch")
