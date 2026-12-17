@@ -8,7 +8,7 @@ import store from '../store';
  * referenced by the active route's params (`learner`, `lesson`, `quiz`,
  * `group`, `content`). Triggers `handleApiError` when `classSummary` is
  * loaded for the route's `classId` and a referenced record is missing.
- * @returns {object} Reactive class summary properties and helpers.
+ * @returns {object} Reactive class summary properties.
  */
 export default function useClassSummary() {
   const route = getReactiveRoute();

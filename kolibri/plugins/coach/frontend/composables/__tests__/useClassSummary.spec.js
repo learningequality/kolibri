@@ -76,4 +76,18 @@ describe('useClassSummary', () => {
     useClassSummary();
     expect(handleApiError).toHaveBeenCalledWith({ error: '', shouldThrow: false });
   });
+
+  it('does not call handleApiError when classSummary is loaded for a different class', () => {
+    getReactiveRoute.mockReturnValue(
+      reactive({
+        params: {
+          classId: 'other_class',
+          learnerId: 'missing_learner',
+        },
+      }),
+    );
+
+    useClassSummary();
+    expect(handleApiError).not.toHaveBeenCalled();
+  });
 });

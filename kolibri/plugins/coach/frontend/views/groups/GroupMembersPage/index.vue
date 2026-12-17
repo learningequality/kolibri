@@ -123,7 +123,6 @@
 <script>
 
   import { mapState, mapActions } from 'vuex';
-  import { useRoute } from 'vue-router/composables';
   import CoreTable from 'kolibri/components/CoreTable';
   import usePageTitle from 'kolibri/composables/usePageTitle';
   import commonCoreStrings from 'kolibri/uiText/commonCoreStrings';
@@ -134,7 +133,7 @@
   import { coachStrings } from '../../common/commonCoachStrings';
   import RenameGroupModal from '../GroupsRootPage/RenameGroupModal';
   import DeleteGroupModal from '../GroupsRootPage/DeleteGroupModal';
-  import store from '../../../store';
+  import useClassSummary from '../../../composables/useClassSummary';
   import RemoveFromGroupModal from './RemoveFromGroupModal';
 
   export default {
@@ -148,14 +147,10 @@
     },
     mixins: [commonCoreStrings, commonCoach],
     setup() {
-      const route = useRoute();
-      usePageTitle(
-        () => {
-          const { groupMap, name } = store.state.classSummary;
-          return [coachStrings.membersLabel$(), groupMap[route.params.groupId]?.name, name];
-        },
-        { hasVisibleHeading: true },
-      );
+      const { className, group } = useClassSummary();
+      usePageTitle(() => [coachStrings.membersLabel$(), group.value?.name, className.value], {
+        hasVisibleHeading: true,
+      });
       return { pageLoading };
     },
     data() {

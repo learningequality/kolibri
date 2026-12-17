@@ -7,6 +7,9 @@ import { coachStrings } from '../../views/common/commonCoachStrings';
 
 export function questionRootRedirectHandler(params, name, next) {
   return showQuestionDetailView(params).then(learnerId => {
+    if (!learnerId) {
+      return;
+    }
     next({
       name: name,
       params: {
