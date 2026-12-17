@@ -63,7 +63,7 @@ class override_option(TestContextDecorator):
 
 @contextmanager
 def running_pid_file(port):
-    with open(server.PID_FILE, "w") as f:
+    with open(server.PID_FILE, "w", encoding="utf-8") as f:
         f.write(f"{os.getpid()}\n{port}\n\n{server.STATUS_RUNNING}\n")
     try:
         with mock.patch.object(

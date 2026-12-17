@@ -11,7 +11,7 @@ from setuptools import setup
 try:
     import setuptools_scm  # noqa: F401
 except ImportError:
-    with open("kolibri/_version.py") as version_file:
+    with open("kolibri/_version.py", encoding="utf-8") as version_file:
         version = ast.literal_eval(version_file.read().rsplit("=", 1)[1].strip())
     setup(version=version)
 else:

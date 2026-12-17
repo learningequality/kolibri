@@ -132,12 +132,16 @@ def test_restore_from_latest():
         # Also add in a file with an old time stamp to ensure its ignored
         sql = "syntax error;"
         fbroken = f"db-v{kolibri.__version__}_2015-08-02_00-00-00.dump"
-        with open(os.path.join(default_backup_folder(), fbroken), "w") as dump:
+        with open(
+            os.path.join(default_backup_folder(), fbroken), "w", encoding="utf-8"
+        ) as dump:
             dump.write(sql)
 
         # Add an unparsable file name
         fbroken = f"db-v{kolibri.__version__}_.dump"
-        with open(os.path.join(default_backup_folder(), fbroken), "w") as dump:
+        with open(
+            os.path.join(default_backup_folder(), fbroken), "w", encoding="utf-8"
+        ) as dump:
             dump.write(sql)
 
         # Restore it into a new test database setting
@@ -211,7 +215,7 @@ def test_restore_from_file_to_file():
 
 
 def _write_file(path, text):
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         f.write(text)
 
 
@@ -254,7 +258,7 @@ def test_failed_restore_keeps_database(write_bad_dump):
         Facility.objects.create(name="test keep", kind=FACILITY)
         dest_folder = tempfile.mkdtemp()
         backup = dbbackup(kolibri.__version__, dest_folder=dest_folder)
-        with open(backup) as f:
+        with open(backup, encoding="utf-8") as f:
             dump = f.read()
         bad_dump = os.path.join(dest_folder, "bad.dump")
         write_bad_dump(bad_dump, dump)
@@ -281,7 +285,7 @@ def test_select_ignores_dump_files_not_named_as_backups():
     dumps_root = tempfile.mkdtemp()
     backup_name = f"db-v{kolibri.__version__}_2017-08-02_00-00-00.dump"
     for name in (backup_name, "notes.dump"):
-        with open(os.path.join(dumps_root, name), "w") as dump:
+        with open(os.path.join(dumps_root, name), "w", encoding="utf-8") as dump:
             dump.write("")
 
     with patch(
@@ -309,7 +313,7 @@ def test_search_latest():
     latest = files[-1]
 
     for f in files:
-        with open(os.path.join(search_root, f), "w") as dump:
+        with open(os.path.join(search_root, f), "w", encoding="utf-8") as dump:
             dump.write("")
 
     __, search_fname = os.path.split(search_latest(search_root, major_version))

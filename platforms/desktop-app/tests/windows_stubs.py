@@ -12,7 +12,10 @@ from unittest.mock import MagicMock
 from unittest.mock import patch
 
 import kolibri_app.constants
-import kolibri_app.view
+
+# Load the view before WINDOWS is patched to True, or importing it pulls in
+# Windows-only modules that fail on other platforms.
+import kolibri_app.view  # noqa: F401
 
 
 class Win32Error(Exception):

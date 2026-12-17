@@ -4,6 +4,7 @@ import tempfile
 
 from django.core.exceptions import ValidationError
 from django.core.management import call_command
+from django.core.management import CommandError
 from django.test import TestCase
 
 from kolibri.core.auth.constants.facility_presets import mappings
@@ -147,7 +148,7 @@ class DeviceProvisionFileTestCase(TestCase):
             },
             "superuser": {"username": "provisioned_superuser", "password": "password"},
         }
-        with open(cls.provision_file, "w") as f:
+        with open(cls.provision_file, "w", encoding="utf-8") as f:
             json.dump(cls.provisioning, f)
         provision_from_file(cls.provision_file)
 
@@ -223,7 +224,7 @@ class DeviceProvisionFileUnhappyTestCase(TestCase):
 
     def provision(self):
         clear_process_cache()
-        with open(self.provision_file, "w") as f:
+        with open(self.provision_file, "w", encoding="utf-8") as f:
             json.dump(self.provisioning, f)
         provision_from_file(self.provision_file)
 
@@ -246,3 +247,62 @@ class DeviceProvisionFileUnhappyTestCase(TestCase):
         self.provisioning["facility_settings"]["not_a_setting"] = False
         with self.assertRaises(ValidationError):
             self.provision()
+
+
+class DeviceProvisionFileEncodingTestCase(TestCase):
+    """
+    Provisioning files are UTF-8, whatever the system locale, and may start with
+    a byte order mark, as Windows Notepad writes them.
+    """
+
+    device_name = "École Vidéos"
+
+    def setUp(self):
+        clear_process_cache()
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.provision_file = os.path.join(directory.name, "provision.json")
+
+    def write(self, data):
+        with open(self.provision_file, "w", encoding="utf-8-sig") as f:
+            json.dump(data, f, ensure_ascii=False)
+
+    def test_provision_from_file_reads_a_byte_order_mark(self):
+        self.write(
+            {
+                "facility_name": "Test",
+                "device_settings": {"language_id": "en", "name": self.device_name},
+            }
+        )
+
+        provision_from_file(self.provision_file)
+
+        self.assertEqual(DeviceSettings.objects.get().name, self.device_name)
+
+    def test_provisiondevice_names_a_file_that_is_not_utf_8(self):
+        with open(self.provision_file, "w", encoding="cp1252") as f:
+            json.dump({"name": self.device_name}, f, ensure_ascii=False)
+
+        with self.assertRaises(CommandError) as context:
+            call_command("provisiondevice", "--device_settings", self.provision_file)
+
+        self.assertIn(
+            f"The file '{self.provision_file}' is not encoded as UTF-8",
+            str(context.exception),
+        )
+
+    def test_provisiondevice_reads_a_byte_order_mark(self):
+        self.write({"name": self.device_name})
+
+        call_command(
+            "provisiondevice",
+            "--device_settings",
+            self.provision_file,
+            facility="test",
+            superusername="testuser",
+            superuserpassword="test",
+            preset=next(iter(presets.keys())),
+            language_id="en",
+        )
+
+        self.assertEqual(DeviceSettings.objects.get().name, self.device_name)

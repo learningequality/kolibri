@@ -24,7 +24,7 @@ class AltWsgiSandboxPolyfillTestCase(TestCase):
             os.makedirs(POLYFILLS_DIR)
             self.addCleanup(os.rmdir, POLYFILLS_DIR)
         path = os.path.join(POLYFILLS_DIR, self.name)
-        with open(path, "w") as f:
+        with open(path, "w", encoding="utf-8") as f:
             f.write("/* polyfills */")
         self.addCleanup(os.remove, path)
 

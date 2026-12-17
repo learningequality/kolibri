@@ -25,12 +25,12 @@ def add_requirements_to_base():
         if file_path.startswith("http"):
             logger.info("Downloading extra requirements from %s", file_path)
             _, path = tempfile.mkstemp(suffix=".txt", text=True)
-            with open(path, "w") as f:
+            with open(path, "w", encoding="utf-8") as f:
                 r = requests.get(file_path)
                 f.write(r.content)
             file_path = path
         try:
-            with open(file_path) as f:
+            with open(file_path, encoding="utf-8") as f:
                 requirements = [
                     requirement.strip()
                     for requirement in f.readlines()
@@ -38,7 +38,9 @@ def add_requirements_to_base():
                 ]
             if requirements:
                 with open(
-                    os.path.join(os.path.dirname(__file__), "../requirements.txt"), "a"
+                    os.path.join(os.path.dirname(__file__), "../requirements.txt"),
+                    "a",
+                    encoding="utf-8",
                 ) as f:
                     f.writelines(requirements)
         except OSError:

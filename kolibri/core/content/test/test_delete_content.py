@@ -58,7 +58,7 @@ class UnavailableContentDeletion(TestCase):
         path_dir = os.path.dirname(self.path)
         if not os.path.exists(path_dir):
             os.makedirs(path_dir)
-        with open(self.path, "w") as tempfile:
+        with open(self.path, "w", encoding="utf-8") as tempfile:
             tempfile.write("wow")
 
     def delete_content(self):

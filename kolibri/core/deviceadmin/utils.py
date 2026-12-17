@@ -191,7 +191,7 @@ def dbrestore(from_file):
 
     # Wipe current database file
     if not db.connections["default"].is_in_memory_db():
-        with open(dst_file, "w") as f:
+        with open(dst_file, "w", encoding="utf-8") as f:
             f.truncate()
     else:
         logger.info("In memory database, not truncating: %s", dst_file)

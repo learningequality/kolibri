@@ -53,7 +53,9 @@ class Command(BaseCommand):
             os.makedirs(os.path.join(output_dir, lang), exist_ok=True)
             with override(lang):
                 rendered = render_to_string("kolibri/loading_page.html", context)
-            with open(os.path.join(output_dir, lang, output_filename), "w") as f:
+            with open(
+                os.path.join(output_dir, lang, output_filename), "w", encoding="utf-8"
+            ) as f:
                 f.write(rendered)
             logger.info("Created loading page for %s", lang)
         logger.info("Created loading pages in all supported languages")

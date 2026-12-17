@@ -120,10 +120,8 @@ class GroupDeletion:
         :rtype: int
         """
         return sum(
-            [
-                qs.group_count() if isinstance(qs, GroupDeletion) else 1
-                for qs in self.groups
-            ]
+            qs.group_count() if isinstance(qs, GroupDeletion) else 1
+            for qs in self.groups
         )
 
     def delete(self, progress_updater=None, sleep=None):
