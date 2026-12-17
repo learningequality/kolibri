@@ -22,6 +22,7 @@ from kolibri.core.content.utils.cache import public_metadata_cache
 from kolibri.core.content.utils.cache import remote_metadata_cache
 from kolibri.core.content.utils.languages import expand_base_language_codes
 from kolibri.core.content.viewsets.contentnode.filters import CharInFilter
+from kolibri.core.content.viewsets.contentnode.filters import UUIDInFilter
 from kolibri.core.device.utils import allow_peer_unlisted_channel_import
 from kolibri.core.serializers import DateTimeTzField
 from kolibri.core.serializers import KolibriModelSerializer
@@ -31,6 +32,7 @@ from .remote import RemoteViewSet
 
 
 class ChannelMetadataFilter(FilterSet):
+    ids = UUIDInFilter(field_name="id")
     base_languages = CharInFilter(method="filter_base_languages")
     available = BooleanFilter(method="filter_available", label="Available")
     contains_exercise = BooleanFilter(
@@ -46,6 +48,7 @@ class ChannelMetadataFilter(FilterSet):
     class Meta:
         model = models.ChannelMetadata
         fields = (
+            "ids",
             "available",
             "base_languages",
             "contains_exercise",
