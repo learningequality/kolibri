@@ -24,6 +24,8 @@ from kolibri.core.content.utils.cache import get_remote_cache_key
 from kolibri.core.content.utils.cache import REMOTE_URL_PARAM
 from kolibri.core.content.utils.search import get_available_metadata_labels
 from kolibri.core.device.translation import get_language_from_session_or_device
+from kolibri.core.mixins import UUIDValidationError
+from kolibri.core.mixins import validate_uuids
 
 from .filters import OptionalContentNodePagination
 from .filters import search_smart_split
@@ -87,15 +89,23 @@ def _get_answer(search_request):
     return answer
 
 
+def _is_uuid(node_id):
+    try:
+        validate_uuids([node_id])
+    except UUIDValidationError:
+        return False
+    return True
+
+
 def _build_response(view, answer, search_request):
+    # filter_by_uuids matches nothing at all when any one id is malformed
+    node_ids = [node_id for node_id in answer.node_ids if _is_uuid(node_id)]
     candidate_ids = set(
-        search_request.candidates.filter_by_uuids(answer.node_ids).values_list(
-            "id", flat=True
-        )
+        search_request.candidates.filter_by_uuids(node_ids).values_list("id", flat=True)
     )
     ranked_ids = [
         node_id
-        for node_id in OrderedDict.fromkeys(answer.node_ids)
+        for node_id in OrderedDict.fromkeys(node_ids)
         if node_id in candidate_ids
     ][: search_request.max_results]
     queryset = ContentNode.objects.filter(id__in=ranked_ids)

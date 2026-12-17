@@ -170,6 +170,12 @@ class SearchAdapterTestCase(APITestCase):
         )
         self.assertEqual(self._result_ids(response), visible[:2])
 
+    def test_answer_drops_only_malformed_ids(self):
+        first, second = self.ranked_ids[:2]
+        self._answer(node_ids=[first, "", "not-an-id", None, second])
+        response = self._get(question="c2")
+        self.assertEqual(self._result_ids(response), [first, second])
+
     def test_answer_with_no_results(self):
         self.adapter.outcome = SearchAnswer(level=search_levels.LM, node_ids=[])
         response = self._get(question="c2")
