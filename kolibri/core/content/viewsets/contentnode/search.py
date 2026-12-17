@@ -7,6 +7,7 @@ import logging
 from collections import OrderedDict
 
 from django.http import HttpResponseRedirect
+from django.urls import reverse
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework.response import Response
 from rest_framework.serializers import BooleanField
@@ -117,7 +118,9 @@ def _redirect_to_keyword_search(request):
     params.pop("elaborate", None)
     if not search_smart_split(params.get("search", "")):
         params["search"] = question
-    return HttpResponseRedirect(f"{request.path}?{params.urlencode()}")
+    return HttpResponseRedirect(
+        reverse("kolibri:core:contentnode-list") + "?" + params.urlencode()
+    )
 
 
 def get_adapter_response(view, request):

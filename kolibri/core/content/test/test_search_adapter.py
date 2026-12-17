@@ -237,6 +237,11 @@ class SearchAdapterTestCase(APITestCase):
             max_results="25",
         )
 
+    @parameterized.expand(["https://example.com", "//example.com", "c2\r\nX-Test: 1"])
+    def test_redirect_stays_on_this_server(self, question):
+        response = self._get(question=question)
+        self._assert_redirect(response, search=question, max_results="25")
+
     def test_redirect_keeps_search_value(self):
         response = self._get(question="nothing matches this", search="c2")
         self._assert_redirect(response, search="c2", max_results="25")
