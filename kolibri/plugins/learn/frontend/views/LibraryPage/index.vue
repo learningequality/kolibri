@@ -39,14 +39,14 @@
           }"
         >
           <LibrarySearchBar
-            v-if="!isLocalLibraryEmpty || deviceId"
+            v-if="isSearchable"
             ref="searchBar"
             data-testid="library-search-bar"
             :deviceId="deviceId"
           />
 
           <HorizontalFilterPills
-            v-if="!rootNodesLoading && (!isLocalLibraryEmpty || deviceId)"
+            v-if="!rootNodesLoading && isSearchable"
             data-testid="horizontal-filter-pills"
             @openFilters="showFilterModal = true"
             @focusLost="focusSearchBar"
@@ -71,14 +71,19 @@
         >
           <div>
             <h1
-              v-if="!isLocalLibraryEmpty || hasNetworkLibraries"
+              v-if="!isLocalLibraryEmpty || hasNetworkLibraries || isLanguageFilterEmpty"
               id="library-channels-heading"
               class="channels-label"
             >
               {{ channelsLabel }}
             </h1>
+            <LanguageFilterEmptyMessage
+              v-if="isLanguageFilterEmpty"
+              context="channels"
+              :showAllLanguages="showAllLanguages"
+            />
             <p
-              v-if="isLocalLibraryEmpty && hasNetworkLibraries"
+              v-else-if="isLocalLibraryEmpty && hasNetworkLibraries"
               data-testid="nothing-in-lib-label"
               class="nothing-in-lib-label"
             >
@@ -185,6 +190,7 @@
 <script>
 
   import { get, set, useSessionStorage } from '@vueuse/core';
+  import isEmpty from 'lodash/isEmpty';
   import isEqual from 'lodash/isEqual';
 
   import { onBeforeUnmount, ref, watch } from 'vue';
@@ -222,6 +228,7 @@
   import useLanguageFilter from '../../composables/useLanguageFilter';
   import useLearnerResources from '../../composables/useLearnerResources';
   import BrowseResourceMetadata from '../BrowseResourceMetadata';
+  import LanguageFilterEmptyMessage from '../LanguageFilterEmptyMessage';
   import commonLearnStrings, { learnStrings } from '../commonLearnStrings';
   import ChannelCardGroupGrid from '../ChannelCardGroupGrid';
   import SearchResultsGrid from '../SearchResultsGrid';
@@ -254,6 +261,7 @@
       TooltipTour,
       LibrarySearchBar,
       HorizontalFilterPills,
+      LanguageFilterEmptyMessage,
     },
     mixins: [commonLearnStrings, commonCoreStrings],
     setup(props) {
@@ -284,11 +292,13 @@
       const { currentCardViewStyle } = useCardViewStyle();
       const { back } = useContentLink();
       const { fetchChannels } = useChannels();
-      const { baseLanguages, baseLanguageFilterParams } = useLanguageFilter();
+      const { baseLanguages, baseLanguageFilterParams, setLanguagePreference } =
+        useLanguageFilter();
 
       const rootNodes = ref([]);
+      const isLanguageFilterEmpty = ref(false);
       const rootNodesLoading = ref(false);
-      let rootNodesStale = false;
+      let rootNodesStale = true;
       let requestedLanguageFilterParams = null;
 
       let libraryRequestId = 0;
@@ -296,7 +306,7 @@
         libraryRequestId++;
       });
 
-      function _showChannels(channels, baseurl, isCurrentRequest) {
+      function _showChannels(channels, baseurl, isCurrentRequest, isLanguageFiltered) {
         if (get(isUserLoggedIn) && !baseurl) {
           fetchResumableContentNodes();
         }
@@ -307,6 +317,13 @@
         }).then(
           channelCollection => {
             if (isCurrentRequest()) {
+              const isEmptiedByFilter =
+                isLanguageFiltered && !channels.length && channelCollection.length > 0;
+              if (!channels.length && baseurl && !isEmptiedByFilter) {
+                router.replace({ name: PageNames.LIBRARY });
+                return;
+              }
+              set(isLanguageFilterEmpty, isEmptiedByFilter);
               // we want them to be in the same order as the channels list
               set(
                 rootNodes,
@@ -357,6 +374,7 @@
       function _showLibrary(baseurl, shouldResolve) {
         const languageFilterParams = get(baseLanguageFilterParams);
         requestedLanguageFilterParams = languageFilterParams;
+        const isLanguageFiltered = !isEmpty(languageFilterParams);
         return fetchChannels({
           baseurl,
           include_coach_content: get(hasRole),
@@ -366,7 +384,7 @@
             if (!shouldResolve()) {
               return;
             }
-            if (!channels.length && baseurl) {
+            if (!channels.length && baseurl && !isLanguageFiltered) {
               router.replace({ name: PageNames.LIBRARY });
               return;
             }
@@ -377,7 +395,7 @@
               _finishLibraryLoad({ stale: true });
               return Promise.resolve();
             }
-            return _showChannels(channels, baseurl, shouldResolve);
+            return _showChannels(channels, baseurl, shouldResolve, isLanguageFiltered);
           })
           .catch(error => {
             if (shouldResolve()) {
@@ -430,16 +448,19 @@
       });
 
       watch(displayingSearchResults, () => {
-        if (
-          !displayingSearchResults.value &&
-          (rootNodesStale || !rootNodes.value.length) &&
-          !rootNodesLoading.value
-        ) {
+        if (!displayingSearchResults.value && rootNodesStale && !rootNodesLoading.value) {
           showLibrary();
         }
       });
 
       showLibrary();
+
+      const searchBar = ref(null);
+
+      function showAllLanguages() {
+        setLanguagePreference('');
+        get(searchBar).focus();
+      }
 
       return {
         allowDownloadOnMeteredConnection,
@@ -458,6 +479,9 @@
         back,
         rootNodesLoading,
         rootNodes,
+        isLanguageFilterEmpty,
+        searchBar,
+        showAllLanguages,
         pageLoading,
         isUserLoggedIn,
         hasRole,
@@ -488,6 +512,9 @@
       };
     },
     computed: {
+      isSearchable() {
+        return !this.isLocalLibraryEmpty || this.isLanguageFilterEmpty || Boolean(this.deviceId);
+      },
       hasNetworkLibraries() {
         return this.isNetworkLibraryAvailable && !this.isLoadingNetworkLibraries;
       },
