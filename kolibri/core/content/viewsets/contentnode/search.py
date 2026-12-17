@@ -22,7 +22,6 @@ from kolibri.core.content.utils.cache import REMOTE_URL_PARAM
 from kolibri.core.content.utils.search import get_available_metadata_labels
 from kolibri.core.device.translation import get_language_from_session_or_device
 
-from .filters import AI_FIELDS
 from .filters import OptionalContentNodePagination
 from .filters import search_smart_split
 
@@ -112,10 +111,7 @@ def _build_response(view, answer, search_request):
             ("search_level", answer.level),
         ]
     )
-    for field in AI_FIELDS:
-        value = getattr(answer, field)
-        if value is not None:
-            response[field] = value
+    response.update(answer.ai_fields)
     return Response(response)
 
 

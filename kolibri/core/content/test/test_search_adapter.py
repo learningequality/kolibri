@@ -344,6 +344,14 @@ class SearchAdapterTestCase(APITestCase):
         self.assertLessEqual(set(AI_FIELDS), set(schema["properties"]))
         self.assertFalse(set(AI_FIELDS) & set(schema.get("required", [])))
 
+    def test_schema_covers_every_field_an_answer_can_add(self):
+        self._answer(**AI_FIELDS)
+        self.assertEqual(
+            set(AI_FIELDS), set(SearchAnswer._fields) - {"level", "node_ids"}
+        )
+        schema = OptionalContentNodePagination().get_paginated_response_schema({})
+        self.assertEqual(set(self._get(question="c2").data), set(schema["properties"]))
+
 
 @override_settings(CACHES=REAL_CACHES)
 class SearchAdapterCacheTestCase(APITestCase):

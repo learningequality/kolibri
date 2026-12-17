@@ -231,6 +231,14 @@ class SearchAnswer(NamedTuple):
     related_questions: Optional[List[str]] = None
     similar_topics: Optional[List[str]] = None
 
+    @property
+    def ai_fields(self):
+        return {
+            field: value
+            for field, value in self._asdict().items()
+            if field not in ("level", "node_ids") and value is not None
+        }
+
 
 @define_hook(only_one_registered=True)
 class ContentNodeSearchHook(KolibriHook):
