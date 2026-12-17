@@ -7,9 +7,13 @@ Hooks for managing the display and viewing of content.
 
 import json
 from abc import abstractmethod
+from typing import List
+from typing import NamedTuple
+from typing import Optional
 
 from django.conf import settings
 from django.core.serializers.json import DjangoJSONEncoder
+from django.db.models import QuerySet
 from django.utils.safestring import mark_safe
 from importlib_resources import files
 from le_utils.constants import file_formats
@@ -192,3 +196,57 @@ class ShareFileHook(KolibriHook):
     def execute_file_share(cls, filename, message):
         for hook in cls.registered_hooks:
             hook.share_file(filename, message)
+
+
+class SearchRequest(NamedTuple):
+    """What a search adapter receives for one search."""
+
+    #: The learner's text, as typed
+    text: str
+    #: The resources that match the request's filters, folder and language
+    candidates: QuerySet
+    #: Base language codes from the request, empty when it has none
+    language_codes: List[str]
+    #: Base code of the interface language, e.g. "es" for "es-419"
+    interface_language: str
+    max_results: int
+    elaborate: bool
+    #: False for autocomplete, which must never wait for a language model
+    allow_language_model: bool
+
+
+class SearchAnswer(NamedTuple):
+    """
+    What a search adapter returns when it answers. Fields left as ``None`` are
+    absent from the response.
+    """
+
+    #: ``search_levels.LM`` or ``search_levels.VECTOR``
+    level: str
+    #: ContentNode ids, best match first. Ids outside the candidates are dropped.
+    node_ids: List[str]
+    summary: Optional[str] = None
+    suggested_filters: Optional[List[dict]] = None
+    explore_groups: Optional[List[dict]] = None
+    related_questions: Optional[List[str]] = None
+    similar_topics: Optional[List[str]] = None
+
+
+@define_hook(only_one_registered=True)
+class ContentNodeSearchHook(KolibriHook):
+    """
+    An adapter that can answer content node searches in place of the keyword
+    search. With none registered, every search is a keyword search.
+    """
+
+    @abstractmethod
+    def search(self, search_request):
+        """
+        Answer a search, or decline it so that the keyword search runs.
+
+        :type search_request: SearchRequest
+        :returns: a ``SearchAnswer``, or ``None`` to decline
+        :raises kolibri.core.content.errors.SearchBusyError: when at capacity
+        :raises kolibri.core.content.errors.SearchFailedError: when the search
+            could not be completed
+        """

@@ -294,6 +294,32 @@ class ContentNodeSearchFilter(filters.SearchFilter):
         return critical_terms if critical_terms else split_terms
 
 
+#: Response fields that only a search adapter fills, with their API schemas
+AI_FIELDS = {
+    "summary": {"type": "string", "description": "Markdown, can contain LaTeX."},
+    "suggested_filters": {
+        "type": "array",
+        "items": {
+            "type": "object",
+            "properties": {"key": {"type": "string"}, "value": {"type": "string"}},
+        },
+    },
+    "explore_groups": {
+        "type": "array",
+        "items": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string"},
+                "count": {"type": "integer"},
+                "results": {"type": "array", "items": {"type": "object"}},
+            },
+        },
+    },
+    "related_questions": {"type": "array", "items": {"type": "string"}},
+    "similar_topics": {"type": "array", "items": {"type": "string"}},
+}
+
+
 class OptionalPagination(ValuesViewsetCursorPagination):
     ordering = ("lft", "id")
     page_size_query_param = "max_results"
@@ -348,6 +374,7 @@ class OptionalContentNodePagination(OptionalPagination):
                         "Present only when search, question, or keywords filters the results."
                     ),
                 },
+                **AI_FIELDS,
             },
         }
 
