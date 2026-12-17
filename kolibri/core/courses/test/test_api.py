@@ -871,18 +871,21 @@ class CourseSessionAPITestCase(APITestCase):
         self.courseSession.refresh_from_db()
         self.assertFalse(self.courseSession.is_active)
 
-    def test_unauthenticated_user_cannot_create_course_session(self):
-        """Test that unauthenticated users get an error when trying to create a course session"""
+    def test_anonymous_cannot_create_course_session(self):
+        """Anonymous creation must return 403 without saving a course session."""
+        session_count = models.CourseSession.objects.count()
         response = self.client.post(
             reverse("kolibri:core:coursesession-list"),
             {
                 "active": True,
                 "collection": self.classroom.id,
                 "course": self.course.id,
+                "created_by": self.coach.id,
             },
             format="json",
         )
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(models.CourseSession.objects.count(), session_count)
 
     def test_unauthenticated_user_cannot_update_course_session(self):
         """Test that unauthenticated users get an error when trying to update a course session"""
