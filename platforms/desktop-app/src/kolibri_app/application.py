@@ -16,6 +16,7 @@ from kolibri_app.constants import APP_USER_SUFFIX
 from kolibri_app.constants import WINDOWS
 from kolibri_app.logger import logging
 from kolibri_app.view import KolibriView
+from kolibri_app.view import ProjectorView
 
 if WINDOWS:
     import ctypes
@@ -80,6 +81,15 @@ def _bring_to_front(frame):
     frame.SetWindowStyle(style)
 
 
+def _projector_display(main_frame):
+    """The lowest-numbered display not showing the main window, or None."""
+    count = wx.Display.GetCount()
+    if count < 2:
+        return None
+    main_display = wx.Display.GetFromWindow(main_frame) if main_frame else None
+    return next(i for i in range(count) if i != main_display)
+
+
 def _claim_single_instance(instance_name):
     """Return this instance's checker, or None if another instance is still running."""
     deadline = time.monotonic() + INSTANCE_EXIT_TIMEOUT
@@ -127,6 +137,7 @@ class KolibriApp(wx.App):
             self.create_hidden_window()
 
         self.windows = []
+        self.projector_window = None
         self.kolibri_origin = None
         self.kolibri_url = None
 
@@ -249,6 +260,32 @@ class KolibriApp(wx.App):
         self.windows.append(window)
         window.show()
         return window
+
+    def open_projector_window(self, url):
+        if self.projector_window:
+            self.projector_window.load_url(url)
+            _bring_to_front(self.projector_window.view)
+            return
+
+        # Kept out of self.windows, whose first entry is the main window.
+        self.projector_window = ProjectorView(self, url=url)
+        main_frame = self.view.view if self.view else None
+        display = _projector_display(main_frame)
+        if display is not None:
+            self.projector_window.view.SetPosition(
+                wx.Display(display).GetGeometry().GetTopLeft()
+            )
+        self.projector_window.show()
+        if display is not None:
+            self.projector_window.set_fullscreen(True)
+
+    def close_projector_window(self):
+        if self.projector_window:
+            self.projector_window.close()
+
+    def forget_projector_window(self, window):
+        if self.projector_window is window:
+            self.projector_window = None
 
     def should_load_url(self, url):
         if (
