@@ -63,6 +63,23 @@ def _show_running_instance_ui():
     return bool(sent) and reply.value != RELAUNCH_REFUSED
 
 
+def _bring_to_front(frame):
+    # If window is minimized, make it non-minimized.
+    if frame.IsIconized():
+        frame.Iconize(False)
+
+    # If the window is hidden, show it. On Windows, closing the main window
+    # only hides it.
+    if not frame.IsShown():
+        frame.Show()
+
+    # Use the "wx.STAY_ON_TOP" to forcefully bring the window to the foreground
+    style = frame.GetWindowStyle()
+    frame.SetWindowStyle(style | wx.STAY_ON_TOP)
+    frame.Raise()
+    frame.SetWindowStyle(style)
+
+
 def _claim_single_instance(instance_name):
     """Return this instance's checker, or None if another instance is still running."""
     deadline = time.monotonic() + INSTANCE_EXIT_TIMEOUT
@@ -166,22 +183,7 @@ class KolibriApp(wx.App):
         """Show existing UI window or create a new one."""
         if self.windows and self.windows[0]:
             # We have an existing window, handle it
-            main_window = self.windows[0]
-            view = main_window.view
-
-            # If window is minimized, make it non-minimized.
-            if view.IsIconized():
-                view.Iconize(False)
-
-            # If the window is closed, show it.
-            if not view.IsShown():
-                view.Show()
-
-            # Use the "wx.STAY_ON_TOP" to forcefully bring the window to the foreground
-            style = view.GetWindowStyle()
-            view.SetWindowStyle(style | wx.STAY_ON_TOP)
-            view.Raise()
-            view.SetWindowStyle(style)
+            _bring_to_front(self.windows[0].view)
         else:
             # No window exists, create one
             if self.kolibri_url:
