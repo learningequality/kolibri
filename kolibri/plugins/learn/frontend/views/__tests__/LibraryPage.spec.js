@@ -1,8 +1,10 @@
 import { mount, shallowMount, createLocalVue, enableAutoDestroy } from '@vue/test-utils';
-import { render, screen } from '@testing-library/vue';
+import { render, screen, within } from '@testing-library/vue';
 import flushPromises from 'flush-promises';
 import Vuex, { Store } from 'vuex';
 import VueRouter from 'vue-router';
+import { ref } from 'vue';
+import { set } from '@vueuse/core';
 import KCircularLoader from 'kolibri-design-system/lib/loaders/KCircularLoader';
 import useKResponsiveWindow from 'kolibri-design-system/lib/composables/useKResponsiveWindow';
 import ContentNodeResource from 'kolibri-common/apiResources/ContentNodeResource';
@@ -14,6 +16,7 @@ import useUser, { useUserMock } from 'kolibri/composables/useUser';
 import useBaseSearch, { useBaseSearchMock } from 'kolibri-common/composables/useBaseSearch';
 import useChannels, { useChannelsMock } from 'kolibri-common/composables/useChannels';
 /* eslint-enable import-x/named */
+import { pageLoading } from 'kolibri-common/composables/usePageLoading';
 import { PageNames } from '../../constants';
 import { learnStrings } from '../commonLearnStrings';
 import { pageTitleStrings } from '../LibraryPage/NoResourcePage';
@@ -22,8 +25,13 @@ import SearchFiltersSidePanel from '../SearchFiltersSidePanel';
 import OtherLibraries from '../LibraryPage/OtherLibraries';
 /* eslint-disable import-x/named */
 import usePinnedDevices, { usePinnedDevicesMock } from '../../composables/usePinnedDevices';
-import useDevices, { useDevicesMock } from '../../composables/useDevices';
+import useDevices, {
+  useDevicesMock,
+  currentDeviceData,
+  setCurrentDevice,
+} from '../../composables/useDevices';
 /* eslint-enable import-x/named */
+import { setSeedingBaseLanguages } from '../../composables/useLanguageFilter';
 
 jest.mock('kolibri/utils/appError');
 
@@ -35,6 +43,10 @@ const router = new VueRouter({
     {
       path: '/',
       name: PageNames.TOPICS_TOPIC,
+    },
+    {
+      path: '/library/:deviceId?',
+      name: PageNames.LIBRARY,
     },
   ],
 });
@@ -58,10 +70,14 @@ jest.mock('kolibri-common/composables/usePageLoading');
 jest.mock('kolibri-common/composables/useBaseSearch');
 jest.mock('kolibri/composables/useUser');
 jest.mock('kolibri/composables/useTotalProgress');
-jest.mock('kolibri-common/utils/samePageCheckGenerator', () => jest.fn(() => () => true));
 jest.mock('kolibri-design-system/lib/composables/useKResponsiveWindow');
 jest.mock('kolibri-common/apiResources/ContentNodeResource');
+jest.mock('kolibri-common/apiResources/NetworkLocationResource');
 jest.mock('kolibri/urls');
+jest.mock('kolibri-common/components/syncComponentSet/SelectDeviceModalGroup/useDevices', () => ({
+  __esModule: true,
+  default: () => ({ hasFetched: false, devices: [] }),
+}));
 
 function makeStore() {
   return new Store({
@@ -83,6 +99,26 @@ async function makeWrapper({ options, fullMount = false } = {}) {
   }
   await flushPromises();
   return wrapper;
+}
+
+function pending() {
+  let resolve;
+  let reject;
+  const promise = new Promise((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function mockPeer(kolibriVersion = '0.21.0') {
+  currentDeviceData.mockReturnValue({
+    baseurl: 'http://peer',
+    deviceName: 'peer',
+    instanceId: 'peer-id',
+    kolibriVersion,
+  });
+  setCurrentDevice.mockImplementation(id => Promise.resolve({ id, base_url: 'http://peer' }));
 }
 
 describe('LibraryPage', () => {
@@ -449,6 +485,380 @@ describe('LibraryPage', () => {
         reloadOnReconnect: true,
         shouldThrow: false,
       });
+    });
+  });
+
+  describe('channel request', () => {
+    const FR_CHANNEL = { id: 'fr-channel', name: 'French channel' };
+    const ES_CHANNEL = { id: 'es-channel', name: 'Spanish channel' };
+    const ROOT_NODES = [
+      { id: 'fr-root', title: 'fr', channel_id: FR_CHANNEL.id },
+      { id: 'es-root', title: 'es', channel_id: ES_CHANNEL.id },
+    ];
+    const deviceDataDefaults = currentDeviceData();
+    const setCurrentDeviceDefault = setCurrentDevice.getMockImplementation();
+    let fetchChannels;
+    let search;
+
+    async function goTo(query, params = {}) {
+      await router.replace({ name: PageNames.LIBRARY, params, query }).catch(() => {});
+    }
+
+    function renderPage(props = {}) {
+      const utils = render(LibraryPage, {
+        store: makeStore(),
+        router,
+        props,
+      });
+      return flushPromises().then(() => utils);
+    }
+
+    beforeEach(async () => {
+      jest.clearAllMocks();
+      fetchChannels = jest.fn(() => Promise.resolve([CHANNEL]));
+      search = jest.fn();
+      useChannels.mockImplementation(() => useChannelsMock({ fetchChannels }));
+      useBaseSearch.mockImplementation(() =>
+        useBaseSearchMock({ displayingSearchResults: false, search }),
+      );
+      useUser.mockImplementation(() => useUserMock());
+      await goTo({ base_languages: 'es' });
+    });
+
+    afterEach(() => {
+      currentDeviceData.mockReturnValue(deviceDataDefaults);
+      setCurrentDevice.mockImplementation(setCurrentDeviceDefault);
+    });
+
+    it('sends the base_languages and include_coach_content for a learner', async () => {
+      await renderPage();
+      expect(fetchChannels).toHaveBeenCalledWith(
+        expect.objectContaining({ base_languages: 'es', include_coach_content: false }),
+      );
+    });
+
+    it('includes coach content for a user with a role', async () => {
+      useUser.mockImplementation(() => useUserMock({ isCoach: true }));
+      await renderPage();
+      expect(fetchChannels).toHaveBeenCalledWith(
+        expect.objectContaining({ include_coach_content: true }),
+      );
+    });
+
+    it('fetches once when the seed replace lands', async () => {
+      await goTo({});
+      setSeedingBaseLanguages('es');
+      try {
+        await renderPage();
+        await goTo({ base_languages: 'es' });
+      } finally {
+        setSeedingBaseLanguages(null);
+      }
+      await flushPromises();
+      expect(fetchChannels).toHaveBeenCalledTimes(1);
+      expect(fetchChannels).toHaveBeenCalledWith(expect.objectContaining({ base_languages: 'es' }));
+    });
+
+    it('fetches again when base_languages changes', async () => {
+      await renderPage();
+      await goTo({ base_languages: 'fr' });
+      await flushPromises();
+      expect(fetchChannels).toHaveBeenCalledTimes(2);
+      expect(fetchChannels).toHaveBeenLastCalledWith(
+        expect.objectContaining({ base_languages: 'fr' }),
+      );
+    });
+
+    it('keeps the newer language channels when an older response lands last', async () => {
+      const es = pending();
+      const fr = pending();
+      fetchChannels.mockReturnValueOnce(es.promise).mockReturnValueOnce(fr.promise);
+      ContentNodeResource.list.mockImplementation(() => Promise.resolve(ROOT_NODES));
+      await renderPage();
+      await goTo({ base_languages: 'fr' });
+      await flushPromises();
+      fr.resolve([FR_CHANNEL]);
+      await flushPromises();
+      es.resolve([ES_CHANNEL]);
+      await flushPromises();
+      const cards = within(screen.getByTestId('channel-cards'));
+      expect(cards.getByRole('heading', { name: FR_CHANNEL.name })).toBeInTheDocument();
+      expect(cards.queryByRole('heading', { name: ES_CHANNEL.name })).not.toBeInTheDocument();
+    });
+
+    it('keeps the newer language channels when an older root node response lands last', async () => {
+      const esRoots = pending();
+      fetchChannels.mockResolvedValueOnce([ES_CHANNEL]).mockResolvedValueOnce([FR_CHANNEL]);
+      ContentNodeResource.list.mockReturnValueOnce(esRoots.promise).mockResolvedValue(ROOT_NODES);
+      await renderPage();
+      await goTo({ base_languages: 'fr' });
+      await flushPromises();
+      esRoots.resolve(ROOT_NODES);
+      await flushPromises();
+      const cards = within(screen.getByTestId('channel-cards'));
+      expect(cards.getByRole('heading', { name: FR_CHANNEL.name })).toBeInTheDocument();
+      expect(cards.queryByRole('heading', { name: ES_CHANNEL.name })).not.toBeInTheDocument();
+    });
+
+    it('keeps loading the newer language channels when an older request fails', async () => {
+      const es = pending();
+      const fr = pending();
+      fetchChannels.mockReturnValueOnce(es.promise).mockReturnValueOnce(fr.promise);
+      await renderPage();
+      await goTo({ base_languages: 'fr' });
+      await flushPromises();
+      es.reject(new Error('Channel list failed'));
+      await flushPromises();
+      expect(screen.queryByTestId('channels')).not.toBeInTheDocument();
+      expect(pageLoading.value).toBe(true);
+      fr.resolve([CHANNEL]);
+      await flushPromises();
+      expect(screen.getByTestId('channels')).toBeInTheDocument();
+    });
+
+    it('keeps loading the newer language channels when an older root node request fails', async () => {
+      const esRoots = pending();
+      const fr = pending();
+      fetchChannels
+        .mockReturnValueOnce(Promise.resolve([ES_CHANNEL]))
+        .mockReturnValueOnce(fr.promise);
+      ContentNodeResource.list.mockReturnValueOnce(esRoots.promise);
+      await renderPage();
+      await goTo({ base_languages: 'fr' });
+      await flushPromises();
+      esRoots.reject(new Error('Root node list failed'));
+      await flushPromises();
+      expect(screen.queryByTestId('channels')).not.toBeInTheDocument();
+      expect(handleApiError).not.toHaveBeenCalled();
+    });
+
+    it('clears the loader and reports the error when the root node request fails', async () => {
+      const error = new Error('Root node list failed');
+      ContentNodeResource.list.mockReturnValueOnce(Promise.reject(error));
+      await renderPage();
+      expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+      expect(handleApiError).toHaveBeenCalledWith({ error, reloadOnReconnect: true });
+    });
+
+    it('reports a failed request after a search changed the path', async () => {
+      const error = new Error('Channel list failed');
+      const request = pending();
+      fetchChannels.mockReturnValueOnce(request.promise);
+      await renderPage();
+      await goTo({ base_languages: 'es', keywords: 'X' });
+      request.reject(error);
+      await flushPromises();
+      expect(handleApiError).toHaveBeenCalledWith(expect.objectContaining({ error }));
+    });
+
+    it('does not report a failed request after the page unmounts', async () => {
+      const request = pending();
+      fetchChannels.mockReturnValueOnce(request.promise);
+      const { unmount } = await renderPage();
+      unmount();
+      request.reject(new Error('Channel list failed'));
+      await flushPromises();
+      expect(handleApiError).not.toHaveBeenCalled();
+    });
+
+    it('clears the loader and reports the error when the routed peer fails to load', async () => {
+      const error = new Error('Peer unreachable');
+      setCurrentDevice.mockImplementationOnce(() => Promise.reject(error));
+      await goTo({ base_languages: 'es' }, { deviceId: 'peer-id' });
+      await renderPage({ deviceId: 'peer-id' });
+      expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+      expect(handleApiError).toHaveBeenCalledWith({
+        error,
+        reloadOnReconnect: true,
+        shouldThrow: false,
+      });
+    });
+
+    it("sends every results request for a peer's keyword search to the peer", async () => {
+      useBaseSearch.mockImplementation(
+        jest.requireActual('kolibri-common/composables/useBaseSearch').default,
+      );
+      const baseurl = ref(undefined);
+      currentDeviceData.mockReturnValue({ baseurl, kolibriVersion: '0.21.0' });
+      setCurrentDevice.mockImplementation(id => {
+        set(baseurl, 'http://peer');
+        return Promise.resolve({ id, base_url: 'http://peer' });
+      });
+      await goTo({ keywords: 'math' }, { deviceId: 'peer-id' });
+      await renderPage({ deviceId: 'peer-id' });
+      const resultsRequests = ContentNodeResource.list.mock.calls
+        .map(([params]) => params)
+        .filter(params => 'question' in params);
+      expect(resultsRequests).not.toEqual([]);
+      resultsRequests.forEach(params => expect(params.baseurl).toBe('http://peer'));
+    });
+
+    it('shows the search results when a search is entered while the channels load', async () => {
+      const displayingSearchResults = ref(false);
+      useBaseSearch.mockImplementation(() =>
+        useBaseSearchMock({ displayingSearchResults, search }),
+      );
+      const roots = pending();
+      ContentNodeResource.list.mockReturnValueOnce(roots.promise);
+      await renderPage();
+      await goTo({ base_languages: 'es', keywords: 'X' });
+      set(displayingSearchResults, true);
+      roots.resolve([{ id: 'test', title: 'test', channel_id: CHANNEL_ID }]);
+      await flushPromises();
+      expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+      expect(screen.getByTestId('search-results')).toBeInTheDocument();
+    });
+
+    it('lists the current language channels when a search started under another language is cleared', async () => {
+      const displayingSearchResults = ref(false);
+      useBaseSearch.mockImplementation(() =>
+        useBaseSearchMock({ displayingSearchResults, search }),
+      );
+      fetchChannels.mockImplementation(params =>
+        Promise.resolve(params.base_languages === 'es' ? [ES_CHANNEL] : [FR_CHANNEL]),
+      );
+      ContentNodeResource.list.mockImplementation(() => Promise.resolve(ROOT_NODES));
+      await renderPage();
+      set(displayingSearchResults, true);
+      await goTo({ base_languages: 'es', categories: 'X' });
+      await goTo({ base_languages: 'fr', categories: 'X' });
+      await flushPromises();
+      set(displayingSearchResults, false);
+      await goTo({ base_languages: 'fr' });
+      await flushPromises();
+      const cards = within(screen.getByTestId('channel-cards'));
+      expect(cards.getByRole('heading', { name: FR_CHANNEL.name })).toBeInTheDocument();
+      expect(cards.queryByRole('heading', { name: ES_CHANNEL.name })).not.toBeInTheDocument();
+    });
+
+    it('does not fetch channels again when a later search is cleared', async () => {
+      const displayingSearchResults = ref(false);
+      useBaseSearch.mockImplementation(() =>
+        useBaseSearchMock({ displayingSearchResults, search }),
+      );
+      ContentNodeResource.list.mockImplementation(() =>
+        Promise.resolve([{ id: 'root', title: 'root', channel_id: CHANNEL_ID }]),
+      );
+      await renderPage();
+      set(displayingSearchResults, true);
+      await goTo({ base_languages: 'fr', keywords: 'X' });
+      await flushPromises();
+      set(displayingSearchResults, false);
+      await goTo({ base_languages: 'fr' });
+      await flushPromises();
+      const fetchCount = fetchChannels.mock.calls.length;
+      set(displayingSearchResults, true);
+      await flushPromises();
+      set(displayingSearchResults, false);
+      await flushPromises();
+      expect(fetchChannels).toHaveBeenCalledTimes(fetchCount);
+    });
+
+    it('fetches channels once when one navigation clears the search and changes the language', async () => {
+      const displayingSearchResults = ref(true);
+      useBaseSearch.mockImplementation(() =>
+        useBaseSearchMock({ displayingSearchResults, search }),
+      );
+      await goTo({ base_languages: 'de', keywords: 'X' });
+      await renderPage();
+      set(displayingSearchResults, false);
+      await goTo({ base_languages: 'fr' });
+      await flushPromises();
+      expect(fetchChannels.mock.calls.map(([params]) => params.base_languages)).toEqual([
+        'de',
+        'fr',
+      ]);
+    });
+
+    it('keeps the search results without fetching channels when the language changes during a search', async () => {
+      const displayingSearchResults = ref(false);
+      useBaseSearch.mockImplementation(() =>
+        useBaseSearchMock({ displayingSearchResults, search }),
+      );
+      await renderPage();
+      fetchChannels.mockReturnValue(new Promise(() => {}));
+      set(displayingSearchResults, true);
+      await goTo({ base_languages: 'es', keywords: 'X' });
+      await goTo({ base_languages: 'fr', keywords: 'X' });
+      await flushPromises();
+      expect(fetchChannels).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+      expect(screen.getByTestId('search-results')).toBeInTheDocument();
+      expect(screen.getByTestId('horizontal-filter-pills')).toBeInTheDocument();
+    });
+
+    it('lists the current language channels when the language changes during a search while the channels load', async () => {
+      const displayingSearchResults = ref(false);
+      useBaseSearch.mockImplementation(() =>
+        useBaseSearchMock({ displayingSearchResults, search }),
+      );
+      fetchChannels.mockImplementation(params =>
+        Promise.resolve(params.base_languages === 'es' ? [ES_CHANNEL] : [FR_CHANNEL]),
+      );
+      const esRoots = pending();
+      ContentNodeResource.list.mockReturnValueOnce(esRoots.promise).mockResolvedValue(ROOT_NODES);
+      await renderPage();
+      set(displayingSearchResults, true);
+      await goTo({ base_languages: 'fr', keywords: 'X' });
+      await flushPromises();
+      esRoots.resolve(ROOT_NODES);
+      await flushPromises();
+      set(displayingSearchResults, false);
+      await goTo({ base_languages: 'fr' });
+      await flushPromises();
+      const cards = within(screen.getByTestId('channel-cards'));
+      expect(cards.getByRole('heading', { name: FR_CHANNEL.name })).toBeInTheDocument();
+      expect(cards.queryByRole('heading', { name: ES_CHANNEL.name })).not.toBeInTheDocument();
+    });
+
+    it("lists the current language channels when a search starts while a language change's channels load", async () => {
+      const displayingSearchResults = ref(false);
+      useBaseSearch.mockImplementation(() =>
+        useBaseSearchMock({ displayingSearchResults, search }),
+      );
+      const fr = pending();
+      fetchChannels
+        .mockResolvedValueOnce([ES_CHANNEL])
+        .mockReturnValueOnce(fr.promise)
+        .mockResolvedValue([FR_CHANNEL]);
+      ContentNodeResource.list.mockImplementation(() => Promise.resolve(ROOT_NODES));
+      await renderPage();
+      await goTo({ base_languages: 'fr' });
+      set(displayingSearchResults, true);
+      await goTo({ base_languages: 'fr', keywords: 'X' });
+      fr.resolve([FR_CHANNEL]);
+      await flushPromises();
+      set(displayingSearchResults, false);
+      await goTo({ base_languages: 'fr' });
+      await flushPromises();
+      const cards = within(screen.getByTestId('channel-cards'));
+      expect(cards.getByRole('heading', { name: FR_CHANNEL.name })).toBeInTheDocument();
+      expect(cards.queryByRole('heading', { name: ES_CHANNEL.name })).not.toBeInTheDocument();
+    });
+
+    it('fetches channels again when the language changes on a peer at 0.21 or later', async () => {
+      mockPeer();
+      await goTo({ base_languages: 'es' }, { deviceId: 'peer-id' });
+      await renderPage({ deviceId: 'peer-id' });
+      await goTo({ base_languages: 'fr' }, { deviceId: 'peer-id' });
+      await flushPromises();
+      expect(fetchChannels).toHaveBeenCalledTimes(2);
+      expect(fetchChannels).toHaveBeenLastCalledWith(
+        expect.objectContaining({ base_languages: 'fr' }),
+      );
+    });
+
+    it('does not fetch channels again when the language changes on a peer older than 0.21', async () => {
+      mockPeer('0.20.0');
+      await goTo({ base_languages: 'es' }, { deviceId: 'peer-id' });
+      await renderPage({ deviceId: 'peer-id' });
+      await goTo({ base_languages: 'fr' }, { deviceId: 'peer-id' });
+      await flushPromises();
+      expect(fetchChannels).toHaveBeenCalledTimes(1);
+      expect(fetchChannels).toHaveBeenCalledWith(
+        expect.not.objectContaining({ base_languages: expect.anything() }),
+      );
+      expect(screen.getByTestId('channel-cards')).toBeInTheDocument();
     });
   });
 });
