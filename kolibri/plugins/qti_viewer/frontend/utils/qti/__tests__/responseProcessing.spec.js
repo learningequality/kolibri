@@ -427,7 +427,7 @@ describe('processResponses', () => {
           </qti-set-outcome-value>
         </qti-response-processing-fragment>`,
       );
-      processResponses(rpNode, variables, declarations, outcomes);
+      expect(processResponses(rpNode, variables, declarations, outcomes).SCORE).toBe(1.0);
       expect(mockWarn).not.toHaveBeenCalledWith(
         expect.stringContaining('qti-response-processing-fragment'),
       );
