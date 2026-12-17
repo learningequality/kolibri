@@ -921,7 +921,7 @@ class LocalFileAvailabilityDestinationTestCase(TransactionTestCase):
         self.directory = tempfile.mkdtemp()
         self.path = os.path.join(self.directory, "destination.sqlite3")
         self.storage_file = os.path.join(self.directory, "storage.mp4")
-        open(self.storage_file, "w").close()
+        open(self.storage_file, "w", encoding="utf-8").close()
         with content_db(self.path) as alias:
             create_schema(alias)
             LocalFile.objects.using(alias).create(

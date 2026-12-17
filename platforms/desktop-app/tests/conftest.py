@@ -1,3 +1,4 @@
+import ctypes
 import logging
 import os
 import sys
@@ -31,7 +32,7 @@ sys.modules.setdefault("kolibri_app._version", _version)
 _logger_mock = MagicMock()
 _logger_mock.logging = logging.getLogger("test_kolibri_app")
 sys.modules.setdefault("kolibri_app.logger", _logger_mock)
-sys.modules.setdefault("wx", MagicMock())
+sys.modules.setdefault("wx", MagicMock(App=type("App", (), {})))
 sys.modules.setdefault("wx.adv", MagicMock())
 # dmgbuild only installs on darwin.
 sys.modules.setdefault("dmgbuild", MagicMock())
@@ -44,3 +45,25 @@ def winreg():
     with mock.patch.dict(sys.modules, {"winreg": MagicMock()}) as modules:
         modules.pop("kolibri_app.windows_registry", None)
         yield modules["winreg"]
+
+
+class _FakeUILanguages:
+    def __init__(self):
+        self.languages = []
+        self.failing_call = None
+        self.windll = mock.MagicMock()
+        self.windll.kernel32.GetUserPreferredUILanguages.side_effect = self._get
+
+    def _get(self, flags, count_ref, buffer, size_ref):
+        multi_string = "".join(f"{lang}\0" for lang in self.languages) + "\0"
+        size_ref._obj.value = len(multi_string)
+        if buffer is not None:
+            buffer[: len(multi_string)] = multi_string
+        return ("size" if buffer is None else "fill") != self.failing_call
+
+
+@pytest.fixture
+def display_languages():
+    fake = _FakeUILanguages()
+    with mock.patch.object(ctypes, "windll", fake.windll, create=True):
+        yield fake

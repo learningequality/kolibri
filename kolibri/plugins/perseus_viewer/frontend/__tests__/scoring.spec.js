@@ -1,7 +1,7 @@
 import { emptyWidgetsFunctional } from '@khanacademy/perseus-score';
 import { localizeNumericResponses, readUserInput } from '../numericResponses';
-import { scoreItem } from '../scoring';
-import makeItem from '../testUtils/makeItem';
+import { scoreItem, scoredWidgetIds } from '../scoring';
+import makeItem, { renderer } from '../testUtils/makeItem';
 
 // KA content in Kolibri channels predominantly uses the legacy input-number
 // widget. perseus-core 39 migrates its options to the numeric-input shape at
@@ -236,3 +236,97 @@ describe.each(numericWidgets)(
     });
   },
 );
+
+describe('untyped responses saved as authored', () => {
+  it('scores a label-image selection of Persian-digit choices', () => {
+    const item = makeItem(
+      {
+        'label-image 1': {
+          type: 'label-image',
+          graded: true,
+          options: {
+            choices: ['۱۲', '۳۴'],
+            imageUrl: '',
+            imageAlt: '',
+            imageHeight: 100,
+            imageWidth: 100,
+            markers: [{ answers: ['۱۲'], label: 'Marker 1', x: 10, y: 10 }],
+            hideChoicesFromInstructions: false,
+            multipleAnswers: false,
+          },
+        },
+      },
+      '[[☃ label-image 1]]',
+    );
+    const input = { 'label-image 1': { markers: [{ label: 'Marker 1', selected: ['۱۲'] }] } };
+    const saved = readUserInput(input, item.question.widgets, 'fa');
+    expect(saved).toEqual(input);
+    expect(isCorrect(scoreItem(item.question, saved, 'fa'))).toBe(true);
+  });
+
+  const radio = { 'radio 1': { type: 'radio' } };
+
+  it.each([
+    ['sorter', { 'sorter 1': { type: 'sorter' } }, { 'sorter 1': { options: ['۱۰', '۲'] } }],
+    ['orderer', { 'orderer 1': { type: 'orderer' } }, { 'orderer 1': { current: ['۳', '۴'] } }],
+    [
+      'matcher',
+      { 'matcher 1': { type: 'matcher' } },
+      { 'matcher 1': { left: ['۱'], right: ['۲٫۵'] } },
+    ],
+    [
+      'grouped radio',
+      { 'group 1': { type: 'group', options: { widgets: radio } } },
+      { 'group 1': { 'radio 1': { selectedChoiceIds: ['radio-choice-۱'] } } },
+    ],
+    ['unknown widget', {}, { 'radio 1': { selectedChoiceIds: ['radio-choice-۰'] } }],
+  ])('leaves %s input as typed', (_, widgets, userInput) => {
+    expect(readUserInput(userInput, widgets, 'fa')).toEqual(userInput);
+  });
+});
+
+describe('other typed responses read in the content language', () => {
+  it.each([
+    ['expression', '۲x+۲٫۵', '2x+2.5'],
+    ['matrix', { answers: [['۱', '۲٫۵']] }, { answers: [['1', '2.5']] }],
+    ['table', [['۳', '۴۵']], [['3', '45']]],
+  ])('reads Persian %s digits as ASCII', (type, typed, saved) => {
+    const id = `${type} 1`;
+    expect(readUserInput({ [id]: typed }, { [id]: { type } }, 'fa')[id]).toEqual(saved);
+  });
+});
+
+describe('scoredWidgetIds', () => {
+  const dropdown = { type: 'dropdown', options: { choices: [] } };
+
+  it('returns ids in content order, each once', () => {
+    const question = {
+      ...renderer({ 'dropdown 2': dropdown, 'dropdown 1': dropdown }),
+      content: '[[☃ dropdown 2]] [[☃ dropdown 1]] [[☃ dropdown 2]]',
+    };
+    expect(scoredWidgetIds(question)).toEqual(['dropdown 2', 'dropdown 1']);
+  });
+
+  it('leaves out a widget that the content does not reference', () => {
+    const question = { ...renderer({ 'dropdown 1': dropdown }), content: '' };
+    expect(scoredWidgetIds(question)).toEqual([]);
+  });
+
+  it('keeps only widgets perseus-score would score', () => {
+    const question = renderer({
+      'image 1': { type: 'image', options: {} },
+      'dropdown 1': { ...dropdown, static: true },
+      'dropdown 2': { ...dropdown, graded: false },
+      'group 1': { type: 'group', options: renderer({}) },
+      'deprecated-standin 1': { type: 'deprecated-standin', options: {} },
+    });
+    expect(scoredWidgetIds(question)).toEqual(['group 1', 'deprecated-standin 1']);
+  });
+
+  it.each([{ widgets: {} }, { content: '[[☃ dropdown 1]]' }, {}])(
+    'returns no ids for %j',
+    question => {
+      expect(scoredWidgetIds(question)).toEqual([]);
+    },
+  );
+});

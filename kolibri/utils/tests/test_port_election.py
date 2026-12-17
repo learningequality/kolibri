@@ -47,7 +47,7 @@ def test_pins_preferred_port_when_bindable(ini_path, probes):
 
 
 def test_probes_listen_address(ini_path, probes):
-    with open(ini_path, "w") as f:
+    with open(ini_path, "w", encoding="utf-8") as f:
         f.write("[Deployment]\nLISTEN_ADDRESS = 10.0.0.5\n")
     port_election.elect_http_port(80, ini_filename=ini_path)
     assert probes.bound == [("10.0.0.5", 80)]
@@ -113,7 +113,7 @@ def test_privileged_port_falls_back_and_reports_permission(ini_path, probes, cap
 
 
 def test_unset_election_keeps_explicit_port_in_options_file(ini_path, probes):
-    with open(ini_path, "w") as f:
+    with open(ini_path, "w", encoding="utf-8") as f:
         f.write("[Deployment]\nHTTP_PORT = 9000\n")
     port_election.elect_unset_http_port(ini_filename=ini_path)
     assert probes.bound == []
@@ -145,7 +145,7 @@ def test_nothing_bindable_pins_nothing(ini_path, probes):
 
 
 def test_nothing_bindable_keeps_pinned_http_port(ini_path, probes, caplog):
-    with open(ini_path, "w") as f:
+    with open(ini_path, "w", encoding="utf-8") as f:
         f.write("[Deployment]\nHTTP_PORT = 9000\n")
     probes.errors[80] = errno.EADDRINUSE
     probes.errors[8080] = errno.EADDRINUSE

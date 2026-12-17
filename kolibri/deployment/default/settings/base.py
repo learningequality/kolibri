@@ -235,11 +235,20 @@ elif conf.OPTIONS["Database"]["DATABASE_ENGINE"] == "postgres":
 DEFAULT_AUTO_FIELD = "django.db.models.AutoField"
 
 
+PRIVATE_FILE_STORAGE = {
+    "BACKEND": "django.core.files.storage.FileSystemStorage",
+    "OPTIONS": {"location": os.path.join(conf.KOLIBRI_HOME, "private_files")},
+}
+
 if conf.OPTIONS["FileStorage"]["STORAGE_BACKEND"] == "gcs":
     DEFAULT_FILE_STORAGE = "storages.backends.gcloud.GoogleCloudStorage"
     GS_BUCKET_NAME = conf.OPTIONS["FileStorage"]["GS_BUCKET_NAME"]
     GS_PROJECT_ID = conf.OPTIONS["FileStorage"]["GS_PROJECT_ID"]
     GS_DEFAULT_ACL = conf.OPTIONS["FileStorage"]["GS_DEFAULT_ACL"] or "publicRead"
+    PRIVATE_FILE_STORAGE = {
+        "BACKEND": "storages.backends.gcloud.GoogleCloudStorage",
+        "OPTIONS": {"location": "private_files", "default_acl": "private"},
+    }
 
 # Internationalization
 # https://docs.djangoproject.com/en/3.2/topics/i18n/
@@ -512,15 +521,31 @@ CSP_SCRIPT_SRC = (
 # and the Aphrodite CSS in JS library generates inline styles
 CSP_STYLE_SRC = (*CSP_DEFAULT_SRC, "'unsafe-inline'")
 
+
+def get_zip_content_csp_sources(zip_content_origin, zip_content_port=None):
+    """
+    Return CSP source tuple for the configured ZIP_CONTENT_ORIGIN and ZIP_CONTENT_PORT options.
+    """
+    if type(zip_content_origin) is int:
+        # A port means the zipcontent host is whichever host the browser used.
+        return (f"*:{zip_content_origin}",)
+    if zip_content_origin:
+        # An explicit origin has been specified, just allow that as the iframe source.
+        return (zip_content_origin,)
+    if zip_content_port:
+        # A port means the zipcontent host is whichever host the browser used.
+        return (f"*:{zip_content_port}",)
+    # Otherwise, we allow any http origin to be the iframe source.
+    # Because 'self:<port>' is not a valid CSP source value.
+    return ("http:", "https:")
+
+
 # Explicitly allow iframe embedding from the our zipcontent origin
 # This is necessary for the zipcontent app to work
-if conf.OPTIONS["Deployment"]["ZIP_CONTENT_ORIGIN"]:
-    # An explicit origin has been specified, just allow that as the iframe source.
-    frame_src = (conf.OPTIONS["Deployment"]["ZIP_CONTENT_ORIGIN"],)
-else:
-    # Otherwise, we allow any http origin to be the iframe source.
-    # Because we 'self:<port>' is not a valid CSP source value.
-    frame_src = ("http:", "https:")
+frame_src = get_zip_content_csp_sources(
+    conf.OPTIONS["Deployment"]["ZIP_CONTENT_ORIGIN"],
+    conf.OPTIONS["Deployment"]["ZIP_CONTENT_PORT"],
+)
 
 # Always allow 'self' and 'data' sources to allow for the kind of
 # iframe manipulation needed for epub.js.

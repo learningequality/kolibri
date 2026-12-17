@@ -276,7 +276,7 @@ class ChannelLauncher_FromDatabase(ChannelLauncher):
             desktop_file_parser.set("Desktop Entry", "TryExec", kolibri_gnome)
 
         ensure_dir(self.desktop_file_path)
-        with open(self.desktop_file_path, "w") as desktop_entry_file:
+        with open(self.desktop_file_path, "w", encoding="utf-8") as desktop_entry_file:
             desktop_file_parser.write(desktop_entry_file, space_around_delimiters=False)
 
     def write_search_provider(self):
@@ -297,7 +297,9 @@ class ChannelLauncher_FromDatabase(ChannelLauncher):
         search_provider_file_parser.set("Shell Search Provider", "Version", "2")
 
         ensure_dir(self.search_provider_file_path)
-        with open(self.search_provider_file_path, "w") as search_provider_file:
+        with open(
+            self.search_provider_file_path, "w", encoding="utf-8"
+        ) as search_provider_file:
             search_provider_file_parser.write(
                 search_provider_file, space_around_delimiters=False
             )

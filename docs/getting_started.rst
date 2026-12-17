@@ -217,10 +217,6 @@ Alternatively, you can run the devserver with `hot reload <https://vue-loader.vu
 
 For a complete reference of the commands that can be run and what they do, inspect the ``scripts`` section of the root *./package.json* file.
 
-.. warning::
-
-  Some functionality, such as right-to-left language support, is broken when hot-reload is enabled
-
 .. tip::
 
   If you get an error similar to "Node Sass could not find a binding for your current environment", try running ``npm rebuild node-sass``
@@ -301,6 +297,8 @@ Where `<app_key>` will be a 32-digit hex string. The ``auth_token`` identifies t
 
 To tweak the behaviour, the plugin that controls the app integrations can be edited in `integration_testing/development_plugin`.
 
+
+The viewer sandbox at ``/viewer_sandbox/`` previews editable Perseus fixtures from ``integration_testing/viewer_sandbox/frontend/__fixtures__/``. Run ``pnpm devserver`` to build its frontend bundle and enable the plugin.
 
 Editor configuration
 --------------------

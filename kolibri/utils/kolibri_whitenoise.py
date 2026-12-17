@@ -267,7 +267,7 @@ class TruncatableFileEntry(FileEntry):
             stat_path = "{}.{}".format(path, "file_size")
             if stat_cache is None or stat_path not in stat_cache:
                 if os.path.exists(stat_path):
-                    with open(stat_path) as f:
+                    with open(stat_path, encoding="utf-8") as f:
                         self.file_size = int(f.read())
                     if stat_cache is not None:
                         stat_cache[stat_path] = self.file_size

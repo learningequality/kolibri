@@ -3,16 +3,30 @@ package org.learningequality.Kolibri;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.robolectric.Shadows.shadowOf;
 
+import android.content.res.Configuration;
+import android.graphics.Rect;
+import android.net.Uri;
 import android.os.Looper;
+import android.view.View;
+import android.view.WindowInsets;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.webkit.ScriptHandler;
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
+import java.util.Collections;
+import java.util.Set;
 import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Before;
@@ -25,13 +39,22 @@ import org.robolectric.annotation.Config;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
 import org.robolectric.shadows.ShadowWebView;
+import org.robolectric.util.ReflectionHelpers;
+import org.robolectric.util.ReflectionHelpers.ClassParameter;
 
 /**
  * {@code loadIfOriginChanged} is the seam — the observer reaches it through Chaquopy, which has no
  * JVM implementation, so the tests call it with the URL Python would have returned.
  */
 @RunWith(RobolectricTestRunner.class)
-@Config(shadows = WebViewActivityTest.FreezeTrackingWebView.class)
+@Config(
+    shadows = {
+      WebViewActivityTest.FreezeTrackingWebView.class,
+      WebViewActivityAgeSignalsTest.FakeAgeSignalsManagerFactory.class,
+      WebViewActivityTest.DocumentStartWebViewFeature.class,
+      WebViewActivityTest.DocumentStartWebViewCompat.class
+    },
+    instrumentedPackages = "androidx.webkit")
 public class WebViewActivityTest {
   private static final String ORIGIN = "http://127.0.0.1:46655";
   private static final String PAGE_PATH = "/en/facility/#/data/import";
@@ -50,6 +73,9 @@ public class WebViewActivityTest {
       ORIGIN + "/api/device/initialize/abc?auth_token=t";
   private static final String NEW_ORIGIN_INITIALIZE_URL =
       "http://127.0.0.1:45791/api/device/initialize/abc?auth_token=t";
+  private static final String LAN_ORIGIN = "http://192.168.1.5:46655";
+  private static final String LAN_INITIALIZE_URL =
+      LAN_ORIGIN + "/api/device/initialize/abc?auth_token=t";
 
   private ActivityController<WebViewActivity> controller;
   private WebView webView;
@@ -60,15 +86,175 @@ public class WebViewActivityTest {
     controller = Robolectric.buildActivity(WebViewActivity.class).setup();
     webView = controller.get().findViewById(R.id.webview);
     shadowWebView = (FreezeTrackingWebView) shadowOf(webView);
+    WebViewLocation.noteInitializeUrl(SAME_ORIGIN_INITIALIZE_URL);
   }
 
   @After
   public void tearDown() {
     controller.close();
+    DocumentStartWebViewFeature.supported = false;
+    DocumentStartWebViewCompat.script = null;
     // The singleton is shared across test methods in a Robolectric sandbox, and it posts its
     // value, so the reset only lands once the main looper runs.
     KolibriServerViewModel.getInstance().resetServerState();
     shadowOf(Looper.getMainLooper()).idle();
+  }
+
+  @Test
+  public void theFirstPageLeavesBackToTheSystem() {
+    serverComesUp();
+    reachAPage(PAGE_URL);
+
+    assertFalse(controller.get().getOnBackPressedDispatcher().hasEnabledCallbacks());
+  }
+
+  @Test
+  public void backWalksHashHistoryAndThenLeavesBackToTheSystem() {
+    serverComesUp();
+    reachAPage(FACILITY_URL);
+    visitRoute(FACILITY_URL);
+    visitRoute(PAGE_URL);
+    assertTrue(controller.get().getOnBackPressedDispatcher().hasEnabledCallbacks());
+
+    controller.get().getOnBackPressedDispatcher().onBackPressed();
+
+    assertEquals(FACILITY_URL, webView.getUrl());
+    webView.getWebViewClient().doUpdateVisitedHistory(webView, FACILITY_URL, false);
+    assertFalse(controller.get().getOnBackPressedDispatcher().hasEnabledCallbacks());
+
+    visitRoute(PAGE_URL);
+
+    assertTrue(controller.get().getOnBackPressedDispatcher().hasEnabledCallbacks());
+    controller.get().getOnBackPressedDispatcher().onBackPressed();
+    assertEquals(FACILITY_URL, webView.getUrl());
+  }
+
+  @Test
+  public void historyNavigationStillWorksAfterReturningFromTheBackground() {
+    serverComesUp();
+    reachAPage(FACILITY_URL);
+    visitRoute(FACILITY_URL);
+    assertFalse(controller.get().getOnBackPressedDispatcher().hasEnabledCallbacks());
+
+    controller.pause().stop().start().resume();
+    visitRoute(PAGE_URL);
+
+    assertTrue(controller.get().getOnBackPressedDispatcher().hasEnabledCallbacks());
+    controller.get().getOnBackPressedDispatcher().onBackPressed();
+    assertEquals(FACILITY_URL, webView.getUrl());
+  }
+
+  @Test
+  public void pageFinishedEnablesBackWhenHistoryArrivesAfterTheVisitedHistoryCallback() {
+    serverComesUp();
+    reachAPage(FACILITY_URL);
+    visitRoute(FACILITY_URL);
+    WebViewClient client = webView.getWebViewClient();
+    client.doUpdateVisitedHistory(webView, PAGE_URL, false);
+    assertFalse(controller.get().getOnBackPressedDispatcher().hasEnabledCallbacks());
+    shadowWebView.pushEntryToHistory(PAGE_URL);
+
+    client.onPageFinished(webView, PAGE_URL);
+
+    assertTrue(controller.get().getOnBackPressedDispatcher().hasEnabledCallbacks());
+    controller.get().getOnBackPressedDispatcher().onBackPressed();
+    assertEquals(FACILITY_URL, webView.getUrl());
+  }
+
+  @Test
+  public void aNewOriginClearsBackHistory() {
+    serverComesUp();
+    reachAPage(FACILITY_URL);
+    visitRoute(FACILITY_URL);
+    visitRoute(PAGE_URL);
+    assertTrue(controller.get().getOnBackPressedDispatcher().hasEnabledCallbacks());
+
+    controller.get().loadIfOriginChanged(NEW_ORIGIN_INITIALIZE_URL, PAGE_PATH);
+    reachAPage("http://127.0.0.1:45791" + PAGE_PATH);
+
+    assertFalse(webView.canGoBack());
+    assertFalse(controller.get().getOnBackPressedDispatcher().hasEnabledCallbacks());
+  }
+
+  @Test
+  public void systemBarsAndCutoutKeepThePageAndSplashClear() {
+    View root = controller.get().findViewById(R.id.root_container);
+    WindowInsetsCompat insets =
+        new WindowInsetsCompat.Builder()
+            .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, 63, 0, 0))
+            .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, 48))
+            .setInsets(WindowInsetsCompat.Type.displayCutout(), Insets.of(80, 0, 0, 0))
+            .build();
+
+    ViewCompat.dispatchApplyWindowInsets(root, insets);
+
+    assertEquals(80, root.getPaddingLeft());
+    assertEquals(63, root.getPaddingTop());
+    assertEquals(0, root.getPaddingRight());
+    assertEquals(48, root.getPaddingBottom());
+  }
+
+  @Test
+  public void theKeyboardKeepsThePageClearAndClosingItRestoresNavigationBarPadding() {
+    View root = controller.get().findViewById(R.id.root_container);
+    WindowInsetsCompat bars =
+        new WindowInsetsCompat.Builder()
+            .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, 48))
+            .build();
+    WindowInsetsCompat keyboard =
+        new WindowInsetsCompat.Builder(bars)
+            .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, 900))
+            .build();
+
+    ViewCompat.dispatchApplyWindowInsets(root, keyboard);
+
+    assertEquals(900, root.getPaddingBottom());
+
+    ViewCompat.dispatchApplyWindowInsets(root, bars);
+
+    assertEquals(48, root.getPaddingBottom());
+  }
+
+  @Test
+  @Config(sdk = 26)
+  public void aResizedAndroid8WindowDoesNotReserveTheKeyboardHeightAgain() {
+    View root = controller.get().findViewById(R.id.root_container);
+    assertTrue(root.isAttachedToWindow());
+    Object attachInfo = ReflectionHelpers.getField(root, "mAttachInfo");
+    Rect visibleInsets = ReflectionHelpers.getField(attachInfo, "mVisibleInsets");
+    visibleInsets.set(0, 63, 0, 900);
+    WindowInsets consumed =
+        ReflectionHelpers.callConstructor(
+                WindowInsets.class, ClassParameter.from(Rect.class, new Rect(0, 63, 0, 900)))
+            .consumeSystemWindowInsets();
+    WindowInsetsCompat insets = WindowInsetsCompat.toWindowInsetsCompat(consumed, root);
+    assertEquals(900, insets.getInsets(WindowInsetsCompat.Type.ime()).bottom);
+    assertEquals(0, insets.getInsets(WindowInsetsCompat.Type.systemBars()).bottom);
+
+    root.dispatchApplyWindowInsets(consumed);
+
+    assertEquals(0, root.getPaddingBottom());
+  }
+
+  @Test
+  public void aPageSurvivesRotatingToATabletSizedWindow() {
+    serverComesUp();
+    reachAPage(PAGE_URL);
+    WebViewActivity activity = controller.get();
+    Configuration tablet = new Configuration(activity.getResources().getConfiguration());
+    tablet.orientation = Configuration.ORIENTATION_LANDSCAPE;
+    tablet.screenWidthDp = 1280;
+    tablet.screenHeightDp = 800;
+    tablet.smallestScreenWidthDp = 800;
+    tablet.screenLayout =
+        (tablet.screenLayout & ~Configuration.SCREENLAYOUT_SIZE_MASK)
+            | Configuration.SCREENLAYOUT_SIZE_XLARGE;
+
+    controller.configurationChange(tablet);
+
+    assertSame(activity, controller.get());
+    assertSame(webView, controller.get().findViewById(R.id.webview));
+    assertEquals(PAGE_URL, webView.getUrl());
   }
 
   @Test
@@ -148,6 +334,7 @@ public class WebViewActivityTest {
   @Test
   public void aSignedOutFragmentDoesNotFollowTheRedirectOntoTheNextPage() {
     serverComesUp();
+    controller.get().loadIfOriginChanged(SAME_ORIGIN_INITIALIZE_URL, null);
     // Signing out leaves the WebView on the sign-in route.
     reachAPage(AUTH_URL);
     assertEquals(AUTH_PATH, WebViewLocation.getLastPath(controller.get()));
@@ -162,6 +349,17 @@ public class WebViewActivityTest {
     assertEquals(DEVICE_PATH, WebViewLocation.getLastPath(controller.get()));
   }
 
+  @Test
+  public void pagesOnASingleListenAddressStayInTheApp() {
+    serverComesUp();
+    controller.get().loadIfOriginChanged(LAN_INITIALIZE_URL, null);
+    WebViewClient client = webView.getWebViewClient();
+
+    assertFalse(client.shouldOverrideUrlLoading(webView, requestFor(LAN_ORIGIN + DEVICE_PATH)));
+    assertTrue(
+        client.shouldOverrideUrlLoading(webView, requestFor("https://learningequality.org/")));
+  }
+
   /** A restore that outlives its load would yank a later navigation back to the fragment. */
   @Test
   public void aRestoreIsSpentOnTheLoadThatArmedIt() {
@@ -174,6 +372,22 @@ public class WebViewActivityTest {
 
     assertNull(injectedRestore());
     assertEquals(FACILITY_PATH, WebViewLocation.getLastPath(controller.get()));
+  }
+
+  @Test
+  public void theSavedLocationIsRestoredAtDocumentStartOnTheServedOrigin() {
+    DocumentStartWebViewFeature.supported = true;
+    serverComesUp();
+    controller.get().loadIfOriginChanged(SAME_ORIGIN_INITIALIZE_URL, PAGE_PATH);
+
+    assertTrue(DocumentStartWebViewCompat.script.contains(JSONObject.quote(PAGE_PATH)));
+    assertTrue(DocumentStartWebViewCompat.script.contains(JSONObject.quote(ORIGIN)));
+    assertEquals(Collections.singleton(ORIGIN), DocumentStartWebViewCompat.origins);
+
+    reachAPage(FACILITY_URL);
+
+    assertNull(injectedRestore());
+    assertNull(DocumentStartWebViewCompat.script);
   }
 
   /** The restore the last finished load injected, or {@code null} when it injected none. */
@@ -220,6 +434,17 @@ public class WebViewActivityTest {
     shadowOf(Looper.getMainLooper()).idle();
   }
 
+  private void visitRoute(String url) {
+    shadowWebView.pushEntryToHistory(url);
+    webView.getWebViewClient().doUpdateVisitedHistory(webView, url, false);
+  }
+
+  private static WebResourceRequest requestFor(String url) {
+    WebResourceRequest request = mock(WebResourceRequest.class);
+    when(request.getUrl()).thenReturn(Uri.parse(url));
+    return request;
+  }
+
   /** A committed document, as the WebViewClient sees it — what makes the page worth keeping. */
   private void reachAPage(String url) {
     webView.loadUrl(url);
@@ -237,6 +462,32 @@ public class WebViewActivityTest {
     client.onPageStarted(webView, PAGE_URL, null);
     client.onReceivedError(webView, request, mock(WebResourceError.class));
     client.onPageFinished(webView, PAGE_URL);
+  }
+
+  /** The WebView provider decides this, and Robolectric has none. */
+  @Implements(WebViewFeature.class)
+  public static class DocumentStartWebViewFeature {
+    static boolean supported;
+
+    @Implementation
+    public static boolean isFeatureSupported(String feature) {
+      return supported && WebViewFeature.DOCUMENT_START_SCRIPT.equals(feature);
+    }
+  }
+
+  /** Holds the one document-start script the activity has added and not yet removed. */
+  @Implements(WebViewCompat.class)
+  public static class DocumentStartWebViewCompat {
+    static String script;
+    static Set<String> origins;
+
+    @Implementation
+    public static ScriptHandler addDocumentStartJavaScript(
+        WebView webView, String script, Set<String> allowedOriginRules) {
+      DocumentStartWebViewCompat.script = script;
+      origins = allowedOriginRules;
+      return () -> DocumentStartWebViewCompat.script = null;
+    }
   }
 
   /**

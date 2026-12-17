@@ -9,6 +9,7 @@ from dateutil import parser
 from django.core.cache import cache
 from django.db.models import Case
 from django.db.models import CharField
+from django.db.models import Exists
 from django.db.models import F
 from django.db.models import Max
 from django.db.models import OuterRef
@@ -25,6 +26,7 @@ from kolibri.core.content.models import ChannelMetadata
 from kolibri.core.content.models import ContentNode
 from kolibri.core.utils.csv import open_csv_for_writing
 from kolibri.core.utils.csv import output_mapper
+from kolibri.core.utils.csv import sanitize
 from kolibri.core.utils.csv import validate_open_csv_params
 
 from .models import ContentSessionLog
@@ -190,7 +192,7 @@ def add_ancestors_info(row, ancestors, max_depth):
     ancestors = ancestors[1:]
     row.update(
         {
-            f"Folder level {level + 1}": ancestors[level]["title"]
+            f"Folder level {level + 1}": sanitize(ancestors[level]["title"])
             if level < len(ancestors)
             else ""
             for level in range(max_depth)
@@ -216,10 +218,16 @@ user_type_annotations = {
         When(
             user__devicepermissions__is_superuser=True, then=Value(user_kinds.SUPERUSER)
         ),
-        When(user__roles__isnull=True, then=Value(user_kinds.LEARNER)),
+        # Use Exists subqueries rather than filtering on user__roles: a join
+        # through roles returns one row per role, duplicating log rows.
+        When(
+            ~Exists(Role.objects.filter(user=OuterRef("user"))),
+            then=Value(user_kinds.LEARNER),
+        ),
         When(user_facility_role_kind__isnull=False, then=F("user_facility_role_kind")),
         When(
-            user__roles__kind=user_kinds.COACH, then=Value(user_kinds.ASSIGNABLE_COACH)
+            Exists(Role.objects.filter(user=OuterRef("user"), kind=user_kinds.COACH)),
+            then=Value(user_kinds.ASSIGNABLE_COACH),
         ),
         default=Value(user_kinds.LEARNER),
         output_field=CharField(),

@@ -60,7 +60,7 @@ baseClient.interceptors.response.use(
       // disconnection status codes.
       if (DisconnectionErrorCodes.includes(error.response.status)) {
         // One failed request is not proof the server is gone — let the heartbeat confirm it.
-        heartbeat.confirmDisconnect(error.response.status);
+        return heartbeat.confirmDisconnect(error.response.status).then(() => Promise.reject(error));
       }
     }
     return Promise.reject(error);

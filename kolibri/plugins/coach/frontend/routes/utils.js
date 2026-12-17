@@ -1,5 +1,6 @@
 import useFacilities from 'kolibri-common/composables/useFacilities';
 import { pageLoading } from 'kolibri-common/composables/usePageLoading';
+import { PageNames } from '../constants';
 
 export function classIdParamRequiredGuard(toRoute, subtopicName, next) {
   if (!toRoute.params.classId) {
@@ -17,6 +18,15 @@ export function classIdParamRequiredGuard(toRoute, subtopicName, next) {
   }
 }
 
+export function staysOnPage(to, from) {
+  return (
+    to.name === from.name &&
+    ((to.params.quizId && from.params.quizId) ||
+      to.name === PageNames.LESSON_EXERCISE_QUESTION_REPORT ||
+      (to.name === PageNames.GROUP_LESSON_SUMMARY && to.params.lessonId === from.params.lessonId))
+  );
+}
+
 /** Matches a compact (no-dash) UUID: exactly 32 lowercase hex characters. */
 export const COMPACT_UUID_PATTERN = '[0-9a-f]{32}';
 
@@ -29,6 +39,7 @@ export const RouteSegments = {
   RESOURCE: '/resources/:resourceId',
   ALL_LEARNERS: '/learners',
   LEARNER: `/learners/:learnerId(${COMPACT_UUID_PATTERN})`,
+  OPTIONAL_LEARNER: `/learners/:learnerId(${COMPACT_UUID_PATTERN})?`,
   EXERCISE: '/exercises/:exerciseId',
   QUESTIONS: '/questions',
   QUESTION: '/questions/:questionId',

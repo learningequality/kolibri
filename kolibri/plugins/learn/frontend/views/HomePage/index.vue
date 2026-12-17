@@ -232,26 +232,26 @@
         );
       }
 
-      fetchChannels().then(channels => {
-        // Library has no link to the class list, so an enrolled learner has to stay on Home.
-        if (!channels.length && !get(inClasses)) {
-          router.replace({ name: PageNames.LIBRARY });
-          return;
-        }
+      fetchChannels()
+        .then(channels => {
+          // Library has no link to the class list, so an enrolled learner has to stay on Home.
+          if (!channels.length && !get(inClasses)) {
+            router.replace({ name: PageNames.LIBRARY });
+            return;
+          }
 
-        // force fetch classes and resumable content nodes to make sure that the home
-        // page is up-to-date when navigating to other 'Learn' pages and then back
-        // to the home page
-        return hydrateHomePage()
-          .then(() => {
+          // force fetch classes and resumable content nodes to make sure that the home
+          // page is up-to-date when navigating to other 'Learn' pages and then back
+          // to the home page
+          return hydrateHomePage().then(() => {
             store.commit('SET_PAGE_NAME', PageNames.HOME);
             pageLoading.value = false;
-          })
-          .catch(error => {
-            pageLoading.value = false;
-            handleApiError({ error, reloadOnReconnect: true });
           });
-      });
+        })
+        .catch(error => {
+          pageLoading.value = false;
+          handleApiError({ error, reloadOnReconnect: true, shouldThrow: false });
+        });
 
       return {
         channels: localChannelsCache,

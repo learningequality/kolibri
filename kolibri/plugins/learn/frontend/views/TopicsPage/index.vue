@@ -50,6 +50,7 @@
             <LibrarySearchBar
               data-testid="library-search-bar"
               :placeholder="searchPlaceholder"
+              :deviceId="deviceId"
             />
             <HorizontalFilterPills
               v-if="!loading"
@@ -83,6 +84,7 @@
           <LibrarySearchBar
             data-testid="library-search-bar"
             :placeholder="searchPlaceholder"
+            :deviceId="deviceId"
           />
           <HorizontalFilterPills
             v-if="!loading"

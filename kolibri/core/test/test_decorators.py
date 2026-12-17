@@ -53,14 +53,19 @@ class CacheNoUserDataTestCase(SimpleTestCase):
     def setUp(self):
         process_cache.clear()
         self.factory = RequestFactory()
+        self.device_settings = {
+            "subset_of_users_device": False,
+            "cache_generation": "generation-a",
+        }
         device_setting = mock.patch(
-            "kolibri.core.decorators.get_device_setting", return_value=False
+            "kolibri.core.decorators.get_device_setting",
+            side_effect=self.device_settings.__getitem__,
         )
-        self.get_device_setting = device_setting.start()
+        device_setting.start()
         self.addCleanup(device_setting.stop)
 
-    def _request(self, path="/en/learn/", **extra):
-        request = self.factory.get(path, **extra)
+    def _request(self, path="/en/learn/", method="get", **extra):
+        request = getattr(self.factory, method)(path, **extra)
         request.session = {}
         return request
 
@@ -87,6 +92,49 @@ class CacheNoUserDataTestCase(SimpleTestCase):
                 )
 
         return CachedTemplateView().dispatch
+
+    def _get_only_view(self):
+        # Like the real cached views: Django's dispatch picks the handler, so only
+        # GET (and HEAD, which Django maps to it) is allowed.
+        render_count = []
+
+        @cache_no_user_data
+        class CachedGetView(View):
+            def get(self, request, *args, **kwargs):
+                render_count.append(1)
+                return HttpResponse(f"body-{len(render_count)}")
+
+        return CachedGetView.as_view(), render_count
+
+    def test_a_disallowed_method_gets_405_before_the_page_is_cached(self):
+        view, render_count = self._get_only_view()
+
+        response = view(self._request(method="post"))
+
+        self.assertEqual(response.status_code, 405)
+        self.assertEqual(len(render_count), 0)
+
+    def test_a_disallowed_method_gets_405_after_the_page_is_cached(self):
+        view, render_count = self._get_only_view()
+
+        view(self._request())
+        response = view(self._request(method="post"))
+
+        self.assertEqual(response.status_code, 405)
+        self.assertNotIn(b"body-1", response.content)
+        self.assertEqual(len(render_count), 1)
+
+    def test_get_and_head_are_served_from_the_cache(self):
+        view, render_count = self._get_only_view()
+
+        view(self._request())
+        get = view(self._request())
+        head = view(self._request(method="head"))
+
+        self.assertEqual(get.status_code, 200)
+        self.assertEqual(head.status_code, 200)
+        self.assertEqual(gzip.decompress(get.content), b"body-1")
+        self.assertEqual(len(render_count), 1)
 
     def test_renders_once_then_serves_the_shared_body(self):
         view, render_count = self._view()
@@ -125,7 +173,7 @@ class CacheNoUserDataTestCase(SimpleTestCase):
 
     def test_a_single_user_device_re_renders_rather_than_serving_stale(self):
         view, render_count = self._view()
-        self.get_device_setting.return_value = True
+        self.device_settings["subset_of_users_device"] = True
         base = 1000.0
         stale = base + BODY_CACHE_REFRESH + 100
 
@@ -139,6 +187,29 @@ class CacheNoUserDataTestCase(SimpleTestCase):
         self.assertEqual(gzip.decompress(served.content), b"body-2")
         self.assertEqual(len(render_count), 2)
         spawn.assert_not_called()
+
+    def test_a_new_cache_generation_renders_before_the_refresh_deadline(self):
+        view, render_count = self._view()
+
+        with mock.patch("kolibri.core.decorators.time.time", return_value=1000.0):
+            view(self._request())
+            self.device_settings["cache_generation"] = "generation-b"
+            gzipped = view(self._request())
+            plain = view(self._request(HTTP_ACCEPT_ENCODING="identity"))
+
+        self.assertEqual(gzip.decompress(gzipped.content), b"body-2")
+        self.assertEqual(plain.content, b"body-2")
+        self.assertEqual(len(render_count), 2)
+
+    def test_a_previous_generation_etag_does_not_revalidate(self):
+        view, _ = self._view()
+
+        old_etag = view(self._request())["ETag"]
+        self.device_settings["cache_generation"] = "generation-b"
+        response = view(self._request(HTTP_IF_NONE_MATCH=old_etag))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(gzip.decompress(response.content), b"body-2")
 
     def test_stored_body_hard_expires_so_orphaned_entries_do_not_accumulate(self):
         view, _ = self._view()

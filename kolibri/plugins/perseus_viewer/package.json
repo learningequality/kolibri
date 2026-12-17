@@ -14,6 +14,7 @@
     "@khanacademy/perseus": "87.2.2",
     "@khanacademy/perseus-core": "^39.2.2",
     "@khanacademy/perseus-score": "8.12.26",
+    "@khanacademy/pure-markdown": "2.3.2",
     "@khanacademy/wonder-blocks-announcer": "^1.1.2",
     "@khanacademy/wonder-blocks-banner": "^5.1.16",
     "@khanacademy/wonder-blocks-button": "^11.7.12",

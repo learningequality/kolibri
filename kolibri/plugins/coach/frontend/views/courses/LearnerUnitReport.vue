@@ -106,7 +106,7 @@
                   <strong
                     class="lo-count"
                     aria-hidden="true"
-                  >{{ lo.correct }}</strong>
+                  >{{ $formatNumber(lo.correct) }}</strong>
                   <span
                     class="lo-of-n"
                     :style="{ color: 'var(--tokens-annotation)' }"

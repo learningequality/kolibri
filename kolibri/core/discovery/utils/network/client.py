@@ -293,7 +293,7 @@ class NetworkClient(SameHostSession):
             self.base_url = "{}://{}{}".format(
                 parsed_url.scheme,
                 parsed_url.netloc,
-                parsed_url.path.rstrip("/").replace("api/public/info", ""),
+                parsed_url.path.rpartition("api/public/info")[0],
             )
         except requests.exceptions.JSONDecodeError as e:
             logger.info(

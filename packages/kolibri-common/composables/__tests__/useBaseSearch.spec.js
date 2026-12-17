@@ -27,13 +27,13 @@ jest.mock('kolibri-design-system/lib/composables/useKLiveRegion', () => ({
 
 const name = 'not important';
 
-function prep(query = {}, descendant = null, filters = null) {
+function prep(query = {}, descendant = null, filters = null, options = {}) {
   const mockRoute = Vue.observable({ query, name });
   const mockRouter = { push: jest.fn().mockReturnValue(Promise.resolve()) };
   useRoute.mockReturnValue(mockRoute);
   useRouter.mockReturnValue(mockRouter);
   return {
-    ...useBaseSearch({ descendant, filters }),
+    ...useBaseSearch({ descendant, filters, ...options }),
     router: mockRouter,
     mockRoute,
   };
@@ -49,8 +49,8 @@ function pendingResponse() {
 
 // injectBaseSearch's helpers are provide-only, so drive them from a child of
 // a component that called useBaseSearch, with a router that updates the route.
-function mountSearch(options = {}) {
-  const mockRoute = Vue.observable({ query: {}, name });
+function mountSearch(options = {}, query = {}) {
+  const mockRoute = Vue.observable({ query, name });
   const mockRouter = {
     push: jest.fn(next => {
       mockRoute.query = { ...next.query };
@@ -89,7 +89,6 @@ describe(`useBaseSearch`, () => {
         accessibility_labels: {},
         categories: {},
         grade_levels: {},
-        languages: {},
         learner_needs: {},
         learning_activities: {},
         keywords: '',
@@ -106,7 +105,6 @@ describe(`useBaseSearch`, () => {
         accessibility_labels: {},
         categories: {},
         grade_levels: {},
-        languages: {},
         learner_needs: {},
         learning_activities: {},
         keywords: '',
@@ -136,11 +134,6 @@ describe(`useBaseSearch`, () => {
           lowerprimary: true,
           uppersecondary: true,
           adult: true,
-        },
-        languages: {
-          'ar-jk': true,
-          'en-pr': true,
-          'en-gb': true,
         },
         learner_needs: {
           internet: true,
@@ -208,6 +201,24 @@ describe(`useBaseSearch`, () => {
         },
       });
     });
+    it.each(['languages', 'channels'])(
+      `setting search terms drops the retired %s param from the URL`,
+      retiredKey => {
+        const { searchTerms, router } = prep({ [retiredKey]: 'es', other: 'kept' });
+        set(searchTerms, {
+          categories: {
+            cat1: true,
+          },
+        });
+        expect(router.push).toHaveBeenCalledWith({
+          name,
+          query: {
+            categories: 'cat1',
+            other: 'kept',
+          },
+        });
+      },
+    );
   });
   describe('displayingSearchResults computed property', () => {
     const searchKeys = [
@@ -215,7 +226,6 @@ describe(`useBaseSearch`, () => {
       'categories',
       'learner_needs',
       'accessibility_labels',
-      'languages',
       'grade_levels',
     ];
     it.each(searchKeys)('should be true when there are any values for %s', key => {
@@ -223,6 +233,10 @@ describe(`useBaseSearch`, () => {
         [key]: 'test1,test2',
       });
       expect(get(displayingSearchResults)).toBe(true);
+    });
+    it('should be false when the only value is for languages', () => {
+      const { displayingSearchResults } = prep({ languages: 'es' });
+      expect(get(displayingSearchResults)).toBe(false);
     });
     it('should be true when there is a value for keywords', () => {
       const { displayingSearchResults } = prep({
@@ -315,7 +329,6 @@ describe(`useBaseSearch`, () => {
       const { labels, more, search } = prep({}, ref({ tree_id: 1, lft: 10, rght: 20 }));
       const labelsSet = {
         available: ['labels'],
-        languages: [],
       };
       ContentNodeResource.list.mockReturnValue(Promise.resolve({ labels: labelsSet }));
       set(more, { test: 'test' });
@@ -330,6 +343,17 @@ describe(`useBaseSearch`, () => {
       search();
       expect(ContentNodeResource.list).toHaveBeenCalledWith({
         categories: ['test1', 'test2'],
+        max_results: 25,
+        include_coach_content: false,
+        exclude_modalities: Modalities.COURSE,
+        exclude_course_ancestry: true,
+      });
+    });
+    it('should not send languages from the URL', () => {
+      const { search } = prep({ languages: 'es', categories: 'test1' });
+      search();
+      expect(ContentNodeResource.list).toHaveBeenCalledWith({
+        categories: ['test1'],
         max_results: 25,
         include_coach_content: false,
         exclude_modalities: Modalities.COURSE,
@@ -352,7 +376,6 @@ describe(`useBaseSearch`, () => {
       const { labels, more, results, search } = prep({ categories: 'test1,test2' });
       const expectedLabels = {
         available: ['labels'],
-        languages: [],
       };
       const expectedMore = {
         cursor: 'adalskdjsadlkjsadlkjsalkd',
@@ -467,14 +490,14 @@ describe(`useBaseSearch`, () => {
       const { search, labels } = prep({}, descendant);
       const older = pendingResponse();
       const newer = pendingResponse();
-      const newerLabels = { available: ['newer'], languages: [] };
+      const newerLabels = { available: ['newer'] };
       ContentNodeResource.list.mockReturnValueOnce(older.promise);
       search();
       ContentNodeResource.list.mockReturnValueOnce(newer.promise);
       search();
       newer.resolve({ labels: newerLabels });
       await nextTick();
-      older.resolve({ labels: { available: ['older'], languages: [] } });
+      older.resolve({ labels: { available: ['older'] } });
       await nextTick();
       expect(get(labels)).toEqual(newerLabels);
     });
@@ -590,7 +613,6 @@ describe(`useBaseSearch`, () => {
       });
       const expectedLabels = {
         available: ['labels'],
-        languages: [],
       };
       const expectedMore = {
         cursor: 'adalskdjsadlkjsadlkjsalkd',
@@ -821,6 +843,19 @@ describe(`useBaseSearch`, () => {
       expect(get(api.autoCompleteSuggestions).map(s => s.id)).toEqual(['second-result']);
     });
 
+    it('suggests no language for a language name in the label catalog', async () => {
+      ContentNodeResource.list.mockResolvedValue({
+        labels: { languages: [{ id: 'es', lang_name: 'Español' }] },
+      });
+      const api = mountSearch().getApi();
+      await Promise.resolve();
+      await Promise.resolve();
+
+      api.keyWordAutoCompleteHandler('Español');
+
+      expect(get(api.autoCompleteSuggestions)).toEqual([]);
+    });
+
     it('cancels the pending debounced fetch on unmount', () => {
       const { getApi, unmount } = mountSearch();
       ContentNodeResource.list.mockClear();
@@ -828,6 +863,13 @@ describe(`useBaseSearch`, () => {
       unmount();
       jest.advanceTimersByTime(300);
       expect(ContentNodeResource.list).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('appliedFilters', () => {
+    it('lists no language from the URL', () => {
+      const api = mountSearch({}, { languages: 'es', categories: 'x' }).getApi();
+      expect(api.appliedFilters()).toEqual([{ key: 'categories', value: 'x' }]);
     });
   });
 
@@ -853,19 +895,90 @@ describe(`useBaseSearch`, () => {
       const api = mountSearch().getApi();
       expect(api.labelForFilter('grade_levels', 'basic_skills')).toBe(basicSkills$());
     });
+  });
 
-    it('names a language from the label catalog, not its code', async () => {
+  describe('with searchLanguages', () => {
+    const options = { searchLanguages: true };
+    const spanish = { id: 'es', lang_name: 'Español' };
+
+    it('reads languages from the URL', () => {
+      const { searchTerms } = prep({ languages: 'es,fr' }, null, null, options);
+      expect(get(searchTerms).languages).toEqual({ es: true, fr: true });
+    });
+
+    it('writes languages to the URL', () => {
+      const { searchTerms, router } = prep({}, null, null, options);
+      set(searchTerms, { languages: { es: true } });
+      expect(router.push).toHaveBeenCalledWith({ name, query: { languages: 'es' } });
+    });
+
+    it('sends languages from the URL on search', () => {
+      const { search } = prep({ languages: 'es' }, null, null, options);
+      search();
+      expect(ContentNodeResource.list).toHaveBeenCalledWith({
+        languages: ['es'],
+        max_results: 25,
+        include_coach_content: false,
+        exclude_modalities: Modalities.COURSE,
+        exclude_course_ancestry: true,
+      });
+    });
+
+    it('displays search results when the only value is for languages', () => {
+      const { displayingSearchResults } = prep({ languages: 'es' }, null, null, options);
+      expect(get(displayingSearchResults)).toBe(true);
+    });
+
+    it('keeps searchable language labels as ids', async () => {
+      const { labels, search } = prep({ languages: 'es' }, null, null, options);
       ContentNodeResource.list.mockReturnValue(
-        Promise.resolve({ labels: { languages: [{ id: 'es', lang_name: 'Español' }] } }),
+        Promise.resolve({ labels: { categories: [], languages: [spanish] } }),
+      );
+      search();
+      await nextTick();
+      expect(get(labels)).toEqual({ categories: [], languages: ['es'] });
+    });
+
+    it('lists a language from the URL in appliedFilters', () => {
+      const api = mountSearch(options, { languages: 'es', categories: 'x' }).getApi();
+      expect(api.appliedFilters()).toEqual([
+        { key: 'categories', value: 'x' },
+        { key: 'languages', value: 'es' },
+      ]);
+    });
+
+    it('provides the catalog languages', async () => {
+      ContentNodeResource.list.mockReturnValue(
+        Promise.resolve({ labels: { languages: [spanish] } }),
+      );
+      const api = mountSearch(options).getApi();
+      await nextTick();
+      await nextTick();
+      expect(get(api.availableLanguages)).toEqual([spanish]);
+    });
+
+    it('provides no languages to a caller without it', async () => {
+      ContentNodeResource.list.mockReturnValue(
+        Promise.resolve({ labels: { languages: [spanish] } }),
       );
       const api = mountSearch().getApi();
       await nextTick();
       await nextTick();
-      expect(api.labelForFilter('languages', 'es')).toBe('Español');
+      expect(get(api.availableLanguages)).toEqual([]);
+    });
+
+    it('names a language from the label catalog, not its code', async () => {
+      ContentNodeResource.list.mockReturnValue(
+        Promise.resolve({ labels: { languages: [spanish] } }),
+      );
+      const api = mountSearch(options).getApi();
+      await nextTick();
+      await nextTick();
+      expect(api.labelForFilter('languages', spanish.id)).toBe(spanish.lang_name);
     });
 
     it('falls back to the code for a language missing from the catalog', () => {
-      const api = mountSearch().getApi();
+      const api = mountSearch(options).getApi();
       expect(api.labelForFilter('languages', 'xx')).toBe('xx');
     });
   });

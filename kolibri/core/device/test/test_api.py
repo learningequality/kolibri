@@ -10,7 +10,6 @@ from unittest.mock import patch
 import ifaddr
 from django.conf import settings
 from django.contrib.auth import SESSION_KEY
-from django.core.exceptions import ValidationError
 from django.urls import reverse
 from django.utils import timezone
 from morango.constants import transfer_statuses
@@ -257,7 +256,7 @@ class DeviceInfoTestCase(APITestCase):
     def _get_urls_with_adapters(self, adapters):
         with tempfile.TemporaryDirectory() as tmpdir:
             pid_file = os.path.join(tmpdir, "server.pid")
-            with open(pid_file, "w") as f:
+            with open(pid_file, "w", encoding="utf-8") as f:
                 f.write(f"{os.getpid()}\n8080\n8081\n0\n")
             with patch("kolibri.utils.server.PID_FILE", pid_file), patch(
                 "kolibri.utils.server.ifaddr.get_adapters", return_value=adapters
@@ -361,7 +360,7 @@ class ConnectionUrlsTestCase(APITestCase):
         tmpdir = tempfile.TemporaryDirectory()
         self.addCleanup(tmpdir.cleanup)
         self.pid_file = os.path.join(tmpdir.name, "server.pid")
-        with open(self.pid_file, "w") as f:
+        with open(self.pid_file, "w", encoding="utf-8") as f:
             f.write(f"{os.getpid()}\n8080\n8081\n0\n")
         pid_file_patch = patch("kolibri.utils.server.PID_FILE", self.pid_file)
         pid_file_patch.start()
@@ -570,13 +569,25 @@ class DeviceNameTestCase(APITestCase):
         mock_update_zeroconf.assert_called_once_with()
 
     def test_device_name_max_length(self):
-        with self.assertRaises(ValidationError):
-            exceeds_max_length_name = {"name": "a" * 60}
-            self.client.patch(
-                reverse("kolibri:core:devicename"),
-                exceeds_max_length_name,
-                format="json",
-            )
+        name_before = DeviceSettings.objects.get().name
+        response = self.client.patch(
+            reverse("kolibri:core:devicename"),
+            {"name": "a" * 60},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(response.data[0]["id"], "MAX_LENGTH")
+        self.assertEqual(response.data[0]["metadata"]["field"], "name")
+        self.assertEqual(DeviceSettings.objects.get().name, name_before)
+
+    def test_device_name_null(self):
+        name_before = DeviceSettings.objects.get().name
+        response = self.client.patch(
+            reverse("kolibri:core:devicename"), {"name": None}, format="json"
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(response.data[0]["metadata"]["field"], "name")
+        self.assertEqual(DeviceSettings.objects.get().name, name_before)
 
 
 class UserSyncStatusTestCase(APITestCase):

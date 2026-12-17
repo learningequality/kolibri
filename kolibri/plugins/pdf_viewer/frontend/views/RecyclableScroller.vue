@@ -454,7 +454,7 @@
           const scroll = this.getScroll();
 
           // Skip update if use hasn't scrolled enough
-          if (checkPositionDiff) {
+          if (checkPositionDiff && !this.scrolledToEnd(scroll)) {
             let positionDiff = scroll.start - this.$_lastUpdateScrollPosition;
             if (positionDiff < 0) positionDiff = -positionDiff;
             if ((itemSize === null && positionDiff < minItemSize) || positionDiff < itemSize) {
@@ -731,6 +731,19 @@
         }
 
         return scrollState;
+      },
+
+      scrolledToEnd(scroll) {
+        const { $el: el } = this;
+        const isVertical = this.direction === 'vertical';
+        let size;
+        if (this.pageMode) {
+          const bounds = el.getBoundingClientRect();
+          size = isVertical ? bounds.height : bounds.width;
+        } else {
+          size = isVertical ? el.scrollHeight : el.scrollWidth;
+        }
+        return Math.ceil(scroll.end) >= size;
       },
 
       applyPageMode() {

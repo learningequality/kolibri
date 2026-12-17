@@ -310,6 +310,15 @@ describe('LearnerSidePanel', () => {
       expect(within(allRows[2]).getByText(LEARNING_OBJECTIVES['lo-1'].text)).toBeInTheDocument();
     });
 
+    it('shows a partial-credit sum rounded to three decimals', async () => {
+      const scores = { 'user-1': { 'lo-1': 1.3333333330000001, 'lo-2': 0 } };
+      await renderComponent({ prefetchedData: makePrefetchedData({ scores }) });
+      const loSection = screen.getByTestId('lo-section');
+      const scoreCell = within(within(loSection).getAllByRole('row')[2]).getAllByRole('cell')[1];
+      expect(scoreCell).toHaveTextContent('1.333');
+      expect(scoreCell).not.toHaveTextContent('1.3333');
+    });
+
     it('shows 0 correct for LOs the learner did not answer', async () => {
       // learner answered lo-1 but not lo-2
       const scores = { 'user-1': { 'lo-1': 3 } };

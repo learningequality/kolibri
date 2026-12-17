@@ -18,9 +18,7 @@ Architecture Overview:
 
 import ctypes.wintypes
 import json
-import os
 import subprocess
-import sys
 import time
 from threading import Event
 from threading import Thread
@@ -36,10 +34,10 @@ import win32service
 import winerror
 import wx
 
-from kolibri.utils.conf import KOLIBRI_HOME
 from kolibri.utils.server import stop as kolibri_stop
 from kolibri_app.constants import SERVICE_NAME
 from kolibri_app.logger import logging
+from kolibri_app.windows.server_command import server_command_and_environment
 
 # Named pipe for IPC between UI process and server subprocess
 PIPE_NAME = r"\\.\pipe\KolibriAppServerIPC"
@@ -49,6 +47,7 @@ SECURITY_IDENTIFICATION = 0x00010000
 
 MAX_PIPE_RETRIES = 5
 PIPE_RETRY_DELAY = 2
+SERVICE_START_GRACE_SECONDS = 120
 
 
 def is_service_running(service_name):
@@ -106,10 +105,22 @@ class WindowsServerManager:
         self._server_mode = None  # Can be 'service' or 'local'
         self._pipe_retry_count = 0
         self._quiet_retries = False
+        self._handing_over_to_service = False
+        self._service_started_at = None
 
     @property
     def uses_service(self):
         return self._server_mode == "service"
+
+    def use_service(self):
+        self._server_mode = "service"
+        self._pipe_retry_count = 0
+        self._quiet_retries = False
+        self._handing_over_to_service = True
+        self._service_started_at = time.monotonic()
+
+    def finish_service_handover(self):
+        self._handing_over_to_service = False
 
     def start(self):
         if self._server_mode:
@@ -148,8 +159,8 @@ class WindowsServerManager:
         Clean shutdown of server subprocess and IPC communication.
         Job Object provides additional safety for subprocess cleanup.
         """
-        self._shutdown_server_process()
         self._shutdown_pipe_thread()
+        self._shutdown_server_process()
         self._cleanup_handles()
 
     def _shutdown_server_process(self):
@@ -248,24 +259,6 @@ class WindowsServerManager:
             )
             self.job_handle = None
 
-    def _build_server_command_and_environment(self):
-        """
-        Build command line and environment for the server subprocess.
-        Detects PyInstaller bundle vs development mode.
-        """
-        # Build command line - detect PyInstaller bundle vs development mode
-        if getattr(sys, "frozen", False):
-            # PyInstaller bundle mode - use current executable with server flag
-            cmd = [sys.executable, "--run-as-server"]
-        else:
-            # Development mode - run as Python module
-            cmd = [sys.executable, "-m", "kolibri_app", "--run-as-server"]
-
-        env = os.environ.copy()
-        env["KOLIBRI_HOME"] = os.environ.get("KOLIBRI_HOME", KOLIBRI_HOME)
-
-        return cmd, env
-
     def _configure_subprocess_startup(self):
         """
         Configure subprocess startup information for hidden console window.
@@ -320,7 +313,7 @@ class WindowsServerManager:
 
         # Launch the server subprocess
         try:
-            cmd, env = self._build_server_command_and_environment()
+            cmd, env = server_command_and_environment()
             startupinfo = self._configure_subprocess_startup()
 
             logging.info(f"Launching server subprocess: {' '.join(cmd)}")
@@ -476,7 +469,10 @@ class WindowsServerManager:
 
     def _should_exit_on_pipe_error(self, e):
         """Check if pipe error should cause thread to exit immediately."""
-        return e.winerror == winerror.ERROR_OPERATION_ABORTED
+        return (
+            self.pipe_shutdown_event.is_set()
+            or e.winerror == winerror.ERROR_OPERATION_ABORTED
+        )
 
     def _log_pipe_error(self, e):
         """Log pipe error with appropriate level based on error type."""
@@ -498,14 +494,17 @@ class WindowsServerManager:
                 f"Service connection attempt {self._pipe_retry_count}/{MAX_PIPE_RETRIES} failed."
             )
         if self._pipe_retry_count >= MAX_PIPE_RETRIES:
+            if self._handing_over_to_service:
+                self._pipe_retry_count = 0
+                return False
             # A local server on the service's data dir would be a second writer
             if is_service_running(SERVICE_NAME):
-                if not self._quiet_retries:
+                if not self._quiet_retries and not self._service_may_be_starting():
                     logging.warning(
                         "The service is still running or starting. Will keep retrying."
                     )
                     wx.CallAfter(self.app.notify_server_failed)
-                self._quiet_retries = True
+                    self._quiet_retries = True
                 self._pipe_retry_count = 0
                 return False
             self._quiet_retries = False
@@ -517,12 +516,17 @@ class WindowsServerManager:
             return False
         return False
 
+    def _service_may_be_starting(self):
+        return (
+            self._service_started_at is not None
+            and time.monotonic() - self._service_started_at
+            < SERVICE_START_GRACE_SECONDS
+        )
+
     def _handle_local_pipe_error(self):
         """Handle pipe error in local mode with process restart logic."""
         if self.server_process and self.server_process.poll() is not None:
-            logging.error(
-                "Local server process terminated unexpectedly. Attempting to restart."
-            )
+            logging.info("Local server process has exited. Starting it again.")
             self._quiet_retries = False
             wx.CallAfter(self._launch_server_process)
         elif not self._quiet_retries:
@@ -558,6 +562,7 @@ class WindowsServerManager:
         """
         msg_type = message.get("type")
         if msg_type == "server_ready":
+            self._service_started_at = None
             port = message["port"]
             root_url = message["root_url"]
             logging.info(f"Server is ready on port {port}. Loading URL.")

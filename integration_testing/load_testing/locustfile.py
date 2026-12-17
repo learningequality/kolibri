@@ -61,7 +61,7 @@ def _load_and_parse_har(har_path):
     Returns:
         list: Parsed request list ready for replay
     """
-    with open(har_path) as f:
+    with open(har_path, encoding="utf-8") as f:
         har = json.load(f)
 
     entries = har["log"]["entries"]

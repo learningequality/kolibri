@@ -68,7 +68,7 @@ function _createSearcherConfig() {
  *
  * Builds a searchable index from the available labels in the current search context
  * (learning activities, categories, grade levels, accessibility options, resources
- * needed, languages) and provides instant client-side fuzzy matching.
+ * needed) and provides instant client-side fuzzy matching.
  * @param {import('vue').Ref} searchableLabels - globalLabels ref from useBaseSearch
  * @returns {{ search: (query: string) => Array<{label, filterKey, filterValue, type}> }}
  */
@@ -140,19 +140,6 @@ export default function useFuzzyMetadataSearch(searchableLabels) {
           filterKey: 'learner_needs',
           filterValue: value,
           type: 'resource',
-        });
-      }
-    }
-
-    // Languages: array of { id, lang_name } objects
-    if (labels.languagesList) {
-      for (const lang of labels.languagesList) {
-        entityList.push({
-          id: idCounter++,
-          label: lang.lang_name || lang.id,
-          filterKey: 'languages',
-          filterValue: lang.id,
-          type: 'language',
         });
       }
     }

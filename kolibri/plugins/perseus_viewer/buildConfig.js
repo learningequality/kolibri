@@ -54,7 +54,10 @@ module.exports = {
           // Convert rem→px in math-input CSS (same KA rem convention).
           test: /@khanacademy[/\\]math-input[/\\].*\.css$/,
           enforce: 'pre',
-          loader: path.resolve(__dirname, 'rewritePerseusRem.js'),
+          use: [
+            path.resolve(__dirname, 'ignoreRtl.js'),
+            path.resolve(__dirname, 'rewritePerseusRem.js'),
+          ],
         },
       ],
     },

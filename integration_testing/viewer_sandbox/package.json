@@ -1,0 +1,16 @@
+{
+  "name": "kolibri-viewer-sandbox-plugin",
+  "description": "Development viewer sandbox for Kolibri",
+  "private": true,
+  "version": "0.0.1",
+  "dependencies": {
+    "kolibri": "workspace:*",
+    "kolibri-app": "workspace:*",
+    "kolibri-common": "workspace:*",
+    "vue": "catalog:"
+  },
+  "devDependencies": {
+    "@testing-library/vue": "catalog:",
+    "vue-router": "catalog:"
+  }
+}

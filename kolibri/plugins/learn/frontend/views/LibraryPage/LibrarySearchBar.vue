@@ -166,12 +166,17 @@
         return genContentLinkBackLinkCurrentPage(id, true, undefined, backLinkQuery);
       }
 
-      const historyItems = computed(() =>
-        (get(resumableContentNodes) || []).slice(0, 5).map(item => ({
+      // History lists this device's in-progress resources, which another
+      // device's library cannot open.
+      const historyItems = computed(() => {
+        if (props.deviceId) {
+          return [];
+        }
+        return (get(resumableContentNodes) || []).slice(0, 5).map(item => ({
           ...item,
           link: _contentLink(item.id),
-        })),
-      );
+        }));
+      });
       const recentSearchTerms = computed(() => get(recentSearches) || []);
       const currentSuggestions = computed(() => {
         const keywords = get(keywordsInput);
@@ -450,6 +455,11 @@
       placeholder: {
         type: String,
         default: '',
+      },
+      deviceId: {
+        type: String,
+        required: false,
+        default: null,
       },
     },
   };

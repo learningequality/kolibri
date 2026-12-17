@@ -61,7 +61,9 @@ function defaultState() {
     /*
      * examLearnerStatusMap := {
      *   [exam_id]: {
-     *     [learner_id]: { exam_id, learner_id, status, last_activity, num_correct, score }
+     *     [learner_id]: {
+     *       exam_id, learner_id, status, submitted, last_activity, num_correct, score
+     *     }
      *   }
      * }
      */

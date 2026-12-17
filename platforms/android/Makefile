@@ -13,7 +13,7 @@ else
 endif
 
 # Android configuration
-ANDROID_API := 35
+ANDROID_API := 36
 ANDROIDNDKVER := 28.2.13676358
 SDKMANAGER_VERSION := 13114758
 
@@ -32,7 +32,7 @@ export ANDROIDSDK := $(SDK)
 export ANDROIDNDK := $(SDK)/ndk-bundle
 
 # Emulator configuration
-AVD_NAME := kolibri-test
+AVD_NAME := kolibri-test-api-$(ANDROID_API)
 SYSTEM_IMAGE := system-images;android-$(ANDROID_API);default;x86_64
 
 ADB := adb
@@ -159,7 +159,7 @@ $(SDK)/cmdline-tools/latest/bin/sdkmanager:
 sdk: $(SDK)/cmdline-tools/latest/bin/sdkmanager
 	yes y | $(SDK)/cmdline-tools/latest/bin/sdkmanager "platform-tools"
 	yes y | $(SDK)/cmdline-tools/latest/bin/sdkmanager "platforms;android-$(ANDROID_API)"
-	yes y | $(SDK)/cmdline-tools/latest/bin/sdkmanager "build-tools;35.0.0"
+	yes y | $(SDK)/cmdline-tools/latest/bin/sdkmanager "build-tools;36.0.0"
 	yes y | $(SDK)/cmdline-tools/latest/bin/sdkmanager "ndk;$(ANDROIDNDKVER)"
 	yes y | $(SDK)/cmdline-tools/latest/bin/sdkmanager "emulator"
 	ln -sfT ndk/$(ANDROIDNDKVER) $(SDK)/ndk-bundle
@@ -239,6 +239,9 @@ smoke-test: maestro-install
 # Like smoke-test, but retries once after resetting app state. Catches transient
 # WebView / cold-boot races on CI emulators without papering over real bugs (cap is
 # 2 attempts, not infinite). Use this in CI; use smoke-test for local iteration.
+# `pm clear` also revokes runtime permissions, so the loop grants
+# WRITE_EXTERNAL_STORAGE (API 24-28) again. API 29+ does not request it, so
+# the grant there fails (API 30) or does nothing (API 36).
 .PHONY: smoke-test-with-retry
 smoke-test-with-retry: maestro-install
 	@attempt=0; \
@@ -251,6 +254,7 @@ smoke-test-with-retry: maestro-install
 		echo "Smoke test attempt $$attempt failed; resetting app state and retrying"; \
 		$(ADB_RETRY) 60 2 shell am force-stop org.learningequality.Kolibri || true; \
 		$(ADB_RETRY) 60 2 shell pm clear org.learningequality.Kolibri || true; \
+		$(ADB_RETRY) 60 2 shell pm grant org.learningequality.Kolibri android.permission.WRITE_EXTERNAL_STORAGE || true; \
 		sleep 3; \
 	done
 
@@ -308,7 +312,7 @@ help:
 	@echo "Environment Variables:"
 	@echo "  ANDROID_SDK_ROOT      - Android SDK location (default: ~/Android/Sdk)"
 	@echo "                          (current: $(SDK))"
-	@echo "  AVD_NAME              - Emulator name (default: kolibri-test)"
+	@echo "  AVD_NAME              - Emulator name (default: $(AVD_NAME))"
 	@echo ""
 	@echo "Release Build Variables (required for 'make kolibri.apk'):"
 	@echo "  RELEASE_KEYSTORE      - Path to release keystore (.jks file)"

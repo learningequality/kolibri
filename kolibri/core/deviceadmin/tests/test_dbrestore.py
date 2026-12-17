@@ -1,5 +1,6 @@
 import os
 import random
+import sqlite3
 import tempfile
 from unittest.mock import patch
 
@@ -12,6 +13,9 @@ from django.test.utils import override_settings
 import kolibri
 from kolibri.core.auth.constants.collection_kinds import FACILITY
 from kolibri.core.auth.models import Facility
+from kolibri.core.deviceadmin.management.commands.dbrestore import (
+    Command as DbRestoreCommand,
+)
 from kolibri.core.deviceadmin.management.commands.dbrestore import CommandError
 from kolibri.core.deviceadmin.utils import dbbackup
 from kolibri.core.deviceadmin.utils import dbrestore
@@ -128,12 +132,16 @@ def test_restore_from_latest():
         # Also add in a file with an old time stamp to ensure its ignored
         sql = "syntax error;"
         fbroken = f"db-v{kolibri.__version__}_2015-08-02_00-00-00.dump"
-        with open(os.path.join(default_backup_folder(), fbroken), "w") as dump:
+        with open(
+            os.path.join(default_backup_folder(), fbroken), "w", encoding="utf-8"
+        ) as dump:
             dump.write(sql)
 
         # Add an unparsable file name
         fbroken = f"db-v{kolibri.__version__}_.dump"
-        with open(os.path.join(default_backup_folder(), fbroken), "w") as dump:
+        with open(
+            os.path.join(default_backup_folder(), fbroken), "w", encoding="utf-8"
+        ) as dump:
             dump.write(sql)
 
         # Restore it into a new test database setting
@@ -206,6 +214,90 @@ def test_restore_from_file_to_file():
     _clear_backups(dest_folder)
 
 
+def _write_file(path, text):
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+def _write_sqlite_file(path):
+    connection = sqlite3.connect(path)
+    connection.execute("CREATE TABLE notes (text)")
+    connection.commit()
+    connection.close()
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.filterwarnings("ignore:Overriding setting DATABASES")
+@pytest.mark.parametrize(
+    "write_bad_dump",
+    [
+        lambda path, dump: _write_file(path, "this is not a database dump\n"),
+        lambda path, dump: _write_file(path, ""),
+        lambda path, dump: _write_file(path, "CREATE TABLE notes (text);\n"),
+        lambda path, dump: _write_sqlite_file(path),
+        lambda path, dump: _write_file(path, dump.rsplit("COMMIT;", 1)[0]),
+        lambda path, dump: _write_file(path, dump[: len(dump) // 2]),
+    ],
+    ids=[
+        "text file",
+        "empty file",
+        "SQL that is not a Kolibri dump",
+        "sqlite3 file",
+        "dump without COMMIT",
+        "dump cut in half",
+    ],
+)
+def test_failed_restore_keeps_database(write_bad_dump):
+    """
+    Restoring from a file that isn't a complete dump fails and leaves the
+    current database as it was.
+    """
+    if not is_sqlite_settings():
+        return
+    with patch("kolibri.utils.server.get_status", side_effect=mock_status_not_running):
+        Facility.objects.create(name="test keep", kind=FACILITY)
+        dest_folder = tempfile.mkdtemp()
+        backup = dbbackup(kolibri.__version__, dest_folder=dest_folder)
+        with open(backup, encoding="utf-8") as f:
+            dump = f.read()
+        bad_dump = os.path.join(dest_folder, "bad.dump")
+        write_bad_dump(bad_dump, dump)
+
+        database_file = os.path.join(tempfile.mkdtemp(), "test.db")
+        databases = {
+            "default": dict(MOCK_DATABASES_FILE["default"], NAME=database_file)
+        }
+        with override_settings(DATABASES=databases):
+            with patch("django.db.connections", ConnectionHandler()):
+                call_command("dbrestore", backup)
+
+                with pytest.raises(CommandError):
+                    call_command("dbrestore", bad_dump)
+
+                assert (
+                    Facility.objects.filter(name="test keep", kind=FACILITY).count()
+                    == 1
+                )
+    _clear_backups(dest_folder)
+
+
+def test_select_ignores_dump_files_not_named_as_backups():
+    dumps_root = tempfile.mkdtemp()
+    backup_name = f"db-v{kolibri.__version__}_2017-08-02_00-00-00.dump"
+    for name in (backup_name, "notes.dump"):
+        with open(os.path.join(dumps_root, name), "w", encoding="utf-8") as dump:
+            dump.write("")
+
+    with patch(
+        "kolibri.core.deviceadmin.management.commands.dbrestore.click.prompt",
+        return_value="1",
+    ):
+        selected = DbRestoreCommand().select_backup(dumps_root)
+
+    assert selected == os.path.join(dumps_root, backup_name)
+    _clear_backups(dumps_root)
+
+
 def test_search_latest():
     search_root = tempfile.mkdtemp()
 
@@ -221,7 +313,7 @@ def test_search_latest():
     latest = files[-1]
 
     for f in files:
-        with open(os.path.join(search_root, f), "w") as dump:
+        with open(os.path.join(search_root, f), "w", encoding="utf-8") as dump:
             dump.write("")
 
     __, search_fname = os.path.split(search_latest(search_root, major_version))

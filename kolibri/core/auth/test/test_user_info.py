@@ -28,7 +28,7 @@ class UserInfoTestCase(TestCase):
         os.chdir(tmpdir.name)
 
     def _read_user_id(self, username):
-        with open(os.path.join(username, f"{username}.txt")) as f:
+        with open(os.path.join(username, f"{username}.txt"), encoding="utf-8") as f:
             return UUID(json.load(f)["id"]).hex
 
     def test_writes_user_data_file(self):

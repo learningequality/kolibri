@@ -29,6 +29,8 @@ import zeroconf
 from cheroot.wsgi import Server as BaseServer
 from django.conf import settings
 from django.core.management import call_command
+from django.db import connections
+from django.db import router
 from magicbus import ProcessBus
 from magicbus.plugins import SimplePlugin
 from magicbus.plugins.servers import ServerPlugin as BaseServerPlugin
@@ -345,6 +347,9 @@ def get_local_hostnames():
     # The CLI imports this module before Django setup.
     from kolibri.core.discovery.models import LocalHostname  # noqa: PLC0415
 
+    connection = connections[router.db_for_read(LocalHostname)]
+    if LocalHostname._meta.db_table not in connection.introspection.table_names():
+        return []
     return list(LocalHostname.objects.values_list("hostname", flat=True))
 
 
@@ -387,7 +392,7 @@ class PIDPlugin(SimplePlugin):
         contents = f"{os.getpid()}\n{self.bus.port}\n{self.bus.zip_port}\n{status}\n"
         tmp_pid_file = f"{self.bus.pid_file}.{os.getpid()}.{threading.get_ident()}.tmp"
         try:
-            with open(tmp_pid_file, "w") as f:
+            with open(tmp_pid_file, "w", encoding="utf-8") as f:
                 f.write(contents)
             deadline = time.monotonic() + PID_FILE_REPLACE_TIMEOUT
             while True:
@@ -397,7 +402,7 @@ class PIDPlugin(SimplePlugin):
                 except PermissionError:
                     # Windows refuses os.replace onto a file another handle holds open.
                     if time.monotonic() >= deadline:
-                        with open(self.bus.pid_file, "w") as f:
+                        with open(self.bus.pid_file, "w", encoding="utf-8") as f:
                             f.write(contents)
                         break
                     time.sleep(0.01)
@@ -525,7 +530,7 @@ class DaemonizePlugin(SimplePlugin):
         kwargs = {}
         # Truncate the file
         if os.path.isfile(DAEMON_LOG):
-            with open(DAEMON_LOG, "w") as f:
+            with open(DAEMON_LOG, "w", encoding="utf-8") as f:
                 f.truncate()
         kwargs["out_log"] = DAEMON_LOG
         kwargs["err_log"] = DAEMON_LOG
@@ -610,7 +615,7 @@ class ProcessControlPlugin(Monitor):
         mtime = self.get_mtime()
         if mtime > self.mtime:
             # The file has been deleted or modified.
-            with open(PROCESS_CONTROL_FLAG) as f:
+            with open(PROCESS_CONTROL_FLAG, encoding="utf-8") as f:
                 try:
                     command = f.read().strip()
                 except OSError:
@@ -695,7 +700,7 @@ def stop():
     if not pid:
         return status
 
-    with open(PROCESS_CONTROL_FLAG, "w") as f:
+    with open(PROCESS_CONTROL_FLAG, "w", encoding="utf-8") as f:
         f.write(STOP)
     wait_for_status(STATUS_STOPPED, timeout=10)
     if pid_exists(pid):
@@ -933,13 +938,21 @@ def start(port=0, zip_port=0, serve_http=True, background=False):
     bus.run()
 
 
-def signal_restart():
+def _signal_process(command):
     try:
-        with open(PROCESS_CONTROL_FLAG, "w") as f:
-            f.write(RESTART)
+        with open(PROCESS_CONTROL_FLAG, "w", encoding="utf-8") as f:
+            f.write(command)
     except OSError:
         return False
     return True
+
+
+def signal_restart():
+    return _signal_process(RESTART)
+
+
+def signal_stop():
+    return _signal_process(STOP)
 
 
 def restart():
@@ -971,7 +984,7 @@ def update_zeroconf_broadcast():
     """
     Updates the instance registered on the Zeroconf network
     """
-    with open(PROCESS_CONTROL_FLAG, "w") as f:
+    with open(PROCESS_CONTROL_FLAG, "w", encoding="utf-8") as f:
         f.write(UPDATE_ZEROCONF)
 
 
@@ -992,7 +1005,7 @@ def _read_pid_file(filename):
         return None, None, None, STATUS_STOPPED
 
     try:
-        with open(filename) as f:
+        with open(filename, encoding="utf-8") as f:
             pid_file_lines = f.readlines()
         pid, port, zip_port, status = pid_file_lines
         pid = int(pid.strip())
@@ -1070,15 +1083,22 @@ def get_status():  # noqa: C901
         else "/" + conf.OPTIONS["Deployment"]["URL_PATH_PREFIX"]
     )
 
-    check_url = "http://{}:{}{}status/".format("127.0.0.1", listen_port, prefix)
+    listen_address = conf.OPTIONS["Deployment"]["LISTEN_ADDRESS"]
+    cherrypy_start = conf.OPTIONS["Server"]["CHERRYPY_START"]
+    host = (
+        listen_address
+        if cherrypy_start and listen_address != "0.0.0.0"
+        else "127.0.0.1"
+    )
+    check_url = f"http://{host}:{listen_port}{prefix}status/"
 
-    if conf.OPTIONS["Server"]["CHERRYPY_START"]:
+    if cherrypy_start:
         try:
             # Timeout is 3 seconds, we don't want the status command to be slow
-            # TODO: Using 127.0.0.1 is a hardcode default from Kolibri, it could
-            # be configurable
             # TODO: HTTP might not be the protocol if server has SSL
-            response = requests.get(check_url, timeout=3)
+            with requests.Session() as session:
+                session.trust_env = False
+                response = session.get(check_url, timeout=3)
         except (
             requests.exceptions.ReadTimeout,
             requests.exceptions.ConnectionError,
@@ -1110,7 +1130,7 @@ def get_status():  # noqa: C901
 
     return (
         pid,
-        conf.OPTIONS["Deployment"]["LISTEN_ADDRESS"],
+        listen_address,
         listen_port,
     )  # Correct PID !
     # We don't detect this at present:
@@ -1212,6 +1232,12 @@ def _get_listen_ips():
     return _get_local_ips() if listen_address == "0.0.0.0" else [listen_address]
 
 
+def get_local_origin(port):
+    listen_address = conf.OPTIONS["Deployment"]["LISTEN_ADDRESS"]
+    host = "127.0.0.1" if listen_address == "0.0.0.0" else listen_address
+    return _origin(host, port)
+
+
 def _is_lan_reachable(address):
     parsed = ip_address(address)
     return (parsed.is_private or parsed.is_global) and not (
@@ -1247,9 +1273,13 @@ def _advertised_port(bind_port):
     return conf.OPTIONS["Deployment"]["ADVERTISED_HTTP_PORT"] or bind_port
 
 
-def _urls_on_port(hosts, port):
-    port_suffix = "" if port == 80 else f":{port}"
-    return [f"http://{host}{port_suffix}/" for host in hosts]
+def _origin(host, port):
+    return f"http://{host}" if port == 80 else f"http://{host}:{port}"
+
+
+def _urls_on_port(hosts, port, prefix):
+    path = "/" + prefix.lstrip("/")
+    return [f"{_origin(host, port)}{path}" for host in hosts]
 
 
 def get_urls(listen_port=None, include_bound_port=False, advertise=True):
@@ -1271,9 +1301,10 @@ def get_urls(listen_port=None, include_bound_port=False, advertise=True):
         if list_hostnames:
             hosts += get_local_hostnames()
         url_port = _advertised_port(port) if advertise else port
-        urls = _urls_on_port(hosts, url_port)
+        prefix = conf.OPTIONS["Deployment"]["URL_PATH_PREFIX"] if advertise else "/"
+        urls = _urls_on_port(hosts, url_port, prefix)
         if include_bound_port and url_port != port:
-            urls += _urls_on_port(hosts, port)
+            urls += _urls_on_port(hosts, port, prefix)
         return STATUS_RUNNING, urls
     except NotRunning as e:
         return e.status_code, []
@@ -1330,16 +1361,14 @@ def installation_type(cmd_line=None):  # noqa:C901
 
     def is_debian_package():
         # find out if this is from the debian package
-        install_type = installation_types.DEB
         try:
             check_output(["dpkg", "-s", "kolibri"])
         except (
             CalledProcessError,
             FileNotFoundError,
         ):  # kolibri package not installed!
-            if sys.path[-1] != "/usr/lib/python3/dist-packages":
-                install_type = installation_types.WHL
-        return install_type
+            return installation_types.WHL
+        return installation_types.DEB
 
     def is_kolibri_server():
         # running under uwsgi, finding out if we are using kolibri-server
@@ -1361,11 +1390,11 @@ def installation_type(cmd_line=None):  # noqa:C901
             launcher = cmd_line[0]
             if launcher.endswith(".pex"):
                 install_type = installation_types.PEX
-            elif launcher == "/usr/bin/kolibri":
+            elif launcher == "/usr/lib/kolibri/kolibri":
                 install_type = is_debian_package()
             elif launcher == "uwsgi":
-                package = is_debian_package()
-                if package != "whl":
+                install_type = is_debian_package()
+                if install_type == installation_types.DEB:
                     install_type = is_kolibri_server()
             elif "start" in cmd_line:
                 install_type = installation_types.WHL

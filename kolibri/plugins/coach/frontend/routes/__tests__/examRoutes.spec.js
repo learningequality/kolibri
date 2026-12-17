@@ -35,3 +35,28 @@ describe('examRoutes direct-load resolution', () => {
     expect(route.params.tabId).toBeUndefined();
   });
 });
+
+describe('examRoutes QUIZ_QUESTION_REPORT', () => {
+  it('has a URL that reopens the report when no learner is selected', () => {
+    const { route } = router.resolve({
+      name: PageNames.QUIZ_QUESTION_REPORT,
+      params: { classId, quizId: 'quiz-1', questionId: 'question-1', interactionIndex: 0 },
+    });
+    expect(router.resolve(route.fullPath).route.name).toBe(PageNames.QUIZ_QUESTION_REPORT);
+  });
+
+  it('keeps the learner in the URL when one is selected', () => {
+    const learnerId = 'b'.repeat(32);
+    const { route } = router.resolve({
+      name: PageNames.QUIZ_QUESTION_REPORT,
+      params: {
+        classId,
+        quizId: 'quiz-1',
+        questionId: 'question-1',
+        learnerId,
+        interactionIndex: 0,
+      },
+    });
+    expect(router.resolve(route.fullPath).route.params.learnerId).toBe(learnerId);
+  });
+});

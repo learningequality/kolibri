@@ -26,7 +26,8 @@ from kolibri.core.discovery.well_known import CENTRAL_CONTENT_BASE_URL
 logger = logging.getLogger(__name__)
 
 
-@method_decorator(cache_page(60 * 5), name="dispatch")
+@method_decorator(cache_page(60 * 5), name="list")
+@method_decorator(cache_page(60 * 5), name="retrieve")
 class RemoteChannelViewSet(viewsets.ViewSet):
     permission_classes = (CanManageContent,)
 
@@ -184,8 +185,6 @@ class RemoteChannelViewSet(viewsets.ViewSet):
             raise Http404
         return Response(channels[0])
 
-    # Under the class-level cache_page, the UI stayed on "Disconnected" after the
-    # network came back (#11459).
     @action(detail=False)
     @no_cache_on_method
     def kolibri_studio_status(self, request, **kwargs):

@@ -58,6 +58,7 @@ describe('classSummary/actions', () => {
           num_correct: 1,
           num_answered: 2,
           exam_id: 'quiz-id',
+          submitted: true,
         },
       ]);
     });

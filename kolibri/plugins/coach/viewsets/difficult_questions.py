@@ -1,7 +1,4 @@
 from django.db.models import Count
-from django.db.models import F
-from django.db.models import OuterRef
-from django.db.models import Subquery
 from django.db.models import Sum
 from django.http import Http404
 from rest_framework import permissions
@@ -15,35 +12,32 @@ from kolibri.core.decorators import query_params_required
 from kolibri.core.exams.models import Exam
 from kolibri.core.lessons.models import Lesson
 from kolibri.core.logger.models import AttemptLog
-from kolibri.core.logger.models import MasteryLog
+from kolibri.core.logger.utils.quiz import counted_quiz_tries
+from kolibri.core.logger.utils.quiz import latest_item_attempts
+from kolibri.core.logger.utils.quiz import latest_practice_quiz_tries
+
+_ALLOWED_ROLES = [role_kinds.ADMIN, role_kinds.COACH]
+
+
+def _has_coach_role_for(user, group_id, **collection_filters):
+    if group_id:
+        collection_filters["children__id"] = group_id
+    try:
+        collection = Collection.objects.filter(**collection_filters).first()
+    except ValueError:
+        return False
+    return collection is not None and user.has_role_for(_ALLOWED_ROLES, collection)
 
 
 class ExerciseDifficultiesPermissions(permissions.BasePermission):
-    # check if requesting user has permission for collection or user
     def has_permission(self, request, view):
-        classroom_id = request.GET.get("classroom_id", None)
-        group_id = request.GET.get("group_id", None)
-        collection_id = group_id or classroom_id
-        lesson_id = request.GET.get("lesson_id", None)
-        allowed_roles = [role_kinds.ADMIN, role_kinds.COACH]
+        collection_filters = {"id": request.GET.get("classroom_id")}
+        lesson_id = request.GET.get("lesson_id")
         if lesson_id:
-            try:
-                lesson = Lesson.objects.get(id=lesson_id)
-                classroom = lesson.collection
-                return request.user.has_role_for(allowed_roles, classroom)
-            except (
-                FacilityUser.DoesNotExist,
-                Collection.DoesNotExist,
-                Lesson.DoesNotExist,
-                ValueError,
-            ):
-                return False
-        try:
-            return request.user.has_role_for(
-                allowed_roles, Collection.objects.get(pk=collection_id)
-            )
-        except (FacilityUser.DoesNotExist, Collection.DoesNotExist, ValueError):
-            return False
+            collection_filters["lessons__id"] = lesson_id
+        return _has_coach_role_for(
+            request.user, request.GET.get("group_id"), **collection_filters
+        )
 
 
 # Define a base class so that the inherited class is properly introspectable,
@@ -88,6 +82,8 @@ class ExerciseDifficultQuestionsViewset(BaseExerciseDifficultQuestionsViewset):
                 )
         if group_id is not None:
             queryset = queryset.filter(user__memberships__collection_id=group_id)
+        elif lesson_id is None:
+            queryset = queryset.filter(user__memberships__collection_id=classroom_id)
 
         data = (
             # Use a subquery to prevent duplication of attempt logs due to the double JOIN
@@ -105,20 +101,13 @@ class ExerciseDifficultQuestionsViewset(BaseExerciseDifficultQuestionsViewset):
 
 
 class QuizDifficultiesPermissions(permissions.BasePermission):
-    # check if requesting user has permission for collection or user
     def has_permission(self, request, view):
-        exam_id = view.kwargs.get("pk", None)
+        exam_id = view.kwargs.get("pk")
         if exam_id is None:
             return False
-        try:
-            collection = Exam.objects.get(id=exam_id).collection
-        except (Exam.DoesNotExist, ValueError):
-            return False
-        allowed_roles = [role_kinds.ADMIN, role_kinds.COACH]
-        try:
-            return request.user.has_role_for(allowed_roles, collection)
-        except (FacilityUser.DoesNotExist, ValueError):
-            return False
+        return _has_coach_role_for(
+            request.user, request.GET.get("group_id"), exams__id=exam_id
+        )
 
 
 class QuizDifficultQuestionsViewset(viewsets.ViewSet):
@@ -150,17 +139,19 @@ class QuizDifficultQuestionsViewset(viewsets.ViewSet):
             collection_id = group_id
         else:
             collection_id = quiz["collection_id"]
-        data = queryset.values("item").annotate(correct=Sum("correct"))
+        data = (
+            latest_item_attempts(queryset)
+            .values("item")
+            .annotate(correct=Sum("correct"))
+        )
 
         # Instead of inferring the totals from the number of logs, use the total
         # number of people who submitted (if quiz is active) or started the exam
         # (if quiz is inactive) as our guide, as people who started the exam
         # but did not attempt the question are still important.
-        total_queryset = MasteryLog.objects.filter(summarylog__content_id=pk)
-        if quiz_active:
-            total_queryset = total_queryset.filter(complete=True)
         total = (
-            total_queryset.filter(user__memberships__collection_id=collection_id)
+            counted_quiz_tries(pk, quiz_active)
+            .filter(user__memberships__collection_id=collection_id)
             .distinct()
             .count()
         )
@@ -182,9 +173,7 @@ class PracticeQuizDifficultQuestionsViewset(BaseExerciseDifficultQuestionsViewse
         lesson_id = request.GET.get("lesson_id", None)
         # For practice quizzes we only look at complete MasteryLogs because there practice quiz
         # itself can never be made inactive, unlike for a coach assigned quiz (see above)
-        masterylog_queryset = MasteryLog.objects.filter(
-            summarylog__content_id=pk, complete=True, mastery_level__lt=0
-        )
+        masterylog_queryset = latest_practice_quiz_tries(pk)
         attemptlog_queryset = AttemptLog.objects.all()
         if lesson_id is not None:
             collection_ids = Lesson.objects.get(
@@ -208,20 +197,10 @@ class PracticeQuizDifficultQuestionsViewset(BaseExerciseDifficultQuestionsViewse
             masterylog_queryset = masterylog_queryset.filter(
                 user__memberships__collection_id=group_id
             )
-
-        masterylog_queryset = masterylog_queryset.filter(
-            id__in=Subquery(
-                MasteryLog.objects.all()
-                .order_by(F("completion_timestamp").desc(nulls_last=True))
-                .filter(
-                    user_id=OuterRef("user_id"),
-                    summarylog__content_id=pk,
-                    mastery_level__lt=0,
-                    complete=True,
-                )
-                .values_list("id")[:1]
+        elif lesson_id is None:
+            masterylog_queryset = masterylog_queryset.filter(
+                user__memberships__collection_id=classroom_id
             )
-        )
 
         masterylog_queryset = masterylog_queryset.values_list("id", flat=True)
 
@@ -229,7 +208,11 @@ class PracticeQuizDifficultQuestionsViewset(BaseExerciseDifficultQuestionsViewse
             masterylog_id__in=masterylog_queryset
         )
 
-        data = attemptlog_queryset.values("item").annotate(correct=Sum("correct"))
+        data = (
+            latest_item_attempts(attemptlog_queryset)
+            .values("item")
+            .annotate(correct=Sum("correct"))
+        )
 
         # Instead of inferring the totals from the number of attempt logs, use the total
         # number of people who have a completed try on the practice quiz

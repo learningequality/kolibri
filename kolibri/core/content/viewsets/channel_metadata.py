@@ -23,6 +23,8 @@ from kolibri.core.api import ValuesMethodField
 from kolibri.core.content import models
 from kolibri.core.content.utils.cache import public_metadata_cache
 from kolibri.core.content.utils.cache import remote_metadata_cache
+from kolibri.core.content.utils.languages import expand_base_language_codes
+from kolibri.core.content.viewsets.contentnode.filters import CharInFilter
 from kolibri.core.device.utils import allow_peer_unlisted_channel_import
 from kolibri.core.serializers import DateTimeTzField
 from kolibri.core.serializers import KolibriModelSerializer
@@ -32,6 +34,7 @@ from .remote import RemoteViewSet
 
 
 class ChannelMetadataFilter(FilterSet):
+    base_languages = CharInFilter(method="filter_base_languages")
     available = BooleanFilter(method="filter_available", label="Available")
     contains_exercise = BooleanFilter(
         method="filter_contains_exercise", label="Has exercises"
@@ -41,10 +44,18 @@ class ChannelMetadataFilter(FilterSet):
         method="filter_contains_exercise", label="Has exercises"
     )
     contains_quiz = BooleanFilter(method="filter_contains_quiz", label="Has quizzes")
+    include_coach_content = BooleanFilter(method="filter_include_coach_content")
 
     class Meta:
         model = models.ChannelMetadata
-        fields = ("available", "contains_exercise", "has_exercise", "contains_quiz")
+        fields = (
+            "available",
+            "base_languages",
+            "contains_exercise",
+            "has_exercise",
+            "contains_quiz",
+            "include_coach_content",
+        )
 
     def filter_contains_exercise(self, queryset, name, value):
         queryset = queryset.annotate(
@@ -59,14 +70,30 @@ class ChannelMetadataFilter(FilterSet):
 
         return queryset.filter(contains_exercise=True)
 
+    def filter_include_coach_content(self, queryset, name, value):
+        return queryset
+
+    def _visible_nodes(self, **filters):
+        nodes = models.ContentNode.objects.filter(available=True, **filters)
+        if self.form.cleaned_data.get("include_coach_content") is False:
+            nodes = nodes.filter(coach_content=False)
+        return nodes
+
+    def filter_base_languages(self, queryset, name, value):
+        language_ids = models.Language.objects.filter(
+            lang_code__in=expand_base_language_codes(value)
+        ).values("id")
+        resources = self._visible_nodes(
+            tree_id=OuterRef("root__tree_id"), lang_id__in=language_ids
+        ).exclude(kind=content_kinds.TOPIC)
+        return queryset.filter(Exists(resources))
+
     def filter_contains_quiz(self, queryset, name, value):
         if value:
             queryset = queryset.annotate(
                 contains_quiz=Exists(
-                    models.ContentNode.objects.filter(
-                        modality=modalities.QUIZ,
-                        available=True,
-                        channel_id=OuterRef("id"),
+                    self._visible_nodes(
+                        channel_id=OuterRef("id"), modality=modalities.QUIZ
                     )
                 )
             )

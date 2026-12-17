@@ -95,7 +95,7 @@ def _strip_har_responses(har_path):
     Args:
         har_path: Path to HAR file to strip
     """
-    with open(har_path) as f:
+    with open(har_path, encoding="utf-8") as f:
         har = json.load(f)
 
     # Remove response content from all entries
@@ -104,7 +104,7 @@ def _strip_har_responses(har_path):
             del entry["response"]
 
     # Write back stripped HAR
-    with open(har_path, "w") as f:
+    with open(har_path, "w", encoding="utf-8") as f:
         json.dump(har, f, indent=2)
 
     info("Stripped response data from HAR file")

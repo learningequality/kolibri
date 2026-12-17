@@ -253,3 +253,18 @@ If you have contributed to Kolibri, feel free to add your name and Github accoun
 | Siddhant | Siddhazntx |
 | SARWAR JAHIN | sarwar-jahin-port |
 | Tushar Singh | tushaar-05 |
+| - | sanchit955 |
+| ARPITA SAMANTA | ArpitaSamanta10 |
+| Shruti Jain | Shruti2110-coder |
+| - | matthewalberto |
+| Aradhya Tiwari | AradhyaTiwari10 |
+| Satya Ranjan Barik | Satya-0023 |
+| Shourya | shourya2006 |
+| Nachiket Patil | NachiketPatil26 |
+| - | SurbhiD404 |
+| Oscar Julián Osorio | devmaiter |
+| - | JackLee992 |
+| Mahipal Singh | singhmahipal |
+| Darshan P Pawar | Darshanpawar7 |
+| Rajvansh Singh | RajvanshSingh4 |
+| - | hrishikeshpathak1009 |

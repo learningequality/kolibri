@@ -8,6 +8,12 @@ set -e
 
 case "$1" in
     remove|purge)
+        kolibri_package=/usr/lib/kolibri/packages/kolibri
+        if [ -d "$kolibri_package" ]; then
+            find "$kolibri_package" -name '*.pyc' -delete
+            find "$kolibri_package" -depth -type d -empty -delete
+        fi
+        rmdir /usr/lib/kolibri/packages /usr/lib/kolibri 2>/dev/null || true
         # /opt/kolibri/python is extracted by install-python.sh at postinst
         # time, so dpkg does not track it and will not remove it for us.
         rm -rf /opt/kolibri/python /opt/kolibri/python.new

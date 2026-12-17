@@ -2,6 +2,9 @@
 import argparse
 import os
 import subprocess
+import sys
+
+sys.path.insert(0, "/usr/lib/kolibri/packages")
 
 import kolibri.utils.pskolibri as psutil
 from kolibri.core.utils.cache import process_cache
@@ -188,7 +191,7 @@ def save_nginx_conf_port(port, zip_port, listen_address="0.0.0.0", nginx_conf=No
         "}\n"
     )
 
-    with open(nginx_conf, "w") as nginx_conf_file:
+    with open(nginx_conf, "w", encoding="utf-8") as nginx_conf_file:
         nginx_conf_file.write(configuration)
 
 

@@ -1,4 +1,4 @@
-import { NotificationObjects } from '../../constants/notificationsConstants';
+import { NotificationEvents, NotificationObjects } from '../../constants/notificationsConstants';
 
 const { QUIZ, LESSON, RESOURCE } = NotificationObjects;
 
@@ -68,6 +68,7 @@ export function updateWithNotifications(store, notifications) {
         num_correct: notification.quiz_num_correct,
         num_answered: notification.quiz_num_answered,
         exam_id: notification.quiz_id,
+        ...(update.status === NotificationEvents.COMPLETED && { submitted: true }),
       });
     }
   }

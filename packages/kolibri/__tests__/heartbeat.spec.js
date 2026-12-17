@@ -370,6 +370,27 @@ describe('HeartBeat', function () {
           setSession: mockSetSession,
         }),
       );
+      jest.useFakeTimers({
+        now: 1700000000000,
+        doNotFake: [
+          'hrtime',
+          'nextTick',
+          'performance',
+          'queueMicrotask',
+          'requestAnimationFrame',
+          'cancelAnimationFrame',
+          'requestIdleCallback',
+          'cancelIdleCallback',
+          'setImmediate',
+          'clearImmediate',
+          'setInterval',
+          'clearInterval',
+          'setTimeout',
+          'clearTimeout',
+          'Temporal',
+          'Intl',
+        ],
+      });
       const serverTime = new Date().toJSON();
       mock.put(/.*/, {
         status: 200,
@@ -379,12 +400,15 @@ describe('HeartBeat', function () {
       const start = new Date();
       return heartBeat._checkSession().finally(() => {
         const end = new Date();
+        jest.useRealTimers();
         expect(mockSetSession).toHaveBeenCalledTimes(1);
         expect(mockSetSession.mock.calls[0][0]['session']['server_time']).toEqual(serverTime);
         expect(mockSetSession.mock.calls[0][0]['clientNow'].getTime()).toBeGreaterThanOrEqual(
           start.getTime(),
         );
-        expect(mockSetSession.mock.calls[0][0]['clientNow'].getTime()).toBeLessThan(end.getTime());
+        expect(mockSetSession.mock.calls[0][0]['clientNow'].getTime()).toBeLessThanOrEqual(
+          end.getTime(),
+        );
       });
     });
     describe('when is connected', function () {

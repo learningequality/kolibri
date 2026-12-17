@@ -175,7 +175,7 @@ class MetricsMiddleware(MiddlewareMixin):
             and os.path.exists(PROFILE_LOCK)
         ):
             try:
-                with open(PROFILE_LOCK) as f:
+                with open(PROFILE_LOCK, encoding="utf-8") as f:
                     MetricsMiddleware.command_pid = int(f.readline())
                     file_timestamp = f.readline()
                     if SUPPORTED_OS:
@@ -186,7 +186,7 @@ class MetricsMiddleware(MiddlewareMixin):
                             f"{file_timestamp}_requests_performance.csv",
                         )
                         with open(
-                            self.requests_profiling_file, mode="a"
+                            self.requests_profiling_file, encoding="utf-8", mode="a"
                         ) as profile_file:
                             profile_writer = csv.writer(
                                 profile_file,
@@ -247,7 +247,9 @@ class MetricsMiddleware(MiddlewareMixin):
                 load,
                 str(max_time),
             )
-            with open(self.requests_profiling_file, mode="a") as profile_file:
+            with open(
+                self.requests_profiling_file, encoding="utf-8", mode="a"
+            ) as profile_file:
                 profile_writer = csv.writer(
                     profile_file,
                     delimiter=",",

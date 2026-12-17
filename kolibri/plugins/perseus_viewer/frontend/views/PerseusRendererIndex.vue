@@ -4,8 +4,11 @@
     v-if="itemId || itemData"
     class="bibliotron-exercise perseus-root"
     :class="{ 'perseus-mobile': isMobile }"
+    :dir="contentDirection"
     role="presentation"
     @keydown.enter.prevent="answerGiven"
+    @keydown.capture="handleMathFieldKey"
+    @keyup.capture="handleMathFieldKey"
   >
     <div
       class="framework-perseus"
@@ -26,6 +29,8 @@
     <NumericKeypad
       :lang="lang"
       :divideLabel="divideLabel"
+      :buttonSets="keypadButtonSets"
+      :keyLabels="keypadKeyLabels"
     />
   </div>
 
@@ -44,6 +49,7 @@
 
   import invert from 'lodash/invert';
   import get from 'lodash/get';
+  import isEqual from 'lodash/isEqual';
   import mapValues from 'lodash/mapValues';
   import ZipFile from 'kolibri-zip';
   import logger from 'kolibri-logging';
@@ -64,15 +70,20 @@
   import useKeypad from 'kolibri-common/composables/useKeypad';
   import NumericKeypad from 'kolibri-common/components/NumericKeypad';
   import widgetSolver from '../widgetSolver';
+  import expressionButtonSets from '../expressionButtonSets';
   import { migrateItem } from '../itemMigration';
-  import { wrapPerseusMessages } from '../translationUtils';
+  import { wrapMathInputMessages, wrapPerseusMessages } from '../translationUtils';
   import { localizeNumericResponses, readUserInput } from '../numericResponses';
   import { scoreItem } from '../scoring';
+  import markLeftToRightRuns from '../leftToRightRuns';
   import perseusTranslator from '../translator';
   import imageMissing from './image_missing.svg';
   import TeX from './Tex';
 
-  const translator = wrapPerseusMessages(perseusTranslator);
+  const translator = wrapPerseusMessages(perseusTranslator, {
+    definitionIdentifier: ({ word }) => word,
+  });
+  const mathInputStrings = wrapMathInputMessages(translator);
 
   const logging = logger.getLogger(__filename);
 
@@ -374,6 +385,7 @@
       const {
         defaultFile,
         contentDirection,
+        contentIsRtl,
         itemData,
         itemId,
         answerState,
@@ -383,18 +395,50 @@
         registerAssessmentApi,
       } = useContentViewer(context);
 
-      const { keypadAPI, keypadContextValue } = useKeypad();
+      const { keypadAPI, keypadContextValue, handleKeyboardEvent } = useKeypad();
       // Our keypad sends DIVIDE to math-input's field, which writes `:` in Perseus's
       // `localesThatUseColon`.
       const divideLabel = computed(() => (getDivideSymbol(lang.value?.id) === ':' ? ':' : '÷'));
       const locale = computed(() => lang.value?.id || 'en');
+
+      const keypadKeyLabels = {
+        SIN: { label: mathInputStrings.sin, ariaLabel: perseusTranslator.sine$() },
+        COS: { label: mathInputStrings.cos, ariaLabel: perseusTranslator.cosine$() },
+        TAN: { label: mathInputStrings.tan, ariaLabel: perseusTranslator.tangent$() },
+        LN: { label: 'ln', ariaLabel: perseusTranslator.naturalLog$() },
+        LOG: { label: 'log', ariaLabel: perseusTranslator.logBase10$() },
+        LT: { label: '<', ariaLabel: perseusTranslator.lessThanSign$() },
+        GT: { label: '>', ariaLabel: perseusTranslator.greaterThanSign$() },
+        NEQ: { label: '≠', ariaLabel: perseusTranslator.notEqualsSign$() },
+        LEQ: { label: '≤', ariaLabel: perseusTranslator.lessThanOrEqualSign$() },
+        GEQ: { label: '≥', ariaLabel: perseusTranslator.greaterThanOrEqualToSign$() },
+        THETA: { label: 'θ', ariaLabel: perseusTranslator.theta$() },
+      };
+
+      function handleMathFieldKey(event) {
+        if (!event.target.closest('.keypad-input')) {
+          return;
+        }
+        // MathInput also presses physical keys on keyup, even when its item is read-only.
+        // Stopping the event before React's root listener keeps it from pressing the key.
+        const handled = interactive.value
+          ? handleKeyboardEvent(event, lang.value?.id)
+          : event.type === 'keyup';
+        if (handled) {
+          event.stopPropagation();
+        }
+      }
+
       return {
         divideLabel,
         windowBreakpoint,
         defaultFile,
         contentDirection,
+        contentIsRtl,
         keypadAPI,
         keypadContextValue,
+        keypadKeyLabels,
+        handleMathFieldKey,
         itemData,
         itemId,
         answerState,
@@ -438,8 +482,11 @@
           ? this.item
           : withQuestionWidgets(this.item, widgets);
       },
-      answerDisplay() {
-        return { answerState: this.answerState, showCorrectAnswer: this.showCorrectAnswer };
+      answerPresentation() {
+        return [this.answerState, this.showCorrectAnswer];
+      },
+      keypadButtonSets() {
+        return expressionButtonSets(get(this.item, 'question.widgets'));
       },
     },
     watch: {
@@ -449,22 +496,22 @@
       itemData(newItemData) {
         this.resolveItemData(newItemData);
       },
-      answerDisplay({ answerState, showCorrectAnswer }, previous) {
-        const toggled = showCorrectAnswer !== previous.showCorrectAnswer;
-        let remounted = false;
-        if (toggled && this.itemRenderer) {
-          const { widgets } = this.item.question;
-          remounted = withMountInput(widgets) !== widgets;
-          if (remounted) {
-            this.remountItem();
-          } else {
+      answerPresentation([state, showSolution], [previousState, previousShowSolution]) {
+        if (showSolution !== previousShowSolution) {
+          if (state !== previousState) {
+            this.hintsVisible = this.attemptHintCount(state);
+          }
+          if (this.itemRenderer && !this.loading) {
+            this.$once('itemRendererUpdated', this.setAnswerAfterRender);
             this.renderItem();
           }
+        } else if (state !== previousState) {
+          this.resetState(state);
         }
-        this.resetState(!remounted && (!answerState || (toggled && !showCorrectAnswer)));
       },
     },
     beforeDestroy() {
+      this.tornDown = true;
       this.$emit('stopTracking');
       if (this._overflowResizeHandler) {
         window.removeEventListener('resize', this._overflowResizeHandler);
@@ -523,6 +570,9 @@
       perseus.init();
       // Try to load the appropriate directional CSS for the particular content
       this.$options.contentModule.loadDirectionalCSS(this.contentDirection).then(() => {
+        if (this.tornDown) {
+          return;
+        }
         if (this.defaultFile) {
           this.loadItemData();
         } else if (this.itemData) {
@@ -569,6 +619,12 @@
         /* eslint-enable no-mixed-operators */
       },
       renderItem(item = this.renderedItem) {
+        const renderKey = `${this.itemRenderKey}:${this.showCorrectAnswer}:${this.mountCount}`;
+        if (this._renderKey !== renderKey) {
+          this.keypadAPI.dismiss();
+          this.keypadAPI.setKeyHandler(null);
+          this._renderKey = renderKey;
+        }
         this.itemRendererUpdating = true;
         // Data formatted in the form expected by the Server Item Renderer
         const itemRenderData = {
@@ -610,7 +666,7 @@
           // graphie cleanup) on item switch instead of reconciling imperative
           // graphie widget state in place, which crashes mid-swap. Stable
           // across hint re-renders (same key) so those still update in place.
-          key: `${this.itemRenderKey}:${this.mountCount}`,
+          key: renderKey,
           ...itemRenderData,
           keypadElement: this.interactive ? this.keypadAPI : null,
         });
@@ -621,7 +677,7 @@
         });
         const mathInputStringsElement = e(MathInputI18nContextProvider, {
           locale: this.locale,
-          strings: translator,
+          strings: mathInputStrings,
           children: perseusStringsElement,
         });
         const dependencyContextElement = e(perseus.Dependencies.DependenciesContext.Provider, {
@@ -646,10 +702,6 @@
       renderNewItem() {
         // Clear any pending state reset calls
         this.$off('itemRendererUpdated');
-        // Dismiss the keypad
-        if (this.keypadAPI) {
-          this.keypadAPI.dismiss();
-        }
         this.$once('itemRendererUpdated', () => {
           // Blur any previously focused element once we have rendered a new item
           this.itemRenderer.blur();
@@ -658,30 +710,66 @@
           // or may be in the process of updating, and contain stale state from the previous item.
           // The first thing we do in setAnswer is read the blank state from the itemRenderer,
           // so we need to ensure that the itemRenderer is available and up to date first.
-          this.setAnswer();
+          this.setAnswerAfterRender();
         });
         // Derive a fresh key for this item so the item subtree remounts cleanly
         // rather than reconciling the previous item's graphie state. Prefer the
         // itemId; fall back to a hash of the item when driven by the itemData prop.
         this.itemRenderKey = this.itemId || quickHash(JSON.stringify(this.item));
         this.problemNum = Math.floor(Math.random() * 1000);
+        this.hintsVisible = this.attemptHintCount(this.answerState);
         this.renderItem();
       },
-      _resetState(clear) {
+      attemptHintCount(state) {
+        if (!this.interactive) {
+          return this.hintsVisible;
+        }
+        return state ? (state.hintsVisible ?? this.hintsVisible) : 0;
+      },
+      _resetState(val, clear = !val, count = this.hintsVisible) {
+        if (count > this.hintsVisible) {
+          const previous = this.getAnswerState();
+          this.hintsVisible = count;
+          this.$once('itemRendererUpdated', () => {
+            const renderer = this.itemRenderer;
+            this.$nextTick(() => {
+              if (renderer === this.itemRenderer && val === this.answerState) {
+                this.restoreAnswerState(previous);
+                this._resetState(val);
+              }
+            });
+          });
+          this.remountItem();
+          return;
+        }
+        if (count < this.hintsVisible) {
+          this.hintsVisible = count;
+          this.renderItem();
+        }
+        if (!this.blankState && this.renderedItem === this.item) {
+          this.blankState = this.getAnswerState();
+        }
         if (clear) {
           this.restoreAnswerState(this.blankState);
         }
         this.setAnswer();
+        this.notifyProgrammaticInteraction();
       },
-      resetState(clear) {
+      resetState(val) {
+        const count = this.attemptHintCount(val);
         // Because resetState is called in response to watching props, we need to ensure
         // that the itemRenderer is available and not in the process of updating before
         // we try to reset the state.
         if (this.itemRenderer && !this.itemRendererUpdating && !this.loading) {
-          this._resetState(clear);
+          this._resetState(val, !val, count);
         } else {
           this.$once('itemRendererUpdated', () => {
-            this._resetState(clear);
+            const renderer = this.itemRenderer;
+            this.$nextTick(() => {
+              if (renderer === this.itemRenderer && val === this.answerState) {
+                this._resetState(val, !val, count);
+              }
+            });
           });
         }
       },
@@ -705,7 +793,8 @@
         if (!this.itemRenderer) {
           return {};
         }
-        // Normalize any non-Western numerals so saved state is always ASCII.
+        // Normalize non-Western numerals in typed answers so their saved state is ASCII;
+        // other widgets save unchanged.
         const userInput = readUserInput(
           this.itemRenderer.getUserInput(),
           this.item.question.widgets,
@@ -745,22 +834,20 @@
           );
           this.restoreUserInput(userInput);
         }
-        if (answerState.hintsVisible) {
-          this.hintsVisible = answerState.hintsVisible;
-        }
       },
       restoreUserInput(userInput) {
         const widgets = this.item.question.widgets;
         const mountWidgets = this.showCorrectAnswer ? widgets : withMountInput(widgets, userInput);
-        if (mountWidgets === widgets) {
+        if (
+          mountWidgets === widgets ||
+          isEqual(mountWidgets, withMountInput(widgets, this.itemRenderer.getUserInput()))
+        ) {
           this.setUserInput(userInput);
           return;
         }
-        this.$once('itemRendererUpdated', () => {
-          flushSync(() => this.renderItem());
-          this.setUserInput(userInput);
-        });
-        this.remountItem(withQuestionWidgets(this.item, mountWidgets));
+        flushSync(() => this.remountItem(withQuestionWidgets(this.item, mountWidgets)));
+        flushSync(() => this.renderItem());
+        this.setUserInput(userInput);
       },
       setUserInput(userInput) {
         for (const id of this.itemRenderer.getWidgetIds()) {
@@ -773,10 +860,19 @@
           }
         }
       },
+      setAnswerAfterRender() {
+        const renderer = this.itemRenderer;
+        this.$nextTick(() => {
+          if (renderer !== this.itemRenderer) return;
+          if (renderer.props.reviewMode !== this.showCorrectAnswer) {
+            this.$once('itemRendererUpdated', this.setAnswerAfterRender);
+            this.renderItem();
+            return;
+          }
+          this._resetState(this.answerState, false);
+        });
+      },
       setAnswer() {
-        if (!this.blankState && this.renderedItem === this.item) {
-          this.blankState = this.getAnswerState();
-        }
         // If a passed in answerState has user input or old-format question/hints, restore.
         if (this.answerState && (this.answerState.userInput || this.answerState.question)) {
           this.restoreAnswerState(this.answerState);
@@ -793,7 +889,8 @@
        */
       checkAnswer() {
         if (this.itemRenderer && !this.loading) {
-          // getAnswerState normalizes non-Western numerals and restores image URLs.
+          // getAnswerState normalizes non-Western numerals in typed answers and
+          // restores image URLs.
           const answerState = this.getAnswerState();
           const userInput = answerState.userInput;
           const widgetIds = this.itemRenderer.getWidgetIds();
@@ -845,6 +942,11 @@
           this.hintsVisible += 1;
           this.renderItem();
           this.$emit('hintTaken', { answerState: this.getAnswerState() });
+        }
+      },
+      notifyProgrammaticInteraction() {
+        if (this.itemData?.emitProgrammaticInteractions) {
+          this.$emit('interaction');
         }
       },
       interactionCallback() {
@@ -904,7 +1006,7 @@
         }
         itemData = result.value;
         if (this.validateItemData(itemData)) {
-          this.item = itemData;
+          this.item = this.contentIsRtl ? markLeftToRightRuns(itemData) : itemData;
           // Don't store blank state for another item.
           this.blankState = null;
 
@@ -994,7 +1096,7 @@
     position: relative; /* Make it a positioning context */
     display: flex;
     flex-direction: column;
-    height: 100%; /* Take up all available vertical space */
+    min-height: 100%; /* Take up all available vertical space */
 
     // Orderer widget wrapper. Stops it from going off screen right
     /deep/ .orderer {
@@ -1036,6 +1138,7 @@
   .perseus-root {
     position: relative;
     height: 100%;
+    text-align: start;
 
     // Perseus v75 uses Aphrodite (CSS-in-JS) for its own styling, but
     // still expects certain browser defaults to be neutralized.
@@ -1098,6 +1201,31 @@
     .MafsView {
       /* rtl:ignore */
       direction: ltr;
+    }
+
+    // math-input's KeypadInput field; its MathQuill styles set no `direction`.
+    // Perseus 78.2.0 styles hint answer fields (`.perseus-math-input`) as
+    // `direction: ltr`, but our RTL build flips that to `rtl` and makes
+    // Perseus' rule more specific than this one, so this needs `!important`.
+    .keypad-input,
+    .perseus-math-input {
+      /*! rtl:ignore */
+      direction: ltr !important;
+    }
+
+    // Perseus 78.2.0 centres each label-image marker on its point by shifting it
+    // 12px left of a zero-width button. In RTL the marker starts from the
+    // button's right edge instead, so it lands off its point. The marker's
+    // answer label is drawn inside the same button (react-popper 2.3.0 does not
+    // move it elsewhere in the page), so it is set back to RTL.
+    &[dir='rtl'] .perseus-label-image-widget-instructions + div [aria-expanded] {
+      /*! rtl:ignore */
+      direction: ltr;
+
+      > [aria-label] ~ * {
+        /*! rtl:ignore */
+        direction: rtl;
+      }
     }
   }
 

@@ -48,3 +48,8 @@
     background-color: rgba(0, 0, 0, 0.85);
   }
 }
+
+/* h5p-tooltip.js sets viewport coordinates on this element. */
+.h5p-tooltip {
+  position: fixed;
+}

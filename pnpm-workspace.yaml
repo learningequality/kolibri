@@ -4,6 +4,7 @@ minimumReleaseAgeExclude:
   - kolibri-constants
   - kolibri-design-system
 packages:
+  - integration_testing/viewer_sandbox
   - packages/*
   - kolibri/core
   - kolibri/plugins/*
@@ -19,6 +20,7 @@ catalog:
   kolibri-constants: 0.2.16
   kolibri-design-system: 5.9.0
   lodash: ^4.18.1
+  markdown-it: 14.3.3
   mathjax-full: 3.2.2
   vue: 2.7.16
   vue-meta: ^2.4.0
