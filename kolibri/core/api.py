@@ -287,7 +287,7 @@ class BaseValuesViewset(viewsets.GenericViewSet):
         try:
             return super().get_object()
         except OverflowError as e:
-            raise Http404 from e
+            raise Http404("The requested ID is out of range.") from e
 
     def annotate_queryset(self, queryset):
         return queryset

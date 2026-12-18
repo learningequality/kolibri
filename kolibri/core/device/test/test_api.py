@@ -668,6 +668,15 @@ class UserSyncStatusTestCase(APITestCase):
             facility=self.facility,
         )
 
+    def test_usersyncstatus_detail_out_of_range_id_returns_404(self):
+        response = self.client.get(
+            reverse(
+                "kolibri:core:usersyncstatus-detail",
+                kwargs={"pk": "99999999999999999999"},
+            )
+        )
+        self.assertEqual(response.status_code, 404)
+
     def test_usersyncstatus_list(self):
         response = self.client.get(reverse("kolibri:core:usersyncstatus-list"))
         expected_count = UserSyncStatus.objects.count()
