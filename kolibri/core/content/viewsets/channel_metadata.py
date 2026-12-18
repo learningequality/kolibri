@@ -58,17 +58,18 @@ class ChannelMetadataFilter(FilterSet):
         )
 
     def filter_contains_exercise(self, queryset, name, value):
-        queryset = queryset.annotate(
-            contains_exercise=Exists(
-                models.ContentNode.objects.filter(
-                    kind=content_kinds.EXERCISE,
-                    available=True,
-                    channel_id=OuterRef("id"),
+        if value:
+            queryset = queryset.annotate(
+                contains_exercise=Exists(
+                    models.ContentNode.objects.filter(
+                        kind=content_kinds.EXERCISE,
+                        available=True,
+                        channel_id=OuterRef("id"),
+                    )
                 )
             )
-        )
-
-        return queryset.filter(contains_exercise=True)
+            return queryset.filter(contains_exercise=True)
+        return queryset
 
     def filter_include_coach_content(self, queryset, name, value):
         return queryset

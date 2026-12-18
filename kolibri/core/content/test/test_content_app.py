@@ -1827,6 +1827,24 @@ class ContentNodeAPITestCase(ContentNodeAPIBase, APITestCase):
         self.assertEqual(len(with_filter_response.data), 1)
         self.assertEqual(with_filter_response.data[0]["name"], "testing")
 
+    def test_channelmetadata_contains_exercise_filter_false(self):
+        no_exercise_channel = content.ContentNode.objects.create(
+            pk="6a406ac66b224106aa2e93f73a94333d",
+            channel_id="f8ec4a5d14cd4716890999da596032d2",
+            content_id="ded4a083e75f4689b386fd2b706e792a",
+            kind="topic",
+            title="no exercise channel",
+        )
+        content.ChannelMetadata.objects.create(
+            id="63acff41781543828861ade41dbdd7ff",
+            name="no exercise channel metadata",
+            root=no_exercise_channel,
+        )
+        with_filter_response = self.client.get(
+            reverse("kolibri:core:channel-list"), {"contains_exercise": False}
+        )
+        self.assertEqual(len(with_filter_response.data), 2)
+
     def test_channelmetadata_filter_options(self):
         response = self.client.get(
             reverse("kolibri:core:channel-filter-options"), {"id": self.the_channel_id}
