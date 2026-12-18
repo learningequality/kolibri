@@ -1,5 +1,7 @@
 from django_filters.rest_framework import DjangoFilterBackend
 from le_utils.constants import modalities
+from rest_framework.decorators import action
+from rest_framework.response import Response
 from rest_framework.serializers import ModelSerializer
 from rest_framework.serializers import PrimaryKeyRelatedField
 from rest_framework.serializers import ValidationError
@@ -94,11 +96,28 @@ class LessonPlanSessionSerializer(ModelSerializer):
         )
 
 
+_TRANSITION_ACTIONS = ("pause", "resume", "end")
+
+
 class LessonPlanSessionPermissions(KolibriAuthPermissions):
+    def has_object_permission(self, request, view, obj):
+        if view.action in _TRANSITION_ACTIONS:
+            return request.user.can_update(obj)
+        return super().has_object_permission(request, view, obj)
+
     def validator(self, request, view, datum):
         if request.user.is_anonymous:
             return False
+        if view.action in _TRANSITION_ACTIONS:
+            return True
         return super().validator(request, view, datum)
+
+
+def _banked_elapsed_seconds(session, now):
+    if session.last_resumed_at is None:
+        return session.elapsed_seconds
+    stretch = (now - session.last_resumed_at).total_seconds()
+    return session.elapsed_seconds + max(0, int(stretch))
 
 
 class LessonPlanSessionViewset(ValuesViewset):
@@ -112,3 +131,40 @@ class LessonPlanSessionViewset(ValuesViewset):
     )
     permission_classes = (LessonPlanSessionPermissions,)
     queryset = LessonPlanSession.objects.all().order_by("-started_at")
+
+    def _transition(self, allowed_from, new_status):
+        session = self.get_object()
+        if session.status not in allowed_from:
+            raise ValidationError(
+                {"status": [f"Cannot {self.action} a {session.status} lesson session"]},
+                code=error_constants.INVALID,
+            )
+        now = local_now()
+        session.elapsed_seconds = _banked_elapsed_seconds(session, now)
+        session.last_resumed_at = (
+            now if new_status == LessonPlanSessionStatus.Active else None
+        )
+        if new_status == LessonPlanSessionStatus.Ended:
+            session.ended_at = now
+        session.status = new_status
+        session.save()
+        return Response(self.serialize_object())
+
+    @action(detail=True, methods=["post"])
+    def pause(self, request, pk=None):
+        return self._transition(
+            (LessonPlanSessionStatus.Active,), LessonPlanSessionStatus.Paused
+        )
+
+    @action(detail=True, methods=["post"])
+    def resume(self, request, pk=None):
+        return self._transition(
+            (LessonPlanSessionStatus.Paused,), LessonPlanSessionStatus.Active
+        )
+
+    @action(detail=True, methods=["post"])
+    def end(self, request, pk=None):
+        return self._transition(
+            (LessonPlanSessionStatus.Active, LessonPlanSessionStatus.Paused),
+            LessonPlanSessionStatus.Ended,
+        )

@@ -2269,9 +2269,9 @@ class LessonPlanSessionAPITestCase(APITestCase):
         )
         return [item["id"] for item in response.data]
 
-    def _detail_url(self, session_id):
+    def _detail_url(self, session_id, route="detail"):
         return reverse(
-            "kolibri:core:lessonplansession-detail", kwargs={"pk": session_id}
+            f"kolibri:core:lessonplansession-{route}", kwargs={"pk": session_id}
         )
 
     def test_coach_creates_active_session_from_one_clock_reading(self):
@@ -2510,3 +2510,159 @@ class LessonPlanSessionAPITestCase(APITestCase):
 
         self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
         self.assertFalse(LessonPlanSession.objects.filter(id=session.id).exists())
+
+    def test_action_ignores_request_body(self):
+        session = self._create_session(started_at=T0, last_resumed_at=T0)
+        self._login(self.coach)
+
+        with mock.patch(LOCAL_NOW, return_value=self._at(10)):
+            response = self._post_action(session.id, "pause", {"note": "x"})
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["status"], LessonPlanSessionStatus.Paused)
+
+    def _post_action(self, session_id, action, data=None):
+        return self.client.post(
+            self._detail_url(session_id, route=action), data, format="json"
+        )
+
+    def _at(self, seconds):
+        return T0 + datetime.timedelta(seconds=seconds)
+
+    def test_coach_runs_lesson_and_elapsed_counts_only_running_time(self):
+        self._login(self.coach)
+        with mock.patch(LOCAL_NOW) as clock:
+            clock.return_value = T0
+            response = self._post_create(self._create_payload())
+            session_id = response.data["id"]
+
+            clock.return_value = self._at(90)
+            response = self._post_action(session_id, "pause")
+            self.assertEqual(response.status_code, status.HTTP_200_OK)
+            self.assertEqual(response.data["status"], LessonPlanSessionStatus.Paused)
+            self.assertEqual(response.data["elapsed_seconds"], 90)
+            self.assertIsNone(response.data["last_resumed_at"])
+
+            clock.return_value = self._at(500)
+            response = self._post_action(session_id, "resume")
+            self.assertEqual(response.status_code, status.HTTP_200_OK)
+            self.assertEqual(response.data["status"], LessonPlanSessionStatus.Active)
+            self.assertEqual(response.data["elapsed_seconds"], 90)
+            self.assertEqual(
+                parse_datetime(response.data["last_resumed_at"]), self._at(500)
+            )
+
+            clock.return_value = self._at(530)
+            response = self._post_action(session_id, "end")
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["status"], LessonPlanSessionStatus.Ended)
+        self.assertEqual(response.data["elapsed_seconds"], 120)
+        self.assertEqual(parse_datetime(response.data["ended_at"]), self._at(530))
+        self.assertIsNone(response.data["last_resumed_at"])
+        session = LessonPlanSession.objects.get(id=session_id)
+        self.assertEqual(session.elapsed_seconds, 120)
+        self.assertEqual(session.started_at, T0)
+
+    def test_end_while_paused_adds_nothing(self):
+        session = self._create_session(
+            status=LessonPlanSessionStatus.Paused,
+            started_at=T0,
+            last_resumed_at=None,
+            elapsed_seconds=40,
+        )
+        self._login(self.coach)
+
+        with mock.patch(LOCAL_NOW, return_value=self._at(600)):
+            response = self._post_action(session.id, "end")
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["status"], LessonPlanSessionStatus.Ended)
+        self.assertEqual(response.data["elapsed_seconds"], 40)
+        self.assertEqual(parse_datetime(response.data["ended_at"]), self._at(600))
+        self.assertIsNone(response.data["last_resumed_at"])
+
+    def test_clock_behind_last_resumed_at_adds_zero(self):
+        session = self._create_session(
+            started_at=T0, last_resumed_at=self._at(100), elapsed_seconds=30
+        )
+        self._login(self.coach)
+
+        with mock.patch(LOCAL_NOW, return_value=self._at(50)):
+            response = self._post_action(session.id, "pause")
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["elapsed_seconds"], 30)
+
+    def _assert_action_refused(self, status_value, action):
+        last_resumed_at = T0 if status_value == LessonPlanSessionStatus.Active else None
+        ended_at = (
+            self._at(60) if status_value == LessonPlanSessionStatus.Ended else None
+        )
+        session = self._create_session(
+            status=status_value,
+            started_at=T0,
+            last_resumed_at=last_resumed_at,
+            ended_at=ended_at,
+            elapsed_seconds=60,
+        )
+        self._login(self.coach)
+
+        with mock.patch(LOCAL_NOW, return_value=self._at(300)):
+            response = self._post_action(session.id, action)
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(response.data[0]["id"], error_constants.INVALID)
+        unchanged = LessonPlanSession.objects.get(id=session.id)
+        self.assertEqual(unchanged.status, status_value)
+        self.assertEqual(unchanged.elapsed_seconds, 60)
+        self.assertEqual(unchanged.last_resumed_at, last_resumed_at)
+        self.assertEqual(unchanged.ended_at, ended_at)
+
+    def test_invalid_transitions_are_refused(self):
+        for status_value, action in (
+            (LessonPlanSessionStatus.Paused, "pause"),
+            (LessonPlanSessionStatus.Ended, "pause"),
+            (LessonPlanSessionStatus.Active, "resume"),
+            (LessonPlanSessionStatus.Ended, "resume"),
+            (LessonPlanSessionStatus.Ended, "end"),
+        ):
+            with self.subTest(status=status_value, action=action):
+                self._assert_action_refused(status_value, action)
+
+    def test_facility_admin_runs_actions_and_author_is_kept(self):
+        session = self._create_session(started_at=T0, last_resumed_at=T0)
+        self._login(self.admin)
+
+        with mock.patch(LOCAL_NOW, return_value=self._at(10)):
+            for action, expected in (
+                ("pause", LessonPlanSessionStatus.Paused),
+                ("resume", LessonPlanSessionStatus.Active),
+                ("end", LessonPlanSessionStatus.Ended),
+            ):
+                with self.subTest(action=action):
+                    response = self._post_action(session.id, action)
+                    self.assertEqual(response.status_code, status.HTTP_200_OK)
+                    self.assertEqual(response.data["status"], expected)
+                    self.assertEqual(response.data["started_by"], self.coach.id)
+
+    def _assert_actions_denied(self, user):
+        session = self._create_session(started_at=T0, last_resumed_at=T0)
+        if user is not None:
+            self._login(user)
+
+        for action in ("pause", "resume", "end"):
+            with self.subTest(action=action):
+                response = self._post_action(session.id, action)
+                self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        unchanged = LessonPlanSession.objects.get(id=session.id)
+        self.assertEqual(unchanged.status, LessonPlanSessionStatus.Active)
+
+    def test_learner_in_class_cannot_run_actions(self):
+        self._assert_actions_denied(self.learner)
+
+    def test_coach_of_other_class_cannot_run_actions(self):
+        self._assert_actions_denied(self.other_coach)
+
+    def test_anonymous_user_cannot_run_actions(self):
+        self._assert_actions_denied(None)
