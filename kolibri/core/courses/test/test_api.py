@@ -1,12 +1,16 @@
+import datetime
 import uuid
+from unittest import mock
 
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 from le_utils.constants import content_kinds
 from le_utils.constants import exercises
 from le_utils.constants import modalities
 from rest_framework import status
 
+from kolibri.core import error_constants
 from kolibri.core.auth.constants import collection_kinds
 from kolibri.core.auth.models import AdHocGroup
 from kolibri.core.auth.models import Classroom
@@ -26,6 +30,8 @@ from kolibri.core.notifications.models import NotificationEventType
 from kolibri.core.notifications.models import NotificationObjectType
 
 from .. import models
+from ..models import LessonPlanSession
+from ..models import LessonPlanSessionStatus
 from ..models import TestType
 from ..models import UnitPhase
 from ..models import UnitTestAssignment
@@ -2156,3 +2162,351 @@ class LastUnitTestAPITestCase(APITestCase):
 
         self.assertIn("unit_phase", response.data)
         self.assertIn("active_unit_id", response.data)
+
+
+LOCAL_NOW = "kolibri.core.courses.viewsets.lesson_plan_session.local_now"
+T0 = datetime.datetime(2026, 3, 2, 9, 0, tzinfo=datetime.timezone.utc)
+
+
+class LessonPlanSessionAPITestCase(APITestCase):
+    databases = "__all__"
+
+    @classmethod
+    def setUpTestData(cls):
+        provision_device()
+        cls.facility = Facility.objects.create(name="TestFacility")
+        cls.admin = cls._create_user("admin")
+        cls.facility.add_admin(cls.admin)
+
+        cls.classroom = Classroom.objects.create(name="Classroom", parent=cls.facility)
+        cls.coach = cls._create_user("coach")
+        cls.classroom.add_coach(cls.coach)
+        cls.learner = cls._create_user("learner")
+        cls.classroom.add_member(cls.learner)
+
+        cls.other_classroom = Classroom.objects.create(
+            name="Other classroom", parent=cls.facility
+        )
+        cls.other_coach = cls._create_user("other_coach")
+        cls.other_classroom.add_coach(cls.other_coach)
+
+        cls.course, cls.unit, cls.lesson = cls._create_course("Course")
+        cls.other_course, _, cls.other_course_lesson = cls._create_course(
+            "Other course"
+        )
+
+        cls.course_session = cls._create_course_session(cls.classroom, cls.course)
+        cls.second_course_session = cls._create_course_session(
+            cls.classroom, cls.other_course
+        )
+        cls.other_class_course_session = cls._create_course_session(
+            cls.other_classroom, cls.other_course
+        )
+
+    @classmethod
+    def _create_user(cls, username):
+        user = FacilityUser.objects.create(username=username, facility=cls.facility)
+        user.set_password(DUMMY_PASSWORD)
+        user.save()
+        return user
+
+    @classmethod
+    def _create_course(cls, title):
+        channel_id = uuid.uuid4().hex
+        nodes = []
+        parent_id = None
+        for modality in (modalities.COURSE, modalities.UNIT, modalities.LESSON):
+            node = ContentNode.objects.create(
+                id=uuid.uuid4().hex,
+                channel_id=channel_id,
+                content_id=uuid.uuid4().hex,
+                parent_id=parent_id,
+                available=True,
+                modality=modality,
+                title=f"{title} {modality}",
+            )
+            nodes.append(node)
+            parent_id = node.id
+        return nodes
+
+    @classmethod
+    def _create_course_session(cls, classroom, course):
+        return models.CourseSession.objects.create(
+            is_active=True,
+            collection=classroom,
+            created_by=cls.admin,
+            course=course.id,
+            title=course.title,
+        )
+
+    def _login(self, user):
+        self.client.login(username=user.username, password=DUMMY_PASSWORD)
+
+    def _create_session(self, course_session=None, lesson=None, **kwargs):
+        course_session = course_session or self.course_session
+        return LessonPlanSession.objects.create(
+            course_session=course_session,
+            collection=course_session.collection,
+            lesson_contentnode_id=(lesson or self.lesson).id,
+            started_by=self.coach,
+            **kwargs,
+        )
+
+    def _post_create(self, data):
+        return self.client.post(
+            reverse("kolibri:core:lessonplansession-list"), data, format="json"
+        )
+
+    def _create_payload(self, course_session=None, lesson_id=None):
+        return {
+            "course_session": (course_session or self.course_session).id,
+            "lesson_contentnode_id": lesson_id or self.lesson.id,
+        }
+
+    def _listed_ids(self, **params):
+        response = self.client.get(
+            reverse("kolibri:core:lessonplansession-list"), params
+        )
+        return [item["id"] for item in response.data]
+
+    def _detail_url(self, session_id):
+        return reverse(
+            "kolibri:core:lessonplansession-detail", kwargs={"pk": session_id}
+        )
+
+    def test_coach_creates_active_session_from_one_clock_reading(self):
+        self._login(self.coach)
+        with mock.patch(
+            LOCAL_NOW, side_effect=[T0, T0 + datetime.timedelta(seconds=1)]
+        ):
+            response = self._post_create(self._create_payload())
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data["status"], LessonPlanSessionStatus.Active)
+        self.assertEqual(response.data["elapsed_seconds"], 0)
+        self.assertEqual(parse_datetime(response.data["started_at"]), T0)
+        self.assertEqual(parse_datetime(response.data["last_resumed_at"]), T0)
+        self.assertIsNone(response.data["ended_at"])
+        session = LessonPlanSession.objects.get(id=response.data["id"])
+        self.assertEqual(session.started_at, T0)
+        self.assertEqual(session.last_resumed_at, T0)
+
+    def test_create_takes_author_and_collection_from_server(self):
+        self._login(self.coach)
+        payload = self._create_payload()
+        payload["started_by"] = self.admin.id
+        payload["collection"] = self.other_classroom.id
+
+        response = self._post_create(payload)
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        session = LessonPlanSession.objects.get(id=response.data["id"])
+        self.assertEqual(session.started_by, self.coach)
+        self.assertEqual(session.collection_id, self.classroom.id)
+        self.assertEqual(session.lesson_contentnode_id, self.lesson.id)
+
+    def test_facility_admin_creates_lists_and_retrieves(self):
+        self._login(self.admin)
+
+        response = self._post_create(self._create_payload())
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        session_id = response.data["id"]
+
+        self.assertEqual(self._listed_ids(), [session_id])
+
+        response = self.client.get(self._detail_url(session_id))
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["started_by"], self.admin.id)
+
+    def test_coach_lists_and_retrieves_own_class_sessions(self):
+        session = self._create_session()
+        self._login(self.coach)
+
+        self.assertEqual(self._listed_ids(), [session.id])
+
+        response = self.client.get(self._detail_url(session.id))
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["course_session"], self.course_session.id)
+
+    def _assert_user_denied(self, user):
+        session = self._create_session()
+        if user is not None:
+            self._login(user)
+        before = LessonPlanSession.objects.count()
+
+        response = self._post_create(
+            self._create_payload(course_session=self.second_course_session)
+        )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(LessonPlanSession.objects.count(), before)
+
+        response = self.client.patch(
+            self._detail_url(session.id), {"elapsed_seconds": 5}, format="json"
+        )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+        response = self.client.delete(self._detail_url(session.id))
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertTrue(LessonPlanSession.objects.filter(id=session.id).exists())
+
+        response = self.client.get(self._detail_url(session.id))
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+        self.assertEqual(self._listed_ids(), [])
+
+    def test_learner_in_class_is_denied(self):
+        self._assert_user_denied(self.learner)
+
+    def test_coach_of_other_class_is_denied(self):
+        self._assert_user_denied(self.other_coach)
+
+    def test_anonymous_user_is_denied(self):
+        self._assert_user_denied(None)
+
+    def test_anonymous_create_with_invalid_payload_is_denied(self):
+        response = self._post_create({"course_session": "not-an-id"})
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def _assert_create_refused_while_open(self, status_value, course_session):
+        self._create_session(course_session=course_session, status=status_value)
+        self._login(self.coach)
+        before = LessonPlanSession.objects.count()
+
+        response = self._post_create(self._create_payload())
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(
+            response.data[0]["id"], error_constants.LESSON_ALREADY_IN_PROGRESS
+        )
+        self.assertEqual(LessonPlanSession.objects.count(), before)
+
+    def test_create_refused_while_class_has_active_session(self):
+        self._assert_create_refused_while_open(
+            LessonPlanSessionStatus.Active, self.course_session
+        )
+
+    def test_create_refused_while_class_has_paused_session(self):
+        self._assert_create_refused_while_open(
+            LessonPlanSessionStatus.Paused, self.course_session
+        )
+
+    def test_create_refused_while_other_course_session_of_class_is_open(self):
+        self._assert_create_refused_while_open(
+            LessonPlanSessionStatus.Active, self.second_course_session
+        )
+
+    def test_create_allowed_when_class_has_only_ended_session(self):
+        self._create_session(status=LessonPlanSessionStatus.Ended)
+        self._login(self.coach)
+
+        response = self._post_create(self._create_payload())
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+
+    def test_create_allowed_while_other_class_has_open_session(self):
+        self._create_session(course_session=self.other_class_course_session)
+        self._login(self.coach)
+
+        response = self._post_create(self._create_payload())
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+
+    def _assert_create_refused_for_node(self, node_id):
+        self._login(self.coach)
+
+        response = self._post_create(self._create_payload(lesson_id=node_id))
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(LessonPlanSession.objects.exists())
+
+    def test_create_refused_for_missing_node(self):
+        self._assert_create_refused_for_node(uuid.uuid4().hex)
+
+    def test_create_refused_for_non_lesson_child_of_unit(self):
+        exercise = ContentNode.objects.create(
+            id=uuid.uuid4().hex,
+            channel_id=self.lesson.channel_id,
+            content_id=uuid.uuid4().hex,
+            parent_id=self.unit.id,
+            available=True,
+            kind=content_kinds.EXERCISE,
+            title="Exercise",
+        )
+        self._assert_create_refused_for_node(exercise.id)
+
+    def test_create_refused_for_lesson_of_other_course(self):
+        self._assert_create_refused_for_node(self.other_course_lesson.id)
+
+    def test_filters_narrow_list(self):
+        session = self._create_session(status=LessonPlanSessionStatus.Ended)
+        other = self._create_session(
+            course_session=self.other_class_course_session,
+            lesson=self.other_course_lesson,
+        )
+        self._login(self.admin)
+
+        for params, expected in (
+            ({"course_session": self.course_session.id}, session),
+            ({"course_session": self.other_class_course_session.id}, other),
+            ({"collection": self.classroom.id}, session),
+            ({"collection": self.other_classroom.id}, other),
+            ({"lesson_contentnode_id": self.lesson.id}, session),
+            ({"lesson_contentnode_id": self.other_course_lesson.id}, other),
+            ({"status": LessonPlanSessionStatus.Ended}, session),
+            ({"status": LessonPlanSessionStatus.Active}, other),
+        ):
+            with self.subTest(params=params):
+                self.assertEqual(self._listed_ids(**params), [expected.id])
+
+    def test_admin_patch_changes_nothing(self):
+        session = self._create_session()
+        self._login(self.admin)
+
+        response = self.client.patch(
+            self._detail_url(session.id),
+            {
+                "started_by": self.admin.id,
+                "course_session": self.other_class_course_session.id,
+                "lesson_contentnode_id": self.other_course_lesson.id,
+                "collection": self.other_classroom.id,
+                "status": LessonPlanSessionStatus.Ended,
+                "elapsed_seconds": 999,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["started_by"], self.coach.id)
+        updated = LessonPlanSession.objects.get(id=session.id)
+        for field in (
+            "course_session_id",
+            "lesson_contentnode_id",
+            "collection_id",
+            "status",
+            "elapsed_seconds",
+            "started_by_id",
+            "started_at",
+            "last_resumed_at",
+            "ended_at",
+        ):
+            with self.subTest(field=field):
+                self.assertEqual(getattr(updated, field), getattr(session, field))
+
+    def test_coach_deletes_session(self):
+        session = self._create_session()
+        self._login(self.coach)
+
+        response = self.client.delete(self._detail_url(session.id))
+
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertFalse(LessonPlanSession.objects.filter(id=session.id).exists())
+
+    def test_facility_admin_deletes_session(self):
+        session = self._create_session()
+        self._login(self.admin)
+
+        response = self.client.delete(self._detail_url(session.id))
+
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertFalse(LessonPlanSession.objects.filter(id=session.id).exists())
