@@ -37,7 +37,6 @@ const MOCK_DEFAULTS = {
     categories: {},
     learner_needs: {},
     accessibility_labels: {},
-    languages: {},
     grade_levels: {},
   },
   displayingSearchResults: false,

@@ -107,10 +107,8 @@ class ChannelOrderTestCase(TestMigrations):
 
     def test_channel_order(self):
         ChannelMetadata = self.apps.get_model("content", "ChannelMetadata")
-        pos = 1
-        for channel in ChannelMetadata.objects.all():
+        for pos, channel in enumerate(ChannelMetadata.objects.all(), start=1):
             self.assertEqual(channel.order, pos)
-            pos += 1
 
     @unittest.skipIf(
         os.environ.get("TOX_ENV") != "postgres", "Should only be run for postgres"

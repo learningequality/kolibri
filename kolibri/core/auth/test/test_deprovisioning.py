@@ -48,7 +48,7 @@ MODELS_DELETED_BY_DEPROVISION = [
 
 
 def count_instances(models):
-    return sum([model.objects.count() for model in models])
+    return sum(model.objects.count() for model in models)
 
 
 @override_settings(MORANGO_TEST_POSTGRESQL=True)

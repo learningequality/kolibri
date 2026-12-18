@@ -26,7 +26,7 @@ const { numChannelsAvailable$, titleFilterPlaceholder$, allLanguages$ } = crossC
 );
 const { onYourDevice$, selectResourcesAction$ } = crossComponentTranslator(WithImportDetails);
 const { channelTokenLabel$ } = crossComponentTranslator(ChannelTokenModal);
-const { languageLabel$, continueAction$ } = coreStrings;
+const { languageLabel$, continueAction$, removeAction$ } = coreStrings;
 
 const AWESOME_CHANNEL = 'Awesome Channel';
 const KAETZE_CHANNEL = 'Kaetze Channel';
@@ -318,6 +318,16 @@ describe('AvailableChannelsPage', () => {
         expect(router.router.currentRoute.name).toBe('AVAILABLE_CHANNELS');
         expect(router.router.currentRoute.query.token).toBe('collection-token');
       });
+    });
+
+    it("removes the token from the query with the token chip's remove button", async () => {
+      getRemoteChannelBundleByToken.mockResolvedValue([{ id: 'ch-1' }, { id: 'ch-2' }]);
+      renderPage();
+      await submitToken('collection-token');
+
+      await userEvent.click(await screen.findByRole('button', { name: removeAction$() }));
+
+      await waitFor(() => expect(router.router.currentRoute.query.token).toBeUndefined());
     });
   });
 });

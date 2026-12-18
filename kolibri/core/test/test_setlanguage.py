@@ -69,6 +69,75 @@ class I18NTests(TestCase):
         )
         self.assertEqual(self.client.session[LANGUAGE_SESSION_KEY], lang_code)
 
+    def _post_next(self, next_url, **extra):
+        return self.client.post(
+            reverse("kolibri:core:set_language"), {"next": next_url, **extra}
+        )
+
+    def test_setlang_next_malformed(self):
+        lang_code = self._get_inactive_language_code()
+        self.client.post(reverse("kolibri:core:set_language"), {"language": lang_code})
+        for next_url in ("http://[::1", "http://["):
+            for extra in ({"language": "en"}, {}):
+                with self.subTest(next=next_url, **extra):
+                    response = self._post_next(next_url, **extra)
+                    self.assertEqual(response.status_code, 400)
+                    self.assertTrue(response["Content-Type"].startswith("text/plain"))
+                    self.assertEqual(
+                        self.client.session[LANGUAGE_SESSION_KEY], lang_code
+                    )
+
+    def test_setlang_next_offsite_returns_same_origin_path(self):
+        lang_code = self._get_inactive_language_code()
+        for next_url in (
+            "https://evil.example/en/learn/",
+            "//evil.example/en/learn/",
+            "http://testserver//evil.example/en/learn/",
+            "/\\evil.example/en/learn/",
+            "/\t/evil.example/en/learn/",
+        ):
+            with self.subTest(next=next_url):
+                response = self._post_next(next_url, language=lang_code)
+                self.assertEqual(response.status_code, 200)
+                body = response.content.decode("utf-8")
+                self.assertNotIn("evil.example", body)
+                self.assertRegex(body, r"^/[^/\\]")
+
+    def test_setlang_next_other_host_keeps_kolibri_path(self):
+        lang_code = self._get_inactive_language_code()
+        response = self._post_next(
+            "http://192.168.1.5:8080/en/learn/#/home", language=lang_code
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.content.decode("utf-8"),
+            translate_url(reverse("kolibri:kolibri.plugins.learn:learn"), lang_code)
+            + "#/home",
+        )
+
+    def test_setlang_next_same_origin_absolute_returns_relative_path(self):
+        lang_code = self._get_inactive_language_code()
+        response = self._post_next(
+            "http://testserver/en/learn/?a=1#/home", language=lang_code
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.content.decode("utf-8"),
+            translate_url(reverse("kolibri:kolibri.plugins.learn:learn"), lang_code)
+            + "?a=1#/home",
+        )
+
+    def test_setlang_next_markup_is_escaped_as_plain_text(self):
+        lang_code = self._get_inactive_language_code()
+        response = self._post_next(
+            "/en/learn/?<script>alert(1)</script>", language=lang_code
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response["Content-Type"].startswith("text/plain"))
+        body = response.content.decode("utf-8")
+        self.assertNotIn("<", body)
+        self.assertIn("%3Cscript%3E", body)
+
     def test_setlang_null(self):
         """
         The set_language view can be used to change the session language.

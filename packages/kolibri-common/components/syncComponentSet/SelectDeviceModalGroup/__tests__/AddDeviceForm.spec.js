@@ -1,4 +1,6 @@
-import { mount } from '@vue/test-utils';
+import { render, screen, fireEvent, waitFor } from '@testing-library/vue';
+import { createTranslator } from 'kolibri/utils/i18n';
+import { coreStrings } from 'kolibri/uiText/commonCoreStrings';
 import { ERROR_CONSTANTS } from 'kolibri/constants';
 import AddDeviceForm from '../AddDeviceForm';
 import { createDevice } from '../api';
@@ -7,22 +9,24 @@ jest.mock('../api', () => ({
   createDevice: jest.fn(),
 }));
 
-function makeWrapper() {
-  const store = {};
-  const wrapper = mount(AddDeviceForm, {
-    store,
-  });
-  wrapper.setData({
-    name: 'Home Network',
-    nameBlurred: true,
-    address: 'home.network',
-    addressBlurred: true,
-  });
-  const els = {
-    addressTextbox: () => wrapper.findComponent({ name: 'KTextbox' }),
-    nameTextbox: () => wrapper.findAllComponents({ name: 'KTextbox' }).at(1),
-  };
-  return { store, wrapper, els };
+const {
+  addressLabel$,
+  errorCouldNotConnect$,
+  errorInvalidAddress$,
+  nameLabel$,
+  submitButtonLabel$,
+} = createTranslator(AddDeviceForm.name, AddDeviceForm.$trs);
+
+const NETWORK_ADDRESS = 'home.network';
+const DEVICE_NAME = 'Home Network';
+
+function renderComponent() {
+  return render(AddDeviceForm);
+}
+
+async function fillForm() {
+  await fireEvent.update(screen.getByLabelText(addressLabel$()), NETWORK_ADDRESS);
+  await fireEvent.update(screen.getByLabelText(nameLabel$()), DEVICE_NAME);
 }
 
 describe('AddDeviceForm', () => {
@@ -30,64 +34,66 @@ describe('AddDeviceForm', () => {
     createDevice.mockReset();
   });
 
-  it('shows a URL formatting error if API responds with one', async () => {
-    const { els, wrapper } = makeWrapper();
+  it('shows an error if the network address cannot be reached', async () => {
     createDevice.mockRejectedValue({
       response: {
-        data: [
-          {
-            id: ERROR_CONSTANTS.NETWORK_LOCATION_NOT_FOUND,
-          },
-        ],
+        data: [{ id: ERROR_CONSTANTS.NETWORK_LOCATION_NOT_FOUND }],
       },
     });
-    expect(els.addressTextbox().props().invalid).toEqual(false);
-    try {
-      await wrapper.vm.handleSubmit();
-    } catch (err) {
-      expect(els.addressTextbox().props().invalid).toEqual(true);
-      expect(els.addressTextbox().props().invalidText).toEqual(
-        'Could not connect to this network address',
-      );
-    }
+
+    renderComponent();
+    await fillForm();
+    await fireEvent.click(screen.getByRole('button', { name: submitButtonLabel$() }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('address-field')).toHaveTextContent(errorCouldNotConnect$());
+    });
   });
 
-  it('shows a server unavailable error if API responds with one', async () => {
-    const { els, wrapper } = makeWrapper();
+  it('shows an error if the network address format is invalid', async () => {
     createDevice.mockRejectedValue({
       response: {
         data: [{ id: ERROR_CONSTANTS.INVALID_NETWORK_LOCATION_FORMAT }],
       },
     });
-    expect(els.addressTextbox().props().invalid).toEqual(false);
-    try {
-      await wrapper.vm.handleSubmit();
-    } catch (err) {
-      expect(els.addressTextbox().props().invalid).toEqual(true);
-      expect(els.addressTextbox().props().invalidText).toEqual(
-        'Please enter a valid IP address, URL, or hostname',
-      );
-    }
+
+    renderComponent();
+    await fillForm();
+    await fireEvent.click(screen.getByRole('button', { name: submitButtonLabel$() }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('address-field')).toHaveTextContent(errorInvalidAddress$());
+    });
   });
 
-  it('does not emit a "added_address" event if address and name are not provided', async () => {
-    const { els, wrapper } = makeWrapper();
-    wrapper.setData({
-      name: '',
-      address: '',
-    });
-    await wrapper.vm.handleSubmit();
-    expect(wrapper.emitted().added_address).toBeUndefined();
-    expect(els.addressTextbox().props().invalid).toEqual(true);
-    expect(els.nameTextbox().props().invalid).toEqual(true);
+  it('does not emit an added_address event if address and name are not provided', async () => {
+    const { emitted } = renderComponent();
+
+    const address = screen.getByLabelText(addressLabel$());
+    const name = screen.getByLabelText(nameLabel$());
+    await fireEvent.focus(address);
+    await fireEvent.focus(name);
+    await fireEvent.click(screen.getByRole('button', { name: submitButtonLabel$() }));
+
+    expect(screen.getByTestId('address-field')).toHaveTextContent(
+      coreStrings.requiredFieldError$(),
+    );
+    expect(screen.getByTestId('name-field')).toHaveTextContent(coreStrings.requiredFieldError$());
+    expect(createDevice).not.toHaveBeenCalled();
+    expect(emitted().added_address).toBeUndefined();
   });
 
-  it('emits a "added_address" event if adding the address is successful', async () => {
-    const { wrapper } = makeWrapper();
-    createDevice.mockResolvedValue({
-      id: '123',
+  it('emits an added_address event if adding the address is successful', async () => {
+    createDevice.mockResolvedValue({ id: '123' });
+
+    const { emitted } = renderComponent();
+    await fillForm();
+    await fireEvent.click(screen.getByRole('button', { name: submitButtonLabel$() }));
+
+    expect(createDevice).toHaveBeenCalledWith({
+      base_url: NETWORK_ADDRESS,
+      nickname: DEVICE_NAME,
     });
-    await wrapper.vm.handleSubmit();
-    expect(wrapper.emitted().added_address).toHaveLength(1);
+    expect(emitted().added_address).toEqual([['123']]);
   });
 });

@@ -26,11 +26,11 @@ def load_plugins_from_file(file_path):
         if file_path.startswith("http"):
             logger.info("Downloading plugins manifest from %s", file_path)
             _, path = tempfile.mkstemp(suffix=".txt", text=True)
-            with open(path, "w") as f:
+            with open(path, "w", encoding="utf-8") as f:
                 r = requests.get(file_path)
                 f.write(r.content)
             file_path = path
-        with open(file_path) as f:
+        with open(file_path, encoding="utf-8") as f:
             plugins_cache[file_path] = [
                 plugin.strip() for plugin in f.readlines() if plugin.strip()
             ]
@@ -47,7 +47,11 @@ default_settings_template = "settings_path = '{path}'"
 def set_default_settings_module():
     if os.environ.get("DEFAULT_SETTINGS_MODULE"):
         default_settings_path = os.environ["DEFAULT_SETTINGS_MODULE"]
-        with open(os.path.join(build_config_path, "default_settings.py"), "w") as f:
+        with open(
+            os.path.join(build_config_path, "default_settings.py"),
+            "w",
+            encoding="utf-8",
+        ) as f:
             # Just write out settings_path = '<settings_path>'
             logger.info("Setting default settings module to %s", default_settings_path)
             f.write(default_settings_template.format(path=default_settings_path))
@@ -59,7 +63,9 @@ run_time_plugin_template = "DEFAULT_PLUGINS = {plugins}\n"
 def set_run_time_plugins():
     if os.environ.get("RUN_TIME_PLUGINS"):
         runtime_plugins = load_plugins_from_file(os.environ["RUN_TIME_PLUGINS"])
-        with open(os.path.join(build_config_path, "default_plugins.py"), "w") as f:
+        with open(
+            os.path.join(build_config_path, "default_plugins.py"), "w", encoding="utf-8"
+        ) as f:
             # Just write out 'plugins = [...]' <-- list of plugins
             logger.info("Setting run time plugins to:")
             for runtime_plugin in runtime_plugins:

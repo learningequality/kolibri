@@ -2,7 +2,8 @@ import isEmpty from 'lodash/isEmpty';
 import pick from 'lodash/pick';
 import { computed } from 'vue';
 import { useRoute } from 'vue-router/composables';
-import { ExternalPagePaths, PageNames } from '../constants';
+import { ExternalPagePaths, LIBRARY_PAGE_NAMES, PageNames } from '../constants';
+import useLanguageFilter from './useLanguageFilter';
 
 function _decodeBackLinkQuery(query) {
   return query && query.prevQuery ? JSON.parse(decodeURI(query.prevQuery)) : {};
@@ -10,13 +11,18 @@ function _decodeBackLinkQuery(query) {
 
 export default function useContentLink() {
   const route = useRoute();
+  const { baseLanguages } = useLanguageFilter();
+
+  function _withLanguageQuery(query) {
+    return { ...query, base_languages: baseLanguages.value };
+  }
 
   function _makeNodeLink(id, isResource, query, deviceId) {
     const params = route.params;
     return {
       name: isResource ? PageNames.TOPICS_CONTENT : PageNames.TOPICS_TOPIC,
       params: pick({ id, deviceId: deviceId || params.deviceId }, ['id', 'deviceId']),
-      query,
+      query: _withLanguageQuery(query),
     };
   }
 
@@ -58,7 +64,7 @@ export default function useContentLink() {
     const pathname = window.location.pathname;
     const learnIndex = pathname.indexOf('/learn');
     const base = pathname.slice(0, learnIndex) + '/learn/#';
-    const query = _getBackLinkQuery();
+    const query = _withLanguageQuery(_getBackLinkQuery());
 
     const path = `/topics/c/${id}`;
 
@@ -111,7 +117,7 @@ export default function useContentLink() {
     return {
       name,
       params,
-      query,
+      query: LIBRARY_PAGE_NAMES.includes(name) ? _withLanguageQuery(query) : query,
     };
   });
 
@@ -130,7 +136,7 @@ export default function useContentLink() {
     return {
       name: PageNames.LIBRARY,
       params: { deviceId },
-      query,
+      query: _withLanguageQuery(query),
     };
   }
 
@@ -139,7 +145,7 @@ export default function useContentLink() {
 
     return {
       name: PageNames.EXPLORE_LIBRARIES,
-      query,
+      query: _withLanguageQuery(query),
     };
   }
 

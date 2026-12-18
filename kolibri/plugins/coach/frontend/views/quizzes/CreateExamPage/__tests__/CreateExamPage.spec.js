@@ -1,13 +1,16 @@
-import { fireEvent, render, screen } from '@testing-library/vue';
+import { fireEvent, render, screen, within } from '@testing-library/vue';
 import '@testing-library/jest-dom';
 import VueRouter from 'vue-router';
 import useUser, { useUserMock } from 'kolibri/composables/useUser'; // eslint-disable-line import-x/named
+import { coreStrings } from 'kolibri/uiText/commonCoreStrings';
+import { enhancedQuizManagementStrings } from 'kolibri-common/strings/enhancedQuizManagementStrings';
 import OverlayHeading from '../../../common/OverlayHeading';
 import makeStore from '../../../../__tests__/utils/makeStore';
 import { PageNames } from '../../../../constants';
 import { coachStrings } from '../../../common/commonCoachStrings';
 import SidePanelRecipientsSelector from '../../../common/assignments/SidePanelRecipientsSelector';
 import LearnersSelectorSidePanel from '../../../common/assignments/SidePanelRecipientsSelector/LearnersSelectorSidePanel';
+import SectionSidePanel from '../sidePanels/SectionSidePanel';
 import CreateExamPage from '..';
 
 jest.mock('kolibri/composables/useUser');
@@ -29,7 +32,7 @@ jest.mock('../../../../composables/useQuizCreation', () => ({
       quiz: ref({
         title: 'Quiz 1',
         draft: false,
-        learners_see_fixed_order: false,
+        learners_see_fixed_order: true,
         assignments: [],
         learner_ids: [],
       }),
@@ -48,7 +51,15 @@ const PanelStub = {
 
 const CLASS_ID = 'c'.repeat(32);
 
-async function renderCreateExamPage(routeName = PageNames.EXAM_CREATION_ROOT) {
+const PANEL_ROUTES = [
+  { path: 'details', name: PageNames.QUIZ_SECTION_EDITOR, component: PanelStub },
+  { path: 'section-order', name: PageNames.QUIZ_SECTION_ORDER, component: PanelStub },
+];
+
+async function renderCreateExamPage(
+  routeName = PageNames.EXAM_CREATION_ROOT,
+  panelRoutes = PANEL_ROUTES,
+) {
   const store = makeStore();
   store.state.classSummary.id = CLASS_ID;
   store.state.classSummary.learnerMap = { l1: { id: 'l1', name: 'Learner 1' } };
@@ -58,7 +69,7 @@ async function renderCreateExamPage(routeName = PageNames.EXAM_CREATION_ROOT) {
         path: '/:classId/quizzes/:quizId/edit/:sectionIndex',
         name: PageNames.EXAM_CREATION_ROOT,
         component: CreateExamPage,
-        children: [{ path: 'details', name: PageNames.QUIZ_SECTION_EDITOR, component: PanelStub }],
+        children: panelRoutes,
       },
       { path: '/:classId/quizzes', name: PageNames.EXAMS_ROOT },
     ],
@@ -78,6 +89,13 @@ async function openRecipientsPanel() {
   await global.flushPromises();
 }
 
+const EDIT_SECTION_ORDER = `${coreStrings.editAction$()} - ${enhancedQuizManagementStrings.sectionOrderLabel$()}`;
+
+async function waitForFocusMoves() {
+  await global.flushPromises();
+  await new Promise(resolve => setTimeout(resolve, 50));
+}
+
 // Leaving with unsaved changes opens the close confirmation.
 async function leavePage(router) {
   await router.push({ name: PageNames.EXAMS_ROOT, params: { classId: CLASS_ID } }).catch(() => {});
@@ -95,6 +113,70 @@ describe('CreateExamPage', () => {
     expect(headings).toHaveLength(1);
     expect(headings[0]).toHaveAttribute('data-testid', 'panel');
     expect(document.title).toBe('Create new quiz - Kolibri');
+  });
+
+  it('returns focus to the section order control when its side panel closes', async () => {
+    await renderCreateExamPage(PageNames.EXAM_CREATION_ROOT, [
+      {
+        path: 'details',
+        name: PageNames.QUIZ_SECTION_SIDE_PANEL,
+        component: SectionSidePanel,
+        meta: { panel: true },
+        children: [
+          {
+            path: 'section-order',
+            name: PageNames.QUIZ_SECTION_ORDER,
+            component: { render: h => h('button', 'Order item') },
+          },
+        ],
+      },
+    ]);
+    const control = screen.getByText(EDIT_SECTION_ORDER).closest('a, button');
+    control.focus();
+    await fireEvent.click(control);
+    await waitForFocusMoves();
+    await fireEvent.click(
+      within(document.querySelector('.side-panel')).getByRole('button', {
+        name: coreStrings.closeAction$(),
+      }),
+    );
+    await waitForFocusMoves();
+    expect(control).toHaveFocus();
+  });
+
+  // A browser fires a button's click on Enter keydown, and the keyup on whatever has focus then.
+  async function pressEnter(element) {
+    await fireEvent.keyDown(element, { key: 'Enter', keyCode: 13 });
+    await fireEvent.click(element);
+    await waitForFocusMoves();
+    await fireEvent.keyUp(document.activeElement, { key: 'Enter', keyCode: 13 });
+    await waitForFocusMoves();
+  }
+
+  function sidePanelButton(name) {
+    return within(document.querySelector('.side-panel')).getByRole('button', { name });
+  }
+
+  it.each([
+    ['Escape', () => fireEvent.keyUp(document.activeElement, { key: 'Escape', keyCode: 27 })],
+    ['Save', () => fireEvent.click(sidePanelButton(coreStrings.saveAction$()))],
+    ['Enter on Save', () => pressEnter(sidePanelButton(coreStrings.saveAction$()))],
+    ['Enter on Close', () => pressEnter(sidePanelButton(coreStrings.closeAction$()))],
+  ])('returns focus to the recipients link when %s closes its panel', async (_, close) => {
+    await renderCreateExamPage();
+    await fireEvent.click(screen.getByText(coachStrings.groupsAndLearnersLabel$()));
+    const link = screen
+      .getByText(SidePanelRecipientsSelector.$trs.selectAction.message)
+      .closest('a');
+    link.focus();
+    await fireEvent.keyDown(link, { key: 'Enter', keyCode: 13 });
+    await fireEvent.keyUp(link, { key: 'Enter', keyCode: 13 });
+    await waitForFocusMoves();
+    expect(document.querySelector('.side-panel')).toBeInTheDocument();
+    await close();
+    await waitForFocusMoves();
+    expect(document.querySelector('.side-panel')).not.toBeInTheDocument();
+    expect(link).toHaveFocus();
   });
 
   describe('without a title conflict', () => {

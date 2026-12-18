@@ -1,5 +1,7 @@
-import { nextTick } from 'vue';
+import { nextTick, ref } from 'vue';
 import { fireEvent, render, screen } from '@testing-library/vue';
+import userEvent from '@testing-library/user-event';
+import useKResponsiveWindow from 'kolibri-design-system/lib/composables/useKResponsiveWindow';
 import { error } from 'kolibri/utils/appError';
 import Lockr from 'lockr';
 import { State } from 'xstate';
@@ -14,6 +16,8 @@ import SetupWizardIndex from '../SetupWizardIndex';
 import routes from '../../routes';
 import { pageTitleStrings } from '../pageTitleStrings';
 
+jest.mock('kolibri-design-system/lib/composables/useKResponsiveWindow');
+
 const { setupWizardPageTitle$ } = pageTitleStrings;
 
 const { howAreYouUsingKolibri$ } = syncStrings;
@@ -26,6 +30,10 @@ function renderWizard({ loading = false } = {}) {
 
 describe('SetupWizardIndex', () => {
   beforeEach(() => {
+    useKResponsiveWindow.mockImplementation(() => ({
+      windowIsLarge: ref(true),
+      windowIsSmall: ref(false),
+    }));
     window.history.replaceState(null, '', '#/');
     localStorage.clear();
     document.title = '';
@@ -72,6 +80,17 @@ describe('SetupWizardIndex', () => {
 
       await fireEvent.click(screen.getByRole('button', continueButton));
       expect(await screen.findByRole('heading', languageHeading)).toBeInTheDocument();
+    });
+
+    it('focuses the language step heading after Continue is pressed by keyboard', async () => {
+      const user = userEvent.setup();
+      renderWizard();
+      await screen.findByRole('heading', usageHeading);
+      screen.getByRole('button', continueButton).focus();
+      await user.keyboard('{Enter}');
+      const heading = await screen.findByRole('heading', languageHeading);
+      await nextTick();
+      expect(heading).toHaveFocus();
     });
 
     it('keeps the language step after restoring the usage hash', async () => {

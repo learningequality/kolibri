@@ -1973,6 +1973,11 @@ class FacilitySearchUsernameTestCase(APITestCase):
         response = self._search(facility=self.facility.id, search="LEARNER_1")
         self.assertEqual(response.data, [{"username": "LEARNER_1", "id": None}])
 
+    def test_password_facility_exact_match_of_non_learner_returns_empty(self):
+        for username in ("learner_admin", "learner_superuser"):
+            response = self._search(facility=self.facility.id, search=username)
+            self.assertEqual(response.data, [])
+
     def test_password_facility_prefix_match_returns_empty(self):
         response = self._search(facility=self.facility.id, search="learner")
         self.assertEqual(response.data, [])
@@ -3557,6 +3562,115 @@ class DuplicateUsernameTestCase(APITestCase):
         self.assertEqual(response.data, True)
 
 
+class UsernameTakenTestCase(APITestCase):
+    databases = "__all__"
+
+    @classmethod
+    def setUpTestData(cls):
+        provision_device()
+        cls.facility = FacilityFactory.create()
+        cls.superuser = create_superuser(cls.facility)
+        cls.user = FacilityUserFactory.create(facility=cls.facility)
+
+    def _store_case_only_duplicates(self):
+        for username in ("Bob", "bob"):
+            FacilityUserFactory.create(facility=self.facility, username=username)
+
+    def _store_soft_deleted(self):
+        FacilityUserFactory.create(
+            facility=self.facility, username="bob", date_deleted=local_now()
+        )
+
+    def _login(self):
+        self.client.login(
+            username=self.superuser.username,
+            password=DUMMY_PASSWORD,
+            facility=self.facility,
+        )
+
+    def _check_availability(self):
+        return self.client.post(
+            reverse("kolibri:core:usernameavailable"),
+            {"username": "bob", "facility": self.facility.id},
+            format="json",
+        )
+
+    def _sign_up(self):
+        return self.client.post(
+            reverse("kolibri:core:signup-list"),
+            {
+                "username": "bob",
+                "password": DUMMY_PASSWORD,
+                "facility": self.facility.id,
+            },
+            format="json",
+        )
+
+    def _create_user(self):
+        self._login()
+        return self.client.post(
+            reverse("kolibri:core:facilityuser-list"),
+            {
+                "username": "bob",
+                "password": DUMMY_PASSWORD,
+                "facility": self.facility.id,
+            },
+            format="json",
+        )
+
+    def _rename_user(self):
+        self._login()
+        return self.client.patch(
+            reverse("kolibri:core:facilityuser-detail", kwargs={"pk": self.user.pk}),
+            {"username": "BOB"},
+            format="json",
+        )
+
+    def _assert_taken(self, response):
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(
+            response.data[0]["id"], error_constants.USERNAME_ALREADY_EXISTS
+        )
+
+    def test_case_only_duplicates_check_availability(self):
+        self._store_case_only_duplicates()
+        self._assert_taken(self._check_availability())
+
+    def test_case_only_duplicates_sign_up(self):
+        self._store_case_only_duplicates()
+        self._assert_taken(self._sign_up())
+
+    def test_case_only_duplicates_create_user(self):
+        self._store_case_only_duplicates()
+        self._assert_taken(self._create_user())
+
+    def test_case_only_duplicates_rename_user(self):
+        self._store_case_only_duplicates()
+        self._assert_taken(self._rename_user())
+
+    def test_soft_deleted_check_availability(self):
+        self._store_soft_deleted()
+        response = self._check_availability()
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+    def test_soft_deleted_sign_up(self):
+        self._store_soft_deleted()
+        response = self._sign_up()
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+
+    def test_soft_deleted_create_user(self):
+        self._store_soft_deleted()
+        response = self._create_user()
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+
+    def test_soft_deleted_rename_user(self):
+        self._store_soft_deleted()
+        response = self._rename_user()
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.username, "BOB")
+
+
 class CSRFProtectedAuthTestCase(APITestCase):
     databases = "__all__"
 
@@ -4306,6 +4420,20 @@ class RoleAPITestCase(APITestCase):
         ]
         response = self.client.post(url, data, format="json")
         self.assertEqual(response.status_code, 400)
+
+    def test_single_create_learnergroup_role_rejected(self):
+        url = reverse("kolibri:core:role-list")
+        data = {
+            "user": self.user1.id,
+            "collection": self.lg.id,
+            "kind": role_kinds.COACH,
+        }
+        response = self.client.post(url, data, format="json")
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data[0]["id"], "INVALID")
+        self.assertFalse(
+            models.Role.objects.filter(user=self.user1, collection=self.lg).exists()
+        )
 
     def test_bulk_create_query_count_does_not_scale(self):
         """Verify our serializer's validate/create use O(1) queries, not O(N)."""

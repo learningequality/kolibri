@@ -12,6 +12,9 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.serializers import BooleanField
 from rest_framework.serializers import CharField
+from rest_framework.serializers import CreateOnlyDefault
+from rest_framework.serializers import CurrentUserDefault
+from rest_framework.serializers import HiddenField
 from rest_framework.serializers import IntegerField
 from rest_framework.serializers import JSONField
 from rest_framework.serializers import ListField
@@ -32,6 +35,8 @@ from kolibri.core.auth.permissions import KolibriAuthPermissions
 from kolibri.core.auth.permissions import KolibriAuthPermissionsFilter
 from kolibri.core.auth.serializers import AssignableCollectionField
 from kolibri.core.auth.serializers import consolidate_assignments
+from kolibri.core.auth.serializers import is_in_classroom
+from kolibri.core.auth.serializers import validate_classroom_assignments
 from kolibri.core.auth.utils.users import bulk_create_adhoc_group_memberships
 from kolibri.core.auth.utils.users import create_adhoc_group_for_learners
 from kolibri.core.content.models import ContentNode
@@ -89,6 +94,14 @@ class QuestionSourcesField(JSONField):
         return serializer.validated_data
 
 
+class ExamAssignmentSerializer(ModelSerializer):
+    assigned_by = HiddenField(default=CurrentUserDefault())
+
+    class Meta:
+        model = ExamAssignment
+        fields = ("assigned_by",)
+
+
 class ExamSerializer(ModelSerializer):
     """
     Serializer for Exam and DraftExam. Used with ValuesViewset: read-path fields
@@ -96,6 +109,7 @@ class ExamSerializer(ModelSerializer):
     uses to_internal_value as usual.
     """
 
+    creator = HiddenField(default=CreateOnlyDefault(CurrentUserDefault()))
     # assignments, learner_ids, and draft are excluded from the DB values() query
     # via deferred_fields on ExamViewset. They are populated post-query by
     # consolidate() (for Exam) and serialize_draft() (for DraftExam).
@@ -132,7 +146,6 @@ class ExamSerializer(ModelSerializer):
         extra_kwargs: ClassVar[dict] = {
             "seed": {"read_only": True},
             "question_count": {"read_only": True},
-            "creator": {"read_only": True},
             "data_model_version": {"read_only": True},
             "date_created": {"read_only": True},
             "date_archived": {"read_only": True},
@@ -201,15 +214,12 @@ class ExamSerializer(ModelSerializer):
         # first condition is for creating object, second is for updating
         collection = attrs.get("collection") or self.instance.collection
         self._validate_learner_ids(collection)
+        validate_classroom_assignments(collection, attrs.get("assignments", []))
 
         self._validate_disallowed_draft_fields(attrs)
 
         if title is not None:
             self._validate_title_unique_in_collection(title, collection)
-
-        if not self.instance and "request" in self.context:
-            # If we are creating a new exam, then we need to set the creator to the current user
-            attrs["creator"] = self.context["request"].user
 
         is_non_draft_exam = self.instance and isinstance(self.instance, Exam)
 
@@ -276,9 +286,9 @@ class ExamSerializer(ModelSerializer):
             return new_exam
 
     def _create_exam_assignment(self, **params):
-        return ExamAssignment.objects.create(
-            assigned_by=self.context["request"].user, **params
-        )
+        serializer = ExamAssignmentSerializer(data={}, context=self.context)
+        serializer.is_valid(raise_exception=True)
+        return serializer.save(**params)
 
     def update(self, instance, validated_data):
         # Out of an abundance of caution, handle the saving of the new instance and deletion of the old instance
@@ -371,11 +381,13 @@ class ExamSerializer(ModelSerializer):
         if "assignments" not in validated_data:
             # Silently ignores assignments for collections deleted since draft was created,
             # or that the user can't assign to
-            validated_data["assignments"] = (
-                self.fields["assignments"]
+            validated_data["assignments"] = [
+                collection
+                for collection in self.fields["assignments"]
                 .child.get_queryset()
                 .filter(id__in=instance.assignments)
-            )
+                if is_in_classroom(collection, instance.collection)
+            ]
         if "learner_ids" not in validated_data:
             # Silently ignores learners deleted since draft was created
             validated_data["learner_ids"] = FacilityUser.objects.filter(
@@ -455,6 +467,8 @@ class ExamPermissions(KolibriAuthPermissions):
     # Overrides the default validator to sanitize the Exam POST Payload
     # before validation
     def validator(self, request, view, datum):
+        if request.user.is_anonymous:
+            return False
         model = view.get_serializer_class().Meta.model
         validated_data = view.get_serializer().to_internal_value(
             _ensure_raw_dict(datum)
@@ -465,9 +479,7 @@ class ExamPermissions(KolibriAuthPermissions):
         validated_data.pop("learner_ids", [])
         # Handle data that comes from the serializer but that we don't want to set
         validated_data.pop("draft", False)
-        # Handle data that doesn't come from the serializer but that we need to set
-        # in order to instantiate the model for the can_create method
-        validated_data["creator"] = request.user
+        # Add computed fields needed to instantiate the model for can_create.
         validated_data["question_count"] = len(
             validated_data.get("question_sources", [])
         )

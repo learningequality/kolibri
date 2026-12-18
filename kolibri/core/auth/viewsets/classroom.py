@@ -52,6 +52,7 @@ class ClassroomSerializer(serializers.ModelSerializer):
         model = Classroom
         fields = ("id", "name", "parent", "learner_count", "coaches")
         read_only_fields = ("id",)
+        ref_name = "Classroom"
 
         validators: ClassVar[list] = [
             UniqueTogetherValidator(

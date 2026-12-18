@@ -93,7 +93,7 @@ def patch_os_path_exists_for_kolibri_folder(folder_lookup):
                     "Checking os.path.exists only mocked for kolibri data folder paths."
                 )
 
-            base_path = os.path.realpath(os.path.join(path, ".."))
+            base_path = os.path.dirname(path)
 
             if base_path not in folder_lookup:
                 raise Exception(

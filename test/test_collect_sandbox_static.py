@@ -121,7 +121,7 @@ class Tree:
         return collect(list(sources), list(outputs), self.destination)
 
     def read(self, *relative):
-        with open(os.path.join(self.destination, *relative)) as f:
+        with open(os.path.join(self.destination, *relative), encoding="utf-8") as f:
             return f.read()
 
 

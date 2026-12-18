@@ -1,4 +1,5 @@
-import { mount } from '@vue/test-utils';
+import { render, screen, fireEvent } from '@testing-library/vue';
+import { coreString } from 'kolibri/uiText/commonCoreStrings';
 import AssignmentDeleteModal from '../AssignmentDeleteModal';
 
 const defaultProps = {
@@ -6,37 +7,25 @@ const defaultProps = {
   modalDescription: '',
 };
 
-function makeWrapper(options) {
-  const wrapper = mount(AssignmentDeleteModal, options);
-  const els = {
-    cancelButton: () => wrapper.find('button[type="button"]'),
-    form: () => wrapper.find('form'),
-  };
-  return { wrapper, els };
+function renderComponent(props = {}, listeners = {}) {
+  return render(AssignmentDeleteModal, {
+    props: { ...defaultProps, ...props },
+    listeners,
+  });
 }
 
 describe('AssignmentDeleteModal', () => {
-  it('clicking delete causes a "submit" event to be emitted', () => {
+  it('clicking delete causes a "submit" event to be emitted', async () => {
     const submitListener = jest.fn();
-    const { els } = makeWrapper({
-      propsData: { ...defaultProps },
-      listeners: {
-        submit: submitListener,
-      },
-    });
-    els.form().trigger('submit');
+    renderComponent({}, { submit: submitListener });
+    await fireEvent.click(screen.getByRole('button', { name: coreString('deleteAction') }));
     expect(submitListener).toHaveBeenCalled();
   });
 
-  it('clicking cancel causes a "cancel" event to be emitted', () => {
+  it('clicking cancel causes a "cancel" event to be emitted', async () => {
     const cancelListener = jest.fn();
-    const { els } = makeWrapper({
-      propsData: { ...defaultProps },
-      listeners: {
-        cancel: cancelListener,
-      },
-    });
-    els.cancelButton().trigger('click');
+    renderComponent({}, { cancel: cancelListener });
+    await fireEvent.click(screen.getByRole('button', { name: coreString('cancelAction') }));
     expect(cancelListener).toHaveBeenCalled();
   });
 });

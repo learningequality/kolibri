@@ -143,6 +143,7 @@ export default function useResourceSelection({
     // each time the topic changes if not needed
     reloadOnDescendantChange: false,
     filters: search?.filters,
+    searchLanguages: true,
   });
   const searchFetch = {
     data: useSearchObject.results,

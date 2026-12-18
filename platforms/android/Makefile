@@ -239,6 +239,9 @@ smoke-test: maestro-install
 # Like smoke-test, but retries once after resetting app state. Catches transient
 # WebView / cold-boot races on CI emulators without papering over real bugs (cap is
 # 2 attempts, not infinite). Use this in CI; use smoke-test for local iteration.
+# `pm clear` also revokes runtime permissions, so the loop grants
+# WRITE_EXTERNAL_STORAGE (API 24-28) again. API 29+ does not request it, so
+# the grant there fails (API 30) or does nothing (API 36).
 .PHONY: smoke-test-with-retry
 smoke-test-with-retry: maestro-install
 	@attempt=0; \
@@ -251,6 +254,7 @@ smoke-test-with-retry: maestro-install
 		echo "Smoke test attempt $$attempt failed; resetting app state and retrying"; \
 		$(ADB_RETRY) 60 2 shell am force-stop org.learningequality.Kolibri || true; \
 		$(ADB_RETRY) 60 2 shell pm clear org.learningequality.Kolibri || true; \
+		$(ADB_RETRY) 60 2 shell pm grant org.learningequality.Kolibri android.permission.WRITE_EXTERNAL_STORAGE || true; \
 		sleep 3; \
 	done
 

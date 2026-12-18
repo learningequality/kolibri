@@ -7,6 +7,11 @@ import {
 import { getWidgetIdsFromContent } from '@khanacademy/perseus-core';
 import { isReadNumericResponse } from './numericResponses';
 
+export function scoredWidgetIds(renderer) {
+  const ids = new Set(getWidgetIdsFromContent(renderer?.content ?? ''));
+  return [...ids].filter(id => isWidgetScoreable(renderer.widgets?.[id]));
+}
+
 function scoreWidgets(widgets, widgetIds, userInput, language) {
   const scoreableIds = widgetIds.filter(id => isWidgetScoreable(widgets[id]));
   const groupIds = scoreableIds.filter(id => widgets[id].type === 'group');
@@ -38,6 +43,6 @@ function scoreGroup(options, userInput, language) {
 // Both pass one locale to every widget, group children included.
 export function scoreItem(question, userInput, language) {
   return flattenScores(
-    scoreWidgets(question.widgets, getWidgetIdsFromContent(question.content), userInput, language),
+    scoreWidgets(question.widgets, scoredWidgetIds(question), userInput, language),
   );
 }

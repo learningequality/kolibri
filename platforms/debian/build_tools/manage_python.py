@@ -49,7 +49,7 @@ FULL_VERSION_RE = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+\+[0-9]+")
 def read_config(path=CONFIG_PATH):
     """Parse a KEY="value" env file into a dict."""
     config = {}
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         for line in f:
             line = line.strip()
             if not line or line.startswith("#"):
@@ -61,7 +61,7 @@ def read_config(path=CONFIG_PATH):
 
 def write_config(path, values):
     """Write a python_versions.env file with the given values."""
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         f.write(
             """\
 # Python version configuration for kolibri-installer-debian

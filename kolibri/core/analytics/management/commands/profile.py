@@ -70,7 +70,7 @@ class Command(BaseCommand):
         if os.path.exists(PROFILE_LOCK):
             command_pid = None
             try:
-                with open(PROFILE_LOCK) as f:
+                with open(PROFILE_LOCK, encoding="utf-8") as f:
                     command_pid = int(f.readline())
             except (OSError, TypeError, ValueError):
                 remove_lock()
@@ -88,7 +88,7 @@ class Command(BaseCommand):
         this_pid = getpid()
         file_timestamp = time.strftime("%Y%m%d_%H%M%S")
         try:
-            with open(PROFILE_LOCK, "w") as f:
+            with open(PROFILE_LOCK, "w", encoding="utf-8") as f:
                 f.write(str(this_pid))
                 f.write(f"\n{file_timestamp}")
         except OSError:
@@ -107,7 +107,7 @@ class Command(BaseCommand):
             except OSError:
                 logger.error("Not enough permissions to write performance logs")
                 sys.exit(1)
-        with open(self.performance_file, mode="w") as profile_file:
+        with open(self.performance_file, encoding="utf-8", mode="w") as profile_file:
             profile_writer = csv.writer(
                 profile_file, delimiter=",", quotechar='"', quoting=csv.QUOTE_MINIMAL
             )
@@ -128,7 +128,9 @@ class Command(BaseCommand):
 
         while samples <= num_samples:
             message = self.get_logs()
-            with open(self.performance_file, mode="a") as profile_file:
+            with open(
+                self.performance_file, encoding="utf-8", mode="a"
+            ) as profile_file:
                 profile_writer = csv.writer(
                     profile_file,
                     delimiter=",",

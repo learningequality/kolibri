@@ -19,3 +19,5 @@ pnpm --filter kolibri-h5p-viewer-plugin run build-h5p
 ```
 
 The `update-h5p` job in `.github/workflows/dependency_updates.yml` does this automatically, opening a PR when upstream moves.
+
+The bundle's scripts and styles are those listed in upstream's `H5PCore::$scripts` and `H5PCore::$styles`, less Kolibri's exclusions and plus `js/h5p-resizer.js`, both set in `h5p_build/downloadH5PVendor.js`.

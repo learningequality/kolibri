@@ -234,7 +234,7 @@ def _lock_kolibri_home(home):
         )
         return
     # Held until exit: closing it releases the lock.
-    _home_lock_file = open(os.path.join(home, "benchmark.lock"), "w")  # noqa: SIM115
+    _home_lock_file = open(os.path.join(home, "benchmark.lock"), "w", encoding="utf-8")  # noqa: SIM115
     try:
         fcntl.flock(_home_lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError as e:
@@ -589,13 +589,13 @@ def build_report(channel_reports, runs, time_threshold, min_phase_s):
 
 
 def write_report(report, path):
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         json.dump(report, f, indent=2, default=str)
         f.write("\n")
 
 
 def load_report(path):
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         report = json.load(f)
     if report.get("schema_version") != 1:
         logger.warning(
