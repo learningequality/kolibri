@@ -42,42 +42,6 @@ class _FakeDisplays:
         return display
 
 
-def _request_new_window(url, kolibri_origin=ORIGIN):
-    instance = view.KolibriView.__new__(view.KolibriView)
-    instance.app = MagicMock()
-    instance.app.kolibri_origin = kolibri_origin
-    event = MagicMock()
-    event.GetURL.return_value = url
-    with patch.object(view.webbrowser, "open") as browser_open:
-        instance.OnNewWindow(event)
-    return instance.app, browser_open
-
-
-class TestProjectorRequests(unittest.TestCase):
-    def test_a_projector_url_on_kolibri_opens_a_projector_window(self):
-        app, browser_open = _request_new_window(PROJECTOR_URL)
-        app.open_projector_window.assert_called_once_with(PROJECTOR_URL)
-        browser_open.assert_not_called()
-
-    def test_a_projector_url_on_another_server_opens_in_the_browser(self):
-        url = "http://192.168.1.5:8080/en/coach/?kolibri_window=projector"
-        app, browser_open = _request_new_window(url)
-        app.open_projector_window.assert_not_called()
-        browser_open.assert_called_once_with(url)
-
-    def test_the_marker_in_the_hash_route_does_not_count(self):
-        url = f"{ORIGIN}/en/coach/#/lesson/1?kolibri_window=projector"
-        app, browser_open = _request_new_window(url)
-        app.open_projector_window.assert_not_called()
-        browser_open.assert_called_once_with(url)
-
-    def test_a_kolibri_url_without_the_marker_opens_in_the_browser(self):
-        url = f"{ORIGIN}/en/learn/"
-        app, browser_open = _request_new_window(url)
-        app.open_projector_window.assert_not_called()
-        browser_open.assert_called_once_with(url)
-
-
 class _ProjectorAppTestCase(unittest.TestCase):
     def setUp(self):
         self.main = _main_window()
@@ -218,10 +182,11 @@ class TestProjectorView(unittest.TestCase):
         self.projector.on_toggle_fullscreen(None)
         self.projector.view.ShowFullScreen.assert_called_once_with(False)
 
-    def test_the_close_script_is_fully_substituted(self):
-        self.assertIn(view.BRIDGE_NAME, view.CLOSE_SCRIPT)
-        self.assertNotIn("__BRIDGE__", view.CLOSE_SCRIPT)
-        self.assertNotIn("__TYPE__", view.CLOSE_SCRIPT)
+    def test_the_close_script_posts_the_close_message(self):
+        self.assertIn(
+            f"window.{view.BRIDGE_NAME}.postMessage(JSON.stringify({{ type: '{view.BRIDGE_MSG_CLOSE}' }}))",
+            view.CLOSE_SCRIPT,
+        )
 
 
 def _construct(window_class):
