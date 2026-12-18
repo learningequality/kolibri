@@ -585,7 +585,13 @@ class ExamViewset(ValuesViewset):
             instance = (
                 draft_queryset.get(pk=pk) if is_draft else exam_queryset.get(pk=pk)
             )
-        except (IndexError, ValueError, TypeError, ObjectDoesNotExist) as e:
+        except (
+            IndexError,
+            ValueError,
+            TypeError,
+            OverflowError,
+            ObjectDoesNotExist,
+        ) as e:
             raise Http404("No Exam matches the given query.") from e
 
         # May raise a permission denied
@@ -616,7 +622,7 @@ class ExamViewset(ValuesViewset):
             if is_draft:
                 return self.serialize_draft(draft_queryset.filter(pk=pk))[0]
             return self.serialize(exam_queryset.filter(pk=pk))[0]
-        except (IndexError, ValueError, TypeError) as e:
+        except (IndexError, ValueError, TypeError, OverflowError) as e:
             raise Http404("No Exam matches the given query.") from e
 
     def consolidate(self, items, queryset):

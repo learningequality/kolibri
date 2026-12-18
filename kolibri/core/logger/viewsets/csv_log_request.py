@@ -1,5 +1,6 @@
 from typing import ClassVar
 
+from django.http import Http404
 from django_filters.rest_framework import ChoiceFilter
 from django_filters.rest_framework import DjangoFilterBackend
 from django_filters.rest_framework import FilterSet
@@ -45,3 +46,9 @@ class GenerateCSVLogRequestViewSet(viewsets.ModelViewSet):
     queryset = GenerateCSVLogRequest.objects.all()
     serializer_class = GenerateCSVLogRequestSerializer
     filterset_class = GenerateCSVLogRequestFilter
+
+    def get_object(self):
+        try:
+            return super().get_object()
+        except OverflowError as e:
+            raise Http404 from e

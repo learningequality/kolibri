@@ -283,6 +283,12 @@ class BaseValuesViewset(viewsets.GenericViewSet):
 
         return {self.lookup_field: self.kwargs[lookup_url_kwarg]}
 
+    def get_object(self):
+        try:
+            return super().get_object()
+        except OverflowError as e:
+            raise Http404 from e
+
     def annotate_queryset(self, queryset):
         return queryset
 
@@ -330,7 +336,7 @@ class BaseValuesViewset(viewsets.GenericViewSet):
             filter_kwargs = filter_kwargs or self._get_lookup_filter()
             queryset = queryset.filter(**filter_kwargs)
             return self.serialize(self.filter_queryset(queryset))[0]
-        except (IndexError, ValueError, TypeError) as e:
+        except (IndexError, ValueError, TypeError, OverflowError) as e:
             raise Http404(
                 f"No {queryset.model._meta.object_name} matches the given query."
             ) from e
