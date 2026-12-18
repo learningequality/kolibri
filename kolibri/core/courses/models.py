@@ -76,9 +76,28 @@ def course_session_recipient_changes(transfer_session_id):
     return course_session_ids
 
 
+def _drop_reference_to_deleted_record(dict_model, field_name):
+    # Morango marks a record deleted instead of deserializing it when one of its foreign keys
+    # points at a deleted Store record, and SET_NULL does not dirty the row to clear the id.
+    referenced_id = dict_model.get(field_name)
+    if (
+        referenced_id
+        and Store.objects.filter(
+            Q(deleted=True) | Q(hard_deleted=True), id=referenced_id
+        ).exists()
+    ):
+        del dict_model[field_name]
+
+
 class TestType(ChoicesEnum):
     Pre = "pre"
     Post = "post"
+
+
+class LessonPlanSessionStatus(ChoicesEnum):
+    Active = "ACTIVE"
+    Paused = "PAUSED"
+    Ended = "ENDED"
 
 
 class UnitPhase(ChoicesEnum):
@@ -685,5 +704,91 @@ class UnitTestAssignment(AbstractFacilityDataModel):
                     and super_partition not in sync_filter
                 ):
                     del dict_model["activated_by_id"]
+
+        return super().deserialize(dict_model, sync_filter=sync_filter)
+
+
+class LessonPlanSession(AbstractFacilityDataModel):
+    course_session = models.ForeignKey(
+        CourseSession,
+        related_name="lesson_plan_sessions",
+        blank=False,
+        null=False,
+        on_delete=models.CASCADE,
+    )
+
+    lesson_contentnode_id = UUIDField()
+
+    collection = models.ForeignKey(
+        Collection,
+        related_name="lesson_plan_sessions",
+        blank=False,
+        null=False,
+        on_delete=models.CASCADE,
+    )
+
+    status = models.CharField(
+        max_length=10,
+        choices=LessonPlanSessionStatus.choices(),
+        default=LessonPlanSessionStatus.Active,
+    )
+
+    started_by = models.ForeignKey(
+        FacilityUser,
+        related_name="lesson_plan_sessions_started",
+        blank=True,
+        null=True,
+        on_delete=models.SET_NULL,
+    )
+
+    started_at = DateTimeTzField(default=local_now)
+    ended_at = DateTimeTzField(blank=True, null=True)
+    last_resumed_at = DateTimeTzField(blank=True, null=True)
+    elapsed_seconds = models.PositiveIntegerField(default=0)
+
+    permissions = RoleBasedPermissions(
+        target_field="collection",
+        can_be_created_by=(role_kinds.ADMIN, role_kinds.COACH),
+        can_be_read_by=(role_kinds.ADMIN, role_kinds.COACH),
+        can_be_updated_by=(role_kinds.ADMIN, role_kinds.COACH),
+        can_be_deleted_by=(role_kinds.ADMIN, role_kinds.COACH),
+    )
+
+    morango_model_name = "lessonplansession"
+
+    def infer_dataset(self, *args, **kwargs):
+        return self.cached_related_dataset_lookup("course_session")
+
+    def calculate_partition(self):
+        filter_factory = ClassroomPartitionFactory(self.dataset_id)
+        filter_factory.set_coach_writeable()
+        classroom_collection = ClassroomPartitionFactory.get_classroom_collection(
+            collection=self.collection
+        )
+        return str(filter_factory.build(classroom_collection.id))
+
+    def pre_save(self, **kwargs):
+        self.collection_id = self.course_session.collection_id
+        super().pre_save(**kwargs)
+        self.enforce_authoring_user_field("started_by", **kwargs)
+
+    @classmethod
+    def deserialize(cls, dict_model, sync_filter=None):
+        if sync_filter is not None and "started_by_id" in dict_model:
+            started_by_id = dict_model["started_by_id"]
+            dataset_id = dict_model.get("dataset_id")
+            if started_by_id and dataset_id:
+                user_ro_partition = f"{dataset_id}:user-ro:{started_by_id}"
+                user_rw_partition = f"{dataset_id}:user-rw:{started_by_id}"
+                super_partition = f"{dataset_id}"
+
+                if (
+                    user_ro_partition not in sync_filter
+                    and user_rw_partition not in sync_filter
+                    and super_partition not in sync_filter
+                ):
+                    del dict_model["started_by_id"]
+
+        _drop_reference_to_deleted_record(dict_model, "started_by_id")
 
         return super().deserialize(dict_model, sync_filter=sync_filter)

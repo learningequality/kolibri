@@ -403,6 +403,13 @@ class UnitTestAssignmentDeserializeSyncFilterTestCase(
     user_field_name = "activated_by_id"
 
 
+class LessonPlanSessionDeserializeSyncFilterTestCase(
+    BaseDeserializeSyncFilterMixin, TestCase
+):
+    model_class = models.LessonPlanSession
+    user_field_name = "started_by_id"
+
+
 class PreSaveKwargsTestMixin:
     """
     Shared tests for pre_save update_dirty_bit_to logic.
@@ -496,6 +503,18 @@ class UnitTestAssignmentPreSaveTestCase(PreSaveKwargsTestMixin, TestCase):
             collection=self.classroom,
             test_type="pre",
             activated_by=self.coach if with_user else None,
+        )
+
+
+class LessonPlanSessionPreSaveTestCase(PreSaveKwargsTestMixin, TestCase):
+    model_class = models.LessonPlanSession
+    user_field_name = "started_by"
+
+    def build_instance(self, with_user=True):
+        return models.LessonPlanSession(
+            course_session=self.course_session,
+            lesson_contentnode_id=uuid.uuid4().hex,
+            started_by=self.coach if with_user else None,
         )
 
 

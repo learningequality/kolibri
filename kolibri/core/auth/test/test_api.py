@@ -37,6 +37,8 @@ from kolibri.core.auth.models import FacilityDataset
 from kolibri.core.auth.models import FacilityUser
 from kolibri.core.auth.signals import cascade_delete_user
 from kolibri.core.auth.tasks import assign_picture_passwords_to_facility
+from kolibri.core.courses.models import CourseSession
+from kolibri.core.courses.models import LessonPlanSession
 from kolibri.core.device.models import DeviceAppKey
 from kolibri.core.device.models import OSUser
 from kolibri.core.device.utils import APP_KEY_COOKIE_NAME
@@ -4434,6 +4436,34 @@ class DeleteImportedUserTestCase(APITransactionTestCase):
         # as we should not propagate deletion of these models to remote devices
         self.assertFalse(DeletedModels.objects.exists())
         self.assertFalse(HardDeletedModels.objects.exists())
+
+    def test_user_delete_keeps_lesson_plan_session_started_by_user(self):
+        classroom = models.Classroom.objects.create(name="Class", parent=self.facility)
+        classroom.add_coach(self.admin)
+        classroom.add_coach(self.user)
+        course_session = CourseSession.objects.create(
+            course=uuid.uuid4().hex,
+            title="Course",
+            collection=classroom,
+            created_by=self.admin,
+        )
+        lesson_plan_session = LessonPlanSession.objects.create(
+            course_session=course_session,
+            lesson_contentnode_id=uuid.uuid4().hex,
+            started_by=self.user,
+        )
+        self.login_admin()
+
+        response = self.client.delete(
+            reverse(
+                "kolibri:core:deleteimporteduser", kwargs={"user_id": self.user.id}
+            ),
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        lesson_plan_session.refresh_from_db()
+        self.assertIsNone(lesson_plan_session.started_by_id)
 
 
 class RemoteAccessSessionTestCase(APITestCase):

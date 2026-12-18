@@ -38,6 +38,7 @@ from kolibri.core.auth.management.utils import get_client_and_server_certs
 from kolibri.core.auth.utils.sync import find_soud_sync_session_for_resume
 from kolibri.core.courses.models import CourseSession
 from kolibri.core.courses.models import CourseSessionAssignment
+from kolibri.core.courses.models import LessonPlanSession
 from kolibri.core.courses.models import TestType
 from kolibri.core.courses.models import UnitTestAssignment
 from kolibri.core.exams.models import Exam
@@ -659,6 +660,14 @@ class EcosystemTestCase(MultipleServerTestCase):
             test_type=TestType.Pre,
             activated_by_id=alto_user.id,
         )
+        lesson_contentnode_id = uuid.uuid4().hex
+        s0.create_model(
+            LessonPlanSession,
+            course_session_id=course_session.id,
+            lesson_contentnode_id=lesson_contentnode_id,
+            collection_id=classroom.id,
+            started_by_id=alto_user.id,
+        )
 
         # Verify courses sync fully and deserialize functionality doesn't unset user ID
         s1.sync(s0, facility)
@@ -673,6 +682,19 @@ class EcosystemTestCase(MultipleServerTestCase):
         self.assertIsNotNone(
             unit_assign.activated_by_id,
             msg="UnitTestAssignment synced in full-facility sync without activated_by_id",
+        )
+        lesson_plan_session = (
+            LessonPlanSession.objects.using(s1.db_alias)
+            .filter(lesson_contentnode_id=lesson_contentnode_id)
+            .first()
+        )
+        self.assertIsNotNone(
+            lesson_plan_session,
+            msg="LessonPlanSession not synced in full-facility sync",
+        )
+        self.assertIsNotNone(
+            lesson_plan_session.started_by_id,
+            msg="LessonPlanSession synced in full-facility sync without started_by_id",
         )
 
         # Test migration of ExamLog and ExamAttemptLog from s1 to s2 to verify receipt which
@@ -936,6 +958,13 @@ class EcosystemSingleUserTestCase(MultipleServerTestCase):
             test_type=TestType.Pre,
             activated_by_id=coach.id,
         )
+        s0.create_model(
+            LessonPlanSession,
+            course_session_id=course_session.id,
+            lesson_contentnode_id=uuid.uuid4().hex,
+            collection_id=classroom.id,
+            started_by_id=coach.id,
+        )
 
         s1.sync(s0, facility, user=learner)
         # not a currently expected pathway, but ensures partitioning structure is correct
@@ -958,6 +987,9 @@ class EcosystemSingleUserTestCase(MultipleServerTestCase):
         s1_synced_unit_test_assignment = UnitTestAssignment.objects.using(
             s1.db_alias
         ).get(course_session_id=course_session.id, collection_id=classroom.id)
+        s1_synced_lesson_plan_session = LessonPlanSession.objects.using(
+            s1.db_alias
+        ).get(course_session_id=course_session.id)
 
         self.assertIsNone(
             s1_synced_course_session.created_by_id,
@@ -970,6 +1002,10 @@ class EcosystemSingleUserTestCase(MultipleServerTestCase):
         self.assertIsNone(
             s1_synced_unit_test_assignment.activated_by_id,
             msg="UnitTestAssignment.activated_by_id should be unset on learner device",
+        )
+        self.assertIsNone(
+            s1_synced_lesson_plan_session.started_by_id,
+            msg="LessonPlanSession.started_by_id should be unset on learner device",
         )
 
         self.assertFalse(
@@ -989,6 +1025,9 @@ class EcosystemSingleUserTestCase(MultipleServerTestCase):
         s2_synced_unit_test_assignment = UnitTestAssignment.objects.using(
             s2.db_alias
         ).get(course_session_id=course_session.id, collection_id=classroom.id)
+        s2_synced_lesson_plan_session = LessonPlanSession.objects.using(
+            s2.db_alias
+        ).get(course_session_id=course_session.id)
 
         self.assertIsNotNone(
             s2_synced_course_session.created_by_id,
@@ -1001,6 +1040,10 @@ class EcosystemSingleUserTestCase(MultipleServerTestCase):
         self.assertIsNotNone(
             s2_synced_unit_test_assignment.activated_by_id,
             msg="UnitTestAssignment.activated_by_id should be set with coach",
+        )
+        self.assertIsNotNone(
+            s2_synced_lesson_plan_session.started_by_id,
+            msg="LessonPlanSession.started_by_id should be set with coach",
         )
 
     @multiple_kolibri_servers(2)

@@ -1,18 +1,26 @@
 import uuid
 
+from django.test import override_settings
 from django.test import TestCase
 from django.utils import timezone
 from le_utils.constants import content_kinds
 from le_utils.constants import modalities
+from morango.models import DeletedModels
+from morango.models import Filter
+from morango.models.core import Store
+from morango.sync.controller import MorangoProfileController
 
+from kolibri.core.auth.constants.morango_sync import PROFILE_FACILITY_DATA
 from kolibri.core.auth.models import Classroom
 from kolibri.core.auth.models import Facility
 from kolibri.core.auth.models import FacilityUser
 from kolibri.core.auth.test.helpers import provision_device
+from kolibri.core.auth.utils.delete import DisablePostDeleteSignal
 from kolibri.core.content.models import ContentNode
 from kolibri.core.content.models import ContentRequestPriority
 from kolibri.core.courses.models import CourseSession
 from kolibri.core.courses.models import CourseSessionAssignment
+from kolibri.core.courses.models import LessonPlanSession
 from kolibri.core.courses.models import TestType
 from kolibri.core.courses.models import UnitTestAssignment
 from kolibri.core.logger.models import ContentSummaryLog
@@ -697,3 +705,75 @@ class CourseSessionGetContentDownloadPriorityTestCase(TestCase):
             self.resource1_node.id
         )
         self.assertEqual(priority, ContentRequestPriority.LOW)
+
+
+@override_settings(MORANGO_TEST_POSTGRESQL=True)
+class LessonPlanSessionModelTestCase(TestCase):
+    databases = "__all__"
+
+    @classmethod
+    def setUpTestData(cls):
+        provision_device()
+        cls.facility = Facility.objects.create(name="TestFacility")
+        cls.classroom = Classroom.objects.create(
+            name="TestClassroom", parent=cls.facility
+        )
+        cls.coach_a = FacilityUser.objects.create(
+            username="coach_a", facility=cls.facility
+        )
+        cls.coach_b = FacilityUser.objects.create(
+            username="coach_b", facility=cls.facility
+        )
+        cls.classroom.add_coach(cls.coach_a)
+        cls.classroom.add_coach(cls.coach_b)
+        cls.course_session = CourseSession.objects.create(
+            course=uuid.uuid4().hex,
+            title="Test Course",
+            collection=cls.classroom,
+            created_by=cls.coach_a,
+        )
+
+    def _create_session(self, **kwargs):
+        return LessonPlanSession.objects.create(
+            course_session=self.course_session,
+            lesson_contentnode_id=uuid.uuid4().hex,
+            started_by=self.coach_b,
+            **kwargs,
+        )
+
+    def test_collection_is_copied_from_course_session(self):
+        other_classroom = Classroom.objects.create(
+            name="OtherClassroom", parent=self.facility
+        )
+        session = self._create_session(collection=other_classroom)
+        session.refresh_from_db()
+        self.assertEqual(session.collection_id, self.classroom.id)
+
+    def _assert_session_kept_without_starter(self, session_id):
+        session = LessonPlanSession.objects.get(id=session_id)
+        self.assertIsNone(session.started_by_id)
+        self.assertFalse(DeletedModels.objects.filter(id=session_id).exists())
+
+    def _deserialize_as_unseen_device(self, session_id, **deserialize_kwargs):
+        with DisablePostDeleteSignal():
+            LessonPlanSession.objects.filter(id=session_id).delete()
+        Store.objects.filter(id=session_id).update(dirty_bit=True)
+        MorangoProfileController(PROFILE_FACILITY_DATA).deserialize_from_store(
+            **deserialize_kwargs
+        )
+
+    def test_session_outlives_hard_deleted_starter_across_sync(self):
+        controller = MorangoProfileController(PROFILE_FACILITY_DATA)
+        session = self._create_session()
+        controller.serialize_into_store()
+        self.coach_b.delete()
+        controller.serialize_into_store()
+        self._assert_session_kept_without_starter(session.id)
+
+        self._deserialize_as_unseen_device(
+            session.id, filter=Filter(self.facility.dataset_id)
+        )
+        self._assert_session_kept_without_starter(session.id)
+
+        self._deserialize_as_unseen_device(session.id)
+        self._assert_session_kept_without_starter(session.id)

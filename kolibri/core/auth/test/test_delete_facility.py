@@ -4,8 +4,11 @@ from django.core.management import call_command
 from django.test import TestCase
 from morango.models import DatabaseMaxCounter
 
+from kolibri.core.auth.models import Classroom
 from kolibri.core.auth.models import Facility
 from kolibri.core.auth.models import FacilityUser
+from kolibri.core.courses.models import CourseSession
+from kolibri.core.courses.models import LessonPlanSession
 
 
 class DeleteFacilityCommandTestCase(TestCase):
@@ -34,6 +37,24 @@ class DeleteFacilityCommandTestCase(TestCase):
         self.assertFalse(Facility.objects.filter(id=self.facility.id).exists())
         self.assertFalse(FacilityUser.objects.filter(username="user").exists())
         self.assertTrue(Facility.objects.filter(id=self.remaining_facility.id).exists())
+
+    def test_deletes_lesson_plan_sessions(self):
+        classroom = Classroom.objects.create(name="Class", parent=self.facility)
+        coach = FacilityUser.objects.get(username="user")
+        classroom.add_coach(coach)
+        course_session = CourseSession.objects.create(
+            course=uuid.uuid4().hex,
+            title="Course",
+            collection=classroom,
+            created_by=coach,
+        )
+        LessonPlanSession.objects.create(
+            course_session=course_session,
+            lesson_contentnode_id=uuid.uuid4().hex,
+            started_by=coach,
+        )
+        self._delete_facility(strict=True)
+        self.assertFalse(LessonPlanSession.objects.exists())
 
     def test_cleans_up_legacy_counters(self):
         self._delete_facility()
