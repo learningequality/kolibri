@@ -48,14 +48,15 @@ function makeStore() {
       },
       coachNotifications: {
         namespaced: true,
-        state: { notifications: [] },
+        state: { notifications: [], notificationsClassroomId: null },
         getters: {
           maxNotificationTimestamp: state =>
             state.notifications.length > 0 ? state.notifications[0].timestamp : 0,
         },
         mutations: {
-          SET_NOTIFICATIONS(state, notifications) {
+          SET_NOTIFICATIONS(state, { notifications, classroomId }) {
             state.notifications = notifications;
+            state.notificationsClassroomId = classroomId;
           },
         },
       },
@@ -221,14 +222,17 @@ describe('CoursesRootPage', () => {
     await global.flushPromises();
     refreshClassCourses.mockClear();
 
-    store.commit('coachNotifications/SET_NOTIFICATIONS', [
-      {
-        id: 1,
-        course_session_id: 'session-1',
-        classroom_id: undefined,
-        timestamp: '2024-01-01T10:00:00Z',
-      },
-    ]);
+    store.commit('coachNotifications/SET_NOTIFICATIONS', {
+      notifications: [
+        {
+          id: 1,
+          course_session_id: 'session-1',
+          classroom_id: undefined,
+          timestamp: '2024-01-01T10:00:00Z',
+        },
+      ],
+      classroomId: null,
+    });
     await global.flushPromises();
 
     expect(refreshClassCourses).toHaveBeenCalledTimes(1);
@@ -251,14 +255,17 @@ describe('CoursesRootPage', () => {
     refreshClassCourses.mockClear();
     handleApiError.mockClear();
 
-    store.commit('coachNotifications/SET_NOTIFICATIONS', [
-      {
-        id: 1,
-        course_session_id: 'session-1',
-        classroom_id: undefined,
-        timestamp: '2024-01-01T10:00:00Z',
-      },
-    ]);
+    store.commit('coachNotifications/SET_NOTIFICATIONS', {
+      notifications: [
+        {
+          id: 1,
+          course_session_id: 'session-1',
+          classroom_id: undefined,
+          timestamp: '2024-01-01T10:00:00Z',
+        },
+      ],
+      classroomId: null,
+    });
     await global.flushPromises();
 
     expect(refreshClassCourses).toHaveBeenCalledTimes(1);
