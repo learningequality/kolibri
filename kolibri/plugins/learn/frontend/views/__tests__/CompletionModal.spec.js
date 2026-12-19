@@ -1,5 +1,15 @@
 import { createLocalVue, mount } from '@vue/test-utils';
 import VueRouter from 'vue-router';
+import { fireEvent, render, screen, waitFor } from '@testing-library/vue';
+import userEvent from '@testing-library/user-event';
+import { crossComponentTranslator } from 'kolibri/utils/i18n';
+import { coreStrings } from 'kolibri/uiText/commonCoreStrings';
+/* eslint-disable import-x/named */
+import useContentLink, { useContentLinkMock } from '../../composables/useContentLink';
+import useLearnerResources, {
+  useLearnerResourcesMock,
+} from '../../composables/useLearnerResources';
+/* eslint-enable import-x/named */
 
 import CompletionModal from '../CompletionModal';
 
@@ -13,6 +23,10 @@ jest.mock('kolibri-design-system/lib/composables/useKResponsiveWindow', () => ({
   default: () => ({ windowBreakpoint: 2, windowHeight: 768, windowWidth: 1024 }),
 }));
 jest.mock('kolibri-common/apiResources/ContentNodeResource');
+
+const CONTENT_NODE = { id: 'test-content-node', ancestors: [], parent: 'test-parent' };
+const STAY_BUTTON_LABEL = crossComponentTranslator(CompletionModal).$tr('stayButtonLabel');
+const CLOSE_BUTTON_LABEL = coreStrings.$tr('closeAction');
 
 const localVue = createLocalVue();
 localVue.use(VueRouter);
@@ -49,11 +63,210 @@ function makeWrapper({ propsData, data } = {}) {
   });
 }
 
+function renderWhileLessonLoads() {
+  let resolveLesson;
+  useLearnerResources.mockImplementationOnce(() =>
+    useLearnerResourcesMock({
+      fetchLesson: jest.fn(
+        () =>
+          new Promise(resolve => {
+            resolveLesson = resolve;
+          }),
+      ),
+    }),
+  );
+  render(CompletionModal, {
+    routes: [],
+    props: {
+      contentNode: CONTENT_NODE,
+      isUserLoggedIn: true,
+      lessonId: 'lesson-id',
+    },
+  });
+  return { resolveLesson: lesson => resolveLesson(lesson) };
+}
+
 describe('CompletionModal', () => {
   it('smoke test', () => {
     const wrapper = makeWrapper();
 
     expect(wrapper.exists()).toBe(true);
+  });
+
+  it('focuses its first section button once its content loads', async () => {
+    render(CompletionModal, {
+      routes: [],
+      props: {
+        contentNode: CONTENT_NODE,
+        isUserLoggedIn: true,
+      },
+    });
+    const stayButton = await screen.findByRole('button', {
+      name: STAY_BUTTON_LABEL,
+    });
+    await waitFor(() => expect(stayButton).toHaveFocus());
+  });
+
+  it('leaves focus where the learner moved it while its content loaded', async () => {
+    const { resolveLesson } = renderWhileLessonLoads();
+    await waitFor(() => expect(screen.getByRole('dialog')).toHaveFocus());
+    const closeButton = screen.getByRole('button', { name: CLOSE_BUTTON_LABEL });
+    closeButton.focus();
+
+    resolveLesson({ resources: [] });
+    await screen.findByRole('button', { name: STAY_BUTTON_LABEL });
+
+    expect(closeButton).toHaveFocus();
+  });
+
+  it('moves Tab from the dialog to Close while its content loads', async () => {
+    useLearnerResources.mockImplementationOnce(() =>
+      useLearnerResourcesMock({ fetchLesson: jest.fn(() => new Promise(() => {})) }),
+    );
+    render(
+      {
+        components: { CompletionModal },
+        data: () => ({ contentNode: CONTENT_NODE }),
+        template: `
+          <CompletionModal
+            ref="completionModal"
+            :contentNode="contentNode"
+            :isUserLoggedIn="true"
+            lessonId="lesson-id"
+            @shouldFocusFirstEl="$refs.completionModal.focusFirstEl()"
+          />
+        `,
+      },
+      { routes: [] },
+    );
+    await waitFor(() => expect(screen.getByRole('dialog')).toHaveFocus());
+
+    await userEvent.tab();
+
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: CLOSE_BUTTON_LABEL })).toHaveFocus(),
+    );
+  });
+
+  describe('over a page', () => {
+    const OPENER = 'Check';
+    const PAGE_TITLE = 'Exercise title';
+    const PAGE_LINK = 'Page link';
+
+    async function openFromPage({ focusOpener }) {
+      render(
+        {
+          components: { CompletionModal },
+          data: () => ({ open: false, contentNode: CONTENT_NODE }),
+          template: `
+            <main>
+              <h1>${PAGE_TITLE}</h1>
+              <a href="#">${PAGE_LINK}</a>
+              <button v-if="!open" @click="open = true">${OPENER}</button>
+              <CompletionModal
+                v-if="open"
+                :contentNode="contentNode"
+                :isUserLoggedIn="true"
+                @close="open = false"
+              />
+            </main>
+          `,
+        },
+        // @testing-library/vue stubs <transition>, so a closed dialog would leave the DOM at once.
+        // eslint-disable-next-line kolibri/tests-no-stubs
+        { routes: [], stubs: { transition: false } },
+      );
+      const opener = screen.getByRole('button', { name: OPENER });
+      if (focusOpener) {
+        opener.focus();
+      }
+      await fireEvent.click(opener);
+      const stayButton = await screen.findByRole('button', { name: STAY_BUTTON_LABEL });
+      await waitFor(() => expect(stayButton).toHaveFocus());
+      return stayButton;
+    }
+
+    it('focuses the page h1 on Stay here when the control that opened it is gone', async () => {
+      const stayButton = await openFromPage({ focusOpener: true });
+
+      await fireEvent.click(stayButton);
+
+      const heading = screen.getByRole('heading', { level: 1, name: PAGE_TITLE });
+      await waitFor(() => expect(heading).toHaveFocus());
+    });
+
+    it('focuses the page h1 on Stay here when it opened with nothing focused', async () => {
+      const stayButton = await openFromPage({ focusOpener: false });
+
+      await fireEvent.click(stayButton);
+
+      const heading = screen.getByRole('heading', { level: 1, name: PAGE_TITLE });
+      await waitFor(() => expect(heading).toHaveFocus());
+    });
+
+    it('pulls focus that leaves it back into the dialog', async () => {
+      await openFromPage({ focusOpener: true });
+
+      screen.getByRole('link', { name: PAGE_LINK }).focus();
+
+      expect(screen.getByRole('dialog')).toHaveFocus();
+    });
+  });
+
+  describe('on Enter', () => {
+    const NEXT_ROUTE = '/next';
+
+    async function renderWithNextResource(lessonResources) {
+      useLearnerResources.mockImplementationOnce(() =>
+        useLearnerResourcesMock({
+          fetchLesson: jest.fn().mockResolvedValue({ resources: lessonResources }),
+        }),
+      );
+      useContentLink.mockImplementationOnce(() =>
+        useContentLinkMock({ genContentLinkKeepCurrentBackLink: jest.fn(() => NEXT_ROUTE) }),
+      );
+      const router = new VueRouter({ mode: 'abstract', routes: [{ path: NEXT_ROUTE }] });
+      render(CompletionModal, {
+        routes: router,
+        props: {
+          contentNode: CONTENT_NODE,
+          isUserLoggedIn: true,
+          lessonId: 'lesson-id',
+        },
+      });
+      await screen.findByRole('button', {
+        name: STAY_BUTTON_LABEL,
+      });
+      return router;
+    }
+
+    const LESSON_WITH_NEXT = [
+      { contentnode_id: 'test-content-node' },
+      { contentnode_id: 'next-node', contentnode: { id: 'next-node', title: 'Next resource' } },
+    ];
+
+    async function pressEnter(element) {
+      await fireEvent.keyDown(element, { key: 'Enter' });
+      await fireEvent.keyUp(element, { key: 'Enter' });
+    }
+
+    it('moves on to the next resource', async () => {
+      const router = await renderWithNextResource(LESSON_WITH_NEXT);
+      await pressEnter(screen.getByRole('dialog'));
+      expect(router.currentRoute.path).toBe(NEXT_ROUTE);
+    });
+
+    it('ignores the keyup of an Enter pressed before it opened', async () => {
+      const router = await renderWithNextResource(LESSON_WITH_NEXT);
+      await fireEvent.keyUp(screen.getByRole('dialog'), { key: 'Enter' });
+      expect(router.currentRoute.path).not.toBe(NEXT_ROUTE);
+    });
+
+    it('stays put on the last resource', async () => {
+      const router = await renderWithNextResource([{ contentnode_id: 'test-content-node' }]);
+      await pressEnter(screen.getByRole('dialog'));
+      expect(router.currentRoute.path).not.toBe(NEXT_ROUTE);
+    });
   });
 
   it('displays close button', () => {
