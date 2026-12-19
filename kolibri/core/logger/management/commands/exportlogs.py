@@ -188,12 +188,8 @@ class Command(AsyncCommand):
             log_type=log_type,
             facility=facility,
             defaults={
-                "selected_start_date": start_date
-                if start_date is None
-                else parser.parse(start_date),
-                "selected_end_date": end_date
-                if end_date is None
-                else parser.parse(end_date),
+                "selected_start_date": parser.parse(start_date),
+                "selected_end_date": parser.parse(end_date),
                 "date_requested": local_now(),
             },
         )

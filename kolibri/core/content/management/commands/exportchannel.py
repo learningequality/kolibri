@@ -26,6 +26,4 @@ class Command(AsyncCommand):
         try:
             manager.run()
         except FileNotFoundError as e:
-            raise CommandError(
-                f"Cannot export channel {channel_id}: {e.strerror}: {e.filename}"
-            ) from e
+            raise CommandError(f"Cannot export channel {channel_id}: {e}") from e

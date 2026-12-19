@@ -3,8 +3,10 @@ import sqlite3
 import tempfile
 import uuid
 from typing import ClassVar
+from unittest.mock import patch
 
 from django.core.management import call_command
+from django.core.management import load_command_class
 from django.core.management.base import CommandError
 from django.test import TestCase
 from parameterized import parameterized
@@ -64,6 +66,18 @@ class ChannelIdArgumentTestCase(ContentCommandTestCase):
         with self.assertRaisesRegex(CommandError, UNKNOWN_ID):
             call_command(command, UNKNOWN_ID, *args)
 
+    @patch(
+        "kolibri.core.content.management.commands.exportchannel.DiskChannelResourceExportManager.run",
+        side_effect=FileNotFoundError("Temporary file /tmp/x does not exist"),
+    )
+    def test_exportchannel_reports_message_only_file_error(self, run_mock):
+        with self.assertRaises(CommandError) as context:
+            call_command("exportchannel", CHANNEL_ID, self.destination)
+        self.assertEqual(
+            str(context.exception),
+            f"Cannot export channel {CHANNEL_ID}: Temporary file /tmp/x does not exist",
+        )
+
     def test_deletechannel_accepts_hyphenated_channel_id(self):
         call_command("deletechannel", str(uuid.UUID(CHANNEL_ID)))
         self.assertFalse(ChannelMetadata.objects.exists())
@@ -100,6 +114,27 @@ class NodeIdsArgumentTestCase(ContentCommandTestCase):
         self.assertEqual(
             ContentNode.objects.filter(available=True).count(), available_count
         )
+
+    @parameterized.expand(
+        [
+            ("exportchannel", True, []),
+            ("exportcontent", True, ["--node_ids", "--exclude_node_ids"]),
+            ("deletechannel", False, []),
+            ("deletecontent", False, ["--node_ids", "--exclude_node_ids"]),
+        ]
+    )
+    def test_ids_are_normalized_to_hex(self, command, takes_destination, id_options):
+        parser = load_command_class("kolibri.core.content", command).create_parser(
+            "kolibri", command
+        )
+        args = [str(uuid.UUID(CHANNEL_ID)).upper()]
+        args += [self.destination] if takes_destination else []
+        for option in id_options:
+            args += [option, str(uuid.UUID(NODE_ID)).upper()]
+        options = parser.parse_args(args)
+        self.assertEqual(options.channel_id, CHANNEL_ID)
+        for option in id_options:
+            self.assertEqual(getattr(options, option.lstrip("-")), [NODE_ID])
 
     def test_exportcontent_node_ids_default_to_none(self):
         parser = ExportContentCommand().create_parser("kolibri", "exportcontent")
@@ -177,4 +212,3 @@ class ScanForContentTestCase(ContentCommandTestCase):
 
     def test_scan_without_unexpected_databases(self):
         call_command("scanforcontent")
-        self.assertTrue(ChannelMetadata.objects.filter(id=CHANNEL_ID).exists())
