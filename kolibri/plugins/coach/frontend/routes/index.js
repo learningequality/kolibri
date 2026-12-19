@@ -16,7 +16,7 @@ import HomeActivityPage from '../views/home/HomeActivityPage';
 import StatusTestPage from '../views/common/status/StatusTestPage';
 import { ClassesPageNames } from '../../../learn/frontend/constants';
 import { PageNames } from '../constants';
-import { classIdParamRequiredGuard } from './utils';
+import { classIdParamRequiredGuard, RouteSegments, COMPACT_UUID_PATTERN } from './utils';
 import examRoutes from './examRoutes';
 import lessonsRoutes from './lessonsRoutes';
 import learnersRoutes from './learnersRoutes';
@@ -54,7 +54,7 @@ export default [
     },
   },
   {
-    path: '/:facility_id?/classes/:subtopicName?',
+    path: `/:facility_id(${COMPACT_UUID_PATTERN})?/classes/:subtopicName?`,
     component: CoachClassListPage,
     props: true,
     async handler(toRoute) {
@@ -98,7 +98,7 @@ export default [
   },
   {
     name: PageNames.HOME_PAGE,
-    path: '/:classId?/home',
+    path: RouteSegments.OPTIONAL_CLASS + '/home',
     component: HomePage,
     handler: async (toRoute, fromRoute, next) => {
       if (classIdParamRequiredGuard(toRoute, HomePage.name, next)) {
@@ -109,7 +109,7 @@ export default [
     },
   },
   {
-    path: '/:classId/home/activity',
+    path: RouteSegments.CLASS + '/home/activity',
     component: HomeActivityPage,
     handler: async toRoute => {
       await showHomePage(toRoute);
@@ -118,7 +118,7 @@ export default [
   },
   {
     name: ClassesPageNames.CLASS_LEARNERS_LIST_VIEWER,
-    path: '/:classId/learners/devices',
+    path: RouteSegments.CLASS + '/learners/devices',
     component: ClassLearnersListPage,
     handler() {
       pageLoading.value = false;
@@ -150,4 +150,5 @@ export default [
       }
     },
   },
+  { path: '*', redirect: '/' },
 ];
