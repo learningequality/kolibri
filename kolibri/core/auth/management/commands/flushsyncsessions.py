@@ -2,6 +2,7 @@ import logging
 from datetime import timedelta
 
 from dateutil.parser import isoparse
+from django.core.management.base import CommandError
 from django.db.models import Q
 from django.utils import timezone
 from morango.models import Buffer
@@ -33,9 +34,14 @@ class Command(AsyncCommand):
         noninteractive = options["noninteractive"]
         before_date = options["before_date"]
 
-        before_datetime = (
-            isoparse(before_date) if before_date != "now" else timezone.now()
-        )
+        try:
+            before_datetime = (
+                isoparse(before_date) if before_date != "now" else timezone.now()
+            )
+        except ValueError as e:
+            raise CommandError(
+                f"--before-date '{before_date}' is not an ISO 8601 timestamp or 'now'"
+            ) from e
 
         if not noninteractive:
             # ensure the user REALLY wants to do this!
