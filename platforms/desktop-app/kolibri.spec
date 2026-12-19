@@ -122,7 +122,7 @@ exe = EXE(
     upx=True,
     disable_windowed_traceback=False,
     argv_emulation=False,
-    target_arch=None,
+    target_arch="arm64" if sys.platform == "darwin" else None,
     codesign_identity=os.environ.get("MAC_CODESIGN_ID"),
     entitlements_file="build_config/entitlements.plist",
     console=False,

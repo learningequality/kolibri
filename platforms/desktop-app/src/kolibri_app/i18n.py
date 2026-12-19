@@ -73,8 +73,12 @@ def _catalogue_for(display_language, catalogues, installer_locale):
     return next(iter(matches), None)
 
 
+def windows_display_language():
+    return next(iter(_windows_ui_languages()), None)
+
+
 def kolibri_language(enabled_languages, installer_language):
-    display_language = next(iter(_windows_ui_languages()), None)
+    display_language = windows_display_language()
     if not display_language:
         return None
     match = _catalogue_for(

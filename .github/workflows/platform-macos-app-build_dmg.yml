@@ -45,8 +45,8 @@ permissions:
   contents: read
 jobs:
   build_dmg:
-    # This seems to be the only way to specify an intel based runner
-    runs-on: macos-15-intel
+    # macos-15 is arm64; macos-latest is macOS 26.
+    runs-on: macos-15
     timeout-minutes: 60
     defaults:
       run:

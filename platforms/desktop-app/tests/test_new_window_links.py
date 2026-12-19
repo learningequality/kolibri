@@ -12,17 +12,23 @@ def _request_new_window(url):
     event.GetURL.return_value = url
     with patch.object(view.webbrowser, "open") as browser_open:
         instance.OnNewWindow(event)
-    return browser_open
+    return browser_open, event
 
 
 class TestNewWindowLinks(unittest.TestCase):
     def test_opens_another_server_in_the_browser(self):
         url = "http://192.168.1.5:8080/"
-        _request_new_window(url).assert_called_once_with(url)
+        browser_open, event = _request_new_window(url)
+        browser_open.assert_called_once_with(url)
+        event.Veto.assert_called_once_with()
 
     def test_opens_an_external_site_in_the_browser(self):
         url = "https://learningequality.org/kolibri-privacy-policy/"
-        _request_new_window(url).assert_called_once_with(url)
+        browser_open, event = _request_new_window(url)
+        browser_open.assert_called_once_with(url)
+        event.Veto.assert_called_once_with()
 
     def test_ignores_a_blank_window(self):
-        _request_new_window("about:blank").assert_not_called()
+        browser_open, event = _request_new_window("about:blank")
+        browser_open.assert_not_called()
+        event.Veto.assert_called_once_with()

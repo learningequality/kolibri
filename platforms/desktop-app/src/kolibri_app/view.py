@@ -214,8 +214,8 @@ class KolibriView(object):
         self.webview.Bind(html2.EVT_WEBVIEW_NAVIGATING, self.OnBeforeLoad)
         self.webview.Bind(html2.EVT_WEBVIEW_LOADED, self.OnLoadComplete)
         self.webview.Bind(html2.EVT_WEBVIEW_TITLE_CHANGED, self.OnTitleChanged)
-        # wx 3.2 backends cancel target="_blank" and window.open() navigations
-        # after sending this event.
+        # wx 3.3 backends open a child WebView for target="_blank" and
+        # window.open() unless the handler vetoes this event.
         self.webview.Bind(html2.EVT_WEBVIEW_NEWWINDOW, self.OnNewWindow)
 
         self._print_pending = False
@@ -402,10 +402,15 @@ class KolibriView(object):
             event.Skip()
 
     def OnBeforeLoad(self, event):
+        # wxWidgets 3.3's Edge backend raises this event for sub-frames, which
+        # 3.2's did not; the WebKit backend always has.
+        if WINDOWS and not event.IsTargetMainFrame():
+            return
         if not self.app.should_load_url(event.URL):
             event.Veto()
 
     def OnNewWindow(self, event):
+        event.Veto()
         url = event.GetURL()
         if url.startswith("http"):
             webbrowser.open(url)
