@@ -2882,6 +2882,82 @@ class FacilityDatasetAPITestCase(APITestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data["extra_fields"]["pin_code"], None)
 
+    def patch_pin(self, payload=None):
+        return self.client.patch(
+            reverse(
+                "kolibri:core:facilitydataset-update-pin",
+                kwargs={"pk": self.facility.dataset_id},
+            ),
+            payload,
+            format="json",
+        )
+
+    def stored_pin(self):
+        dataset = models.FacilityDataset.objects.get(pk=self.facility.dataset_id)
+        return (dataset.extra_fields or {}).get("pin_code")
+
+    def store_pin(self, pin_code):
+        dataset = models.FacilityDataset.objects.get(pk=self.facility.dataset_id)
+        dataset.extra_fields = dict(dataset.extra_fields or {}, pin_code=pin_code)
+        dataset.save()
+
+    def test_facility_admin_can_set_and_change_pin(self):
+        self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
+
+        response = self.update_pin({"pin_code": "1234"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.stored_pin(), "1234")
+
+        response = self.update_pin({"pin_code": "5678"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.stored_pin(), "5678")
+
+    def test_facility_admin_can_clear_pin(self):
+        self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
+        self.update_pin({"pin_code": "1234"})
+
+        response = self.patch_pin()
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(self.stored_pin())
+
+    def test_admin_of_other_facility_cannot_set_or_clear_pin(self):
+        other_admin = FacilityUserFactory.create(facility=self.facility2)
+        self.facility2.add_admin(other_admin)
+        self.store_pin("1234")
+        self.client.login(username=other_admin.username, password=DUMMY_PASSWORD)
+
+        response = self.update_pin({"pin_code": "5678"})
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(self.stored_pin(), "1234")
+
+        response = self.patch_pin()
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(self.stored_pin(), "1234")
+
+    def test_learner_and_anonymous_cannot_patch_pin(self):
+        self.store_pin("1234")
+        for user in (self.user, None):
+            with self.subTest(user=user):
+                self.client.logout()
+                if user:
+                    self.client.login(username=user.username, password=DUMMY_PASSWORD)
+
+                response = self.patch_pin()
+                self.assertEqual(response.status_code, 403)
+                self.assertEqual(self.stored_pin(), "1234")
+
+                response = self.patch_pin({"pin_code": "9999"})
+                self.assertEqual(response.status_code, 403)
+                self.assertEqual(self.stored_pin(), "1234")
+
+    def test_learner_cannot_set_invalid_pin(self):
+        self.client.login(username=self.user.username, password=DUMMY_PASSWORD)
+
+        response = self.update_pin({"pin_code": "abcd"})
+
+        self.assertEqual(response.status_code, 403)
+
 
 class SaveFacilityLoginSettingsAPITestCase(APITestCase):
     databases = "__all__"
