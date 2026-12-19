@@ -38,7 +38,7 @@
             ref="learnersSelectorOpener"
             appearance="basic-link"
             :text="hasGroupOrIndividualRecipients ? $tr('changeAction') : $tr('selectAction')"
-            style="margin: 0 0.5em"
+            style="margin: 0 0.5em;"
             @click="isLearnersSelectorOpen = true"
           />
         </div>
