@@ -1,12 +1,4 @@
 /*
- * Upstream scopes this to html.h5p-iframe, which H5P only adds to iframes it
- * writes itself; Kolibri's externalEmbed page never has it.
- */
-.h5p-theme {
-  font-family: var(--h5p-theme-font-name);
-}
-
-/*
  * Upstream hides these labels with display: none, which leaves the cancel
  * button, having no aria-label, without an accessible name.
  */
@@ -52,4 +44,20 @@
 /* h5p-tooltip.js sets viewport coordinates on this element. */
 .h5p-tooltip {
   position: fixed;
+}
+
+html.h5p-iframe .h5p-content {
+  /*
+   * Upstream's line-height: 1.5em computes to 24px here, which larger content
+   * text inherits, so its wrapped lines overlap.
+   */
+  line-height: 1.5;
+
+  /*
+   * Chromium's text autosizer applies Android's font-size setting in WebView and
+   * skips text whose text-size-adjust is not auto.
+   */
+  /* stylelint-disable-next-line property-no-vendor-prefix -- upstream sets the prefixed property too */
+  -webkit-text-size-adjust: auto;
+  text-size-adjust: auto;
 }
