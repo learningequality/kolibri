@@ -204,7 +204,7 @@ describe('PerseusRendererIndex embellished itemData', () => {
 
 function renderedHintBodies(container) {
   return [...container.querySelectorAll('.perseus-hint-renderer > .perseus-renderer')].filter(
-    body => body.querySelector('[data-perseus-paragraph-index] > *'),
+    body => body.querySelector('.deprecated-perseus-container > *'),
   );
 }
 
@@ -514,7 +514,9 @@ describe('PerseusRendererIndex with fixture items', () => {
       { perseusItemString: fixture.item, packageFiles: fixture.files, sourceId: fixture.id },
       { contentDirection: direction },
     );
-    const question = container.querySelector('.perseus-renderer > .paragraph');
+    const [question] = within(container.querySelector('.perseus-renderer')).getAllByRole(
+      'paragraph',
+    );
     expect(question.textContent.split(LEFT_TO_RIGHT_MARK)).toEqual(segments);
   });
 

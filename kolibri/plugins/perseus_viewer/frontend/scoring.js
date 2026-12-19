@@ -1,8 +1,8 @@
 import {
   flattenScores,
+  getWidgetScorer,
   getWidgetValidator,
   isWidgetScoreable,
-  scoreWidgetsFunctional,
 } from '@khanacademy/perseus-score';
 import { getWidgetIdsFromContent } from '@khanacademy/perseus-core';
 import { isReadNumericResponse } from './numericResponses';
@@ -12,37 +12,39 @@ export function scoredWidgetIds(renderer) {
   return [...ids].filter(id => isWidgetScoreable(renderer.widgets?.[id]));
 }
 
-function scoreWidgets(widgets, widgetIds, userInput, language) {
-  const scoreableIds = widgetIds.filter(id => isWidgetScoreable(widgets[id]));
-  const groupIds = scoreableIds.filter(id => widgets[id].type === 'group');
-  const otherIds = scoreableIds.filter(id => widgets[id].type !== 'group');
-  const isRead = id => isReadNumericResponse(widgets, id, userInput[id]);
-  // Perseus reads `1.234` as 1234 too where the decimal separator is `,`.
-  return {
-    ...scoreWidgetsFunctional(
-      widgets,
-      otherIds.filter(id => !isRead(id)),
-      userInput,
-      language,
-    ),
-    ...scoreWidgetsFunctional(widgets, otherIds.filter(isRead), userInput, 'en'),
-    ...Object.fromEntries(
-      groupIds.map(id => [id, scoreGroup(widgets[id].options, userInput[id], language)]),
-    ),
-  };
+function scoreWidget(widget, userInput, language) {
+  if (widget.type === 'group') {
+    return scoreGroup(widget.options, userInput, language);
+  }
+  return (
+    getWidgetValidator(widget.type)?.(userInput, widget.options, language) ??
+    getWidgetScorer(widget.type)?.(userInput, widget.options, language)
+  );
+}
+
+function scoreWidgets(renderer, userInput, language) {
+  const { widgets } = renderer;
+  const scores = {};
+  for (const id of scoredWidgetIds(renderer)) {
+    // Perseus reads `1.234` as 1234 too where the decimal separator is `,`.
+    const widgetLanguage = isReadNumericResponse(widgets, id, userInput[id]) ? 'en' : language;
+    const score = scoreWidget(widgets[id], userInput[id], widgetLanguage);
+    if (score != null) {
+      scores[id] = score;
+    }
+  }
+  return scores;
 }
 
 function scoreGroup(options, userInput, language) {
   return (
     getWidgetValidator('group')?.(userInput, options, language) ??
-    flattenScores(scoreWidgets(options.widgets, Object.keys(options.widgets), userInput, language))
+    flattenScores(scoreWidgets(options, userInput, language))
   );
 }
 
-// Mirrors perseus-score 8.12.26's `scorePerseusItem` and `scoreGroup`, without `widgetScores`.
-// Both pass one locale to every widget, group children included.
+// Mirrors perseus-score 10.0.1's `scoreQuestion`, `scoreWidgets` and `scoreGroup`, without
+// `widgetScores`. All three pass one locale to every widget, group children included.
 export function scoreItem(question, userInput, language) {
-  return flattenScores(
-    scoreWidgets(question.widgets, scoredWidgetIds(question), userInput, language),
-  );
+  return flattenScores(scoreWidgets(question, userInput, language));
 }
