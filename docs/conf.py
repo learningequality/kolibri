@@ -11,6 +11,7 @@ import django
 from django.db import models
 from django.utils.encoding import force_text
 from django.utils.html import strip_tags
+from docutils import nodes
 
 # If extensions (or modules to document with autodoc) are in another directory,
 # add these directories to sys.path here. If the directory is relative to the
@@ -181,11 +182,22 @@ html_static_path = ["_static"]
 # }
 
 
+def visit_caption_markdown(self, node):
+    self.add(f"**{node.astext()}**", prefix_eol=2, suffix_eol=1)
+    raise nodes.SkipNode
+
+
 # Approach 2 for custom stylesheet:
 # adapted from: http://rackerlabs.github.io/docs-rackspace/tools/rtd-tables.html
 # and https://github.com/altair-viz/altair/pull/418/files
 # https://github.com/rtfd/sphinx_rtd_theme/issues/117
 def setup(app):
+    # sphinx-markdown-builder 0.6.11 has no caption visitor
+    app.add_node(
+        nodes.caption,
+        override=True,
+        **{"llms-markdown": (visit_caption_markdown, None)},
+    )
     # Register the docstring processor with sphinx
     app.connect("autodoc-process-docstring", process_docstring)
     # Add our custom CSS overrides

@@ -342,6 +342,27 @@ Here are some examples of the matchers provided by the library, and how they mak
   expect(sampleElement).toHaveClass('active')
   expect(sampleElement).toHaveTextContent('Hello, world!')
 
+Jest and jsdom traps
+--------------------
+
+- The ``kolibri/urls`` mock resolves every route to ``'test'``; call ``urls.__echoUrls()`` to get ``/<name>/<args>`` and assert route names and args (``packages/kolibri/__mocks__/urls.js``).
+- The ``kolibri/client`` mock resolves every call to one payload; ``__setPayload`` and ``__reset`` call ``mockReset``, which also clears ``mock.calls``, so set the payload before the code under test runs (``packages/kolibri/__mocks__/client.js``).
+- A ``require('vue')`` inside ``jest.isolateModules`` loads a fresh Vue whose devtools tip ``console.info``\ s on a later tick, failing whichever test runs then; setup drains that timer only for the shared Vue (``packages/kolibri-jest-config/jest.conf/setup.js``).
+- Fake timers do not move ``$formatRelative``: vue-intl 3.1.0 (``packages/kolibri/package.json``) captured ``Date.now`` at load (``vue-intl 3.1.0 dist/vue-intl.dev.js``); build fixtures as offsets from real time.
+- Under ``en``, vue-intl's dev build, which Jest loads, always formats the source default message (``vue-intl 3.1.0 dist/vue-intl.dev.js``); to check a translation, ``Vue.registerMessages('ar', …)`` and ``Vue.setLocale('ar')``.
+- Set the page URL with a single-star ``/* @jest-environment-options {"url": "…"} */`` docblock (a ``/**`` one fails ``jsdoc/check-tag-names``), as ``packages/kolibri-common/components/ConnectDevices/__tests__/ConnectDevices.spec.js`` does.
+- Assigning ``window.location`` or ``location.href`` does not navigate in jsdom 26 unless only the hash changes, and its "Not implemented: navigation (except hash changes)" ``console.error`` fails the test (``jsdom 26.1.0``).
+- jsdom resolves no ``var(--tokens-*)``: ``getComputedStyle`` and ``toHaveStyle`` see the ``var()`` string (``jsdom 26.1.0``).
+- jsdom never loads an ``<img>`` and lays out nothing (``naturalWidth`` and ``getBoundingClientRect()`` are 0); stub them and dispatch ``load``, as ``packages/kolibri-common/components/SafeHTML/__tests__/Lightbox.spec.js`` does for ``naturalWidth`` and ``naturalHeight``.
+- The jest-dom lint autofix (``packages/kolibri-format/eslint.config.mjs``) rewrites ``expect(el.style.display).toBe('')`` to ``toHaveStyle({ display: '' })``, which fails on any element jsdom gives a default ``display`` (``block`` for a ``div``); assert ``el.getAttribute('style')`` instead.
+- ``windowIsSmall`` reads ``true`` until a frame after mount, since KDS starts the breakpoint at ``null`` (`useKResponsiveWindow/index.js:12,21 <https://github.com/learningequality/kolibri-design-system/blob/v5.9.0/lib/composables/useKResponsiveWindow/index.js#L12-L21>`__); pin it with ``jest.mock('kolibri-design-system/lib/composables/useKResponsiveWindow')``, as ``kolibri/plugins/device/frontend/views/__tests__/DeviceInfoPage.spec.js`` does.
+- KDS 5.9.0 (``pnpm-workspace.yaml``):
+
+  - ``KCard`` handles a click (emits ``click``, navigates) only within 200 ms of ``mousedown`` (`lib/cards/KCard.vue:556-571 <https://github.com/learningequality/kolibri-design-system/blob/v5.9.0/lib/cards/KCard.vue#L556-L571>`__): ``fireEvent.click`` does neither; use ``userEvent.click``.
+  - ``KButton appearance="basic-link"`` renders an ``<a>`` with no ``href`` or ``role`` (`lib/buttons-and-links/KButton.vue:129-135 <https://github.com/learningequality/kolibri-design-system/blob/v5.9.0/lib/buttons-and-links/KButton.vue#L129-L135>`__): ``getByRole('button')`` misses it; see `#16037 <https://github.com/learningequality/kolibri/issues/16037>`__.
+  - An autofocused ``KTextbox`` shows no ``invalidText`` until focused again (`lib/KTextbox/index.vue:216-218,261-269 <https://github.com/learningequality/kolibri-design-system/blob/v5.9.0/lib/KTextbox/index.vue#L216-L269>`__); pass ``showInvalidText``.
+  - ``KModal`` stops Escape ``keyup`` propagation (`lib/KModal.vue:14 <https://github.com/learningequality/kolibri-design-system/blob/v5.9.0/lib/KModal.vue#L14>`__) and restores focus on a 0 ms timer at destroy (`:302 <https://github.com/learningequality/kolibri-design-system/blob/v5.9.0/lib/KModal.vue#L302>`__); move focus elsewhere with ``nextTick(() => setTimeout(...))``.
+
 More References
 ---------------
 

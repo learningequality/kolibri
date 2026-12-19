@@ -147,6 +147,13 @@ Dynamic values are passed into translation strings as named arguments in an obje
     },
   };
 
+Message formatting traps
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+- ``formatList`` joins items with the locale's ``Intl.ListFormat`` (``style: 'short', type: 'unit'``: no "and" in English, but ``de`` gives "a, b und c"), or with ``', '`` where ``Intl.ListFormat`` is missing (``packages/kolibri/utils/i18n.js``).
+- A component's ``$trs`` and a translator share message ids ``<nameSpace>.<key>`` (``packages/kolibri/utils/i18n.js``), so moving ``$trs`` to ``createTranslator('<ComponentName>', …)`` keeps translations; a new namespace has none until the next Crowdin download.
+- A bare ``{count}`` renders numeric ``0`` as an empty string (intl-messageformat 1.3.0, ``pnpm-lock.yaml``); use ``{count, number}`` or a plural.
+
 .py files
 ~~~~~~~~~
 

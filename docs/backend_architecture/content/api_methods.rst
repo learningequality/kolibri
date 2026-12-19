@@ -8,6 +8,7 @@ API methods
 
 .. automodule:: kolibri.core.content.viewsets.content_request
     :members:
+    :exclude-members: create
 
 .. automodule:: kolibri.core.content.viewsets.contentnode.base
     :members:

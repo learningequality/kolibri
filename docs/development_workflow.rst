@@ -204,3 +204,17 @@ Organizational Tags
 ~~~~~~~~~~~~~~~~~~~
 
 Labels prefixed with **TAG:** are general-purpose, and are used to help organize issues and PRs.
+
+
+Scripting and debugging traps
+-----------------------------
+
+- A standalone script must set ``KOLIBRI_HOME`` before its first ``kolibri`` import, or it uses ``~/.kolibri`` (``kolibri/utils/env.py``, ``kolibri/utils/conf.py``).
+- ``import kolibri`` runs ``set_env()``, which prepends ``kolibri/dist`` to ``sys.path`` and installs the ``cgi`` shim Django 3.2 needs on Python 3.13+: import ``kolibri`` before Django or any third-party package (``kolibri/__init__.py``, ``kolibri/utils/env.py``).
+- Don't name a scratch script ``validate.py``: it shadows the ``validate`` package (``kolibri/utils/options.py``).
+- ``KolibriCommand.invoke`` pops the base params (``debug``, ``no_input``, …) before the callback; test commands through ``cli.main(...)`` (``kolibri/utils/cli.py``).
+- PATCH requests and ``/api/tasks/tasks/`` and ``/status/`` polls log at DEBUG, so they never reach ``logs/kolibri.txt``; only under ``--debug`` (as ``pnpm devserver`` runs) do they print, to the console and ``logs/debug.txt`` (``kolibri/core/analytics/middleware.py``, ``kolibri/utils/logger.py``).
+- Device import swallows a failed channel-metadata task, then the tree fetch fails and shows "Channel not found"; read ``kolibri.txt`` for the task's error (``kolibri/plugins/device/frontend/modules/wizard/actions/selectContentActions.js``, ``kolibri/plugins/device/frontend/views/SelectContentPage/ContentWizardUiAlert.vue``).
+- Dev builds serve a QTI/Perseus renderer sandbox at ``/<lang>/learn/#/qti_sandbox/<itemId>`` (``kolibri/plugins/qti_viewer/frontend/sandbox.js``, ``kolibri/plugins/learn/frontend/routes/index.js``).
+- No CI build fails on a docs warning: Read the Docs' PR build ignores warnings, and the ``-W`` ``Docs`` workflow (``.github/workflows/check_docs.yml``) is disabled in the repo's Actions settings.
+- For a docs change run ``uv run --group docs sphinx-build -E -b html docs <out>`` and expect zero warnings.

@@ -323,3 +323,10 @@ The composables only wrap the ``retrieve``, ``list``, ``create`` and ``update`` 
 
 .. seealso::
   :doc:`composables` for the naming, file-placement and testing conventions every composable follows.
+
+Request and error traps
+-----------------------
+
+- ``baseClient`` drops an empty array param from the query string (``qs`` with ``arrayFormat: 'comma'``, ``packages/kolibri/utils/baseClient.js``).
+- A network error has ``error.response = { status: 0 }`` (``packages/kolibri/utils/baseClient.js``); test ``status === 0``, never ``!err.response``.
+- ``handleApiError`` re-throws unless ``shouldThrow: false`` or the server is disconnected (``packages/kolibri/utils/appError.js``); ``useFetch`` catches into ``error`` and never rejects (``packages/kolibri/composables/useFetch.js``), so a ``watch(error)`` calling ``handleApiError`` must pass ``shouldThrow: false``.

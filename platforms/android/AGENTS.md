@@ -291,6 +291,12 @@ make emulator
 
 For Python-only changes, builds are fast since Java doesn't need recompilation.
 
+## Traps
+
+- `platforms/android/pyproject.toml` has its own ruff config and does not `extend` the root; edit it separately.
+- On a blank-screen report, find the app version first: Kolibri logs `New install, version:` or `Version was …, new version:` only on a version's first start (`kolibri/utils/main.py`).
+- Robolectric: only one test method per sandbox may reach `getUriForFile`: `FileProvider` keeps the roots it resolved from the first method's data directory, and a sandbox is shared by every test class with the same config (`app/src/test/java/org/learningequality/Kolibri/util/PickedFilesTest.java`).
+
 ## Key Facts
 
 | Fact | Value |

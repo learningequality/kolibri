@@ -114,22 +114,19 @@ For example, we currently embellish the ``kolibriCoreAppGlobal`` object with a `
 URLs and API Endpoints
 ~~~~~~~~~~~~~~~~~~~~~~
 
-Kolibri uses a consistent URL namespacing pattern (e.g., ``kolibri:core:session_list``) that bridges Django's backend URL system with JavaScript frontend code. URLs can be accessed in JavaScript via the ``urls`` object:
+Kolibri uses a consistent URL namespacing pattern (e.g., ``kolibri:core:facilityuser_list``) that bridges Django's backend URL system with JavaScript frontend code. Components reach an endpoint through a ``Resource``, which builds these names from its ``name`` and ``namespace`` (see :doc:`resource_layer`):
 
 .. code-block:: javascript
 
-  import urls from 'kolibri/urls';
-  import client from 'kolibri/client';
+  import FacilityUserResource from 'kolibri-common/apiResources/FacilityUserResource';
 
-  // Call a list endpoint
-  const response = await client({
-    url: urls['kolibri:core:session_list'](),
-  });
+  // Calls the kolibri:core:facilityuser_list endpoint
+  const users = await FacilityUserResource.list({ member_of: classId });
 
-  // Call a detail endpoint with a parameter
-  const response = await client({
-    url: urls['kolibri:core:session_detail'](sessionId),
-  });
+  // Calls the kolibri:core:facilityuser_detail endpoint
+  const user = await FacilityUserResource.retrieve(userId);
+
+Call ``client`` with a URL from the ``urls`` object only for an endpoint a Resource cannot reach, such as a URL registered outside the router, and only inside a resource method or an API module, never in a component.
 
 For comprehensive information about URL namespacing, including how to define URLs in Django and use them in JavaScript, see the :doc:`/howtos/working_with_urls_and_api_endpoints` guide.
 
@@ -144,3 +141,14 @@ These methods are also publicly exposed methods of the core app:
   kolibriCoreAppGlobal.register_kolibri_module_sync    // Register a Kolibri module once it has loaded.
   kolibriCoreAppGlobal.stopListening                   // Unbind an event/callback pair from triggering.
   kolibriCoreAppGlobal.emit                            // Emit an event, with optional args.
+
+Startup, bundle and CSS traps
+-----------------------------
+
+- Route ``handler``\ s run in a router ``beforeEach`` (``packages/kolibri/router.js``), which fires while the root Vue is created and before its ``setup()`` (``packages/kolibri-app/src/index.js``); state a handler reads must be ready before ``startRootVue()``.
+- There is no vuex-router-sync: ``store.state.route`` is ``undefined``; use ``useRoute()`` (``packages/kolibri-app/src/index.js``).
+- ``packages/kolibri`` modules load before ``i18nSetup()`` resolves (``kolibri/core/frontend/index.js``), and translators throw until ``i18nReady`` (``packages/kolibri/utils/i18n.js``): no ``foo$()`` at module scope.
+- Jest awaits ``i18nSetup`` before it loads a spec (``packages/kolibri-jest-config/jest.conf/setup.js``), so specs never catch a module-scope ``foo$()``.
+- Plugin bundles share only the modules in ``packages/kolibri``'s ``exports``/``exposes`` (``packages/kolibri-build/src/apiSpecExportTools.js``); a ``kolibri-common`` module is compiled into each bundle that imports it, so its module state (a registry) is not shared across plugins.
+- pnpm's isolated linker gives a workspace package's files only its own and the root's dependencies (``.npmrc`` publicly hoists only ``@swc/helpers``): grep its specs before dropping a dependency from its ``package.json``.
+- Built CSS has no ``@layer``: ``@csstools/postcss-cascade-layers`` (``packages/kolibri-build/src/webpack.config.base.js``) rewrites Perseus's layered CSS with ``:not(#\#)`` boosts that beat an unlayered SFC rule.

@@ -432,6 +432,20 @@ Mocking external dependencies
       result = fetch_external_data()
       self.assertEqual(result['key'], 'value')
 
+Database, platform and CI traps
+-------------------------------
+
+- Skip SQLite-only tests with ``"sqlite3" not in settings.DATABASES["default"]["ENGINE"]``: the engine is Kolibri's own backend (``kolibri/deployment/default/settings/base.py``).
+- Never decorate a ``TestCase`` with morango's ``@mute_signals``: it replaces the class with a function and pytest collects nothing; use ``with mute_signals(...)`` in ``setUp`` (`morango 0.8.15 sync/utils.py <https://github.com/learningequality/morango/blob/v0.8.15/morango/sync/utils.py#L63-L70>`__).
+- Converting ``TransactionTestCase`` to ``TestCase``: drop any ``call_command("flush")`` tearDown; on Postgres it fails with ``cannot TRUNCATE ... because it has pending trigger events`` (``kolibri/core/content/test/test_annotation.py``).
+- Windows CI's clock ticks ~15.6 ms: rows saved back to back tie on timestamps; don't assert an order only a timestamp decides (``kolibri/core/attendance/test/test_api.py``).
+- Windows will not remove or rename a file another handle holds open; skip such a test with ``skipif(sys.platform == "win32")`` (``kolibri/utils/logger.py``).
+- ``test/`` runs with ``-p no:django``, so ``pytest.ini``'s ``settings.test`` does not apply: ``import kolibri`` runs ``set_env()``, which defaults ``DJANGO_SETTINGS_MODULE`` to ``settings.base`` (``.github/workflows/tox.yml``, ``kolibri/__init__.py``).
+- ``test_morango_integration.py`` skips unless ``INTEGRATION_TEST`` is set; ``make test-morango-integ`` sets it locally, and in CI only ``morango_integration.yml`` does, weekly and on PRs to ``develop`` or ``release-*`` touching ``pyproject.toml``, ``uv.lock``, the workflow itself or ``kolibri/core/auth/**/*.py`` (``Makefile``, ``.github/workflows/morango_integration.yml``).
+- A ``.sql``-only change skips tox.yml's Python jobs; run ``test_schema_ddl.py``, ``test_channel_import.py``, ``test_enumerate_channel.py`` and ``utils/test_source_db.py`` under ``kolibri/core/content/test/`` locally (``.github/workflows/tox.yml``).
+- Test a learner-only device's sync pull with ``receive_single_user_sync`` (``kolibri/core/auth/test/helpers.py``).
+- Postgres locally: ``docker compose up postgres`` on host port 15432 with the ``postgres`` extra; every worktree shares that server and its ``test`` database (``docker-compose.yml``, ``pyproject.toml``, ``kolibri/deployment/default/settings/base.py``).
+
 References
 ----------
 
