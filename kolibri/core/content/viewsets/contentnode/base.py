@@ -16,12 +16,12 @@ from rest_framework.serializers import Serializer
 from kolibri.core.api import ReadOnlyValuesViewset
 from kolibri.core.api import ValuesMethodField
 from kolibri.core.content import models
-from kolibri.core.content.utils.cache import public_metadata_allows_unlisted
 from kolibri.core.content.utils.cache import public_metadata_cache
 from kolibri.core.content.utils.cache import remote_metadata_cache
 from kolibri.core.content.utils.cache import REMOTE_URL_PARAM
 from kolibri.core.content.utils.languages import build_base_language_labels
 from kolibri.core.content.utils.paths import get_local_content_storage_file_url
+from kolibri.core.device.utils import allow_peer_unlisted_channel_import
 from kolibri.core.query import SQSum
 from kolibri.core.serializers import KolibriModelSerializer
 from kolibri.core.serializers import SplitTextField
@@ -400,12 +400,12 @@ class ContentNodeViewset(InternalContentNodeMixin, RemoteMixin, ReadOnlyValuesVi
         return Response(self.serialize(queryset))
 
 
-def filter_public_channel_nodes(queryset, request):
+def filter_public_channel_nodes(queryset):
     # Unlisted channels are hidden from the peer channel list unless unlisted
     # import is allowed, so hide their nodes from the content endpoints too —
     # otherwise a search surfaces resources from channels the peer cannot browse.
     # Mirrors the channel visibility of PublicChannelMetadataViewSet.
-    if public_metadata_allows_unlisted(request):
+    if allow_peer_unlisted_channel_import():
         return queryset
     return queryset.filter(
         channel_id__in=models.ChannelMetadata.objects.filter(public=True).values("id")
@@ -417,4 +417,4 @@ class PublicContentNodeViewSet(BaseContentNodeMixin, ReadOnlyValuesViewset):
     pagination_class = PublicContentNodePagination
 
     def get_queryset(self):
-        return filter_public_channel_nodes(super().get_queryset(), self.request)
+        return filter_public_channel_nodes(super().get_queryset())

@@ -26,17 +26,8 @@ def get_cache_key(*args, **kwargs):
     return str(ContentCacheKey.get_cache_key())
 
 
-def public_metadata_allows_unlisted(request):
-    if request is None:
-        return allow_peer_unlisted_channel_import()
-    # Keep the cache key and queryset consistent if sharing changes mid-request.
-    if not hasattr(request, "_public_metadata_allows_unlisted"):
-        request._public_metadata_allows_unlisted = allow_peer_unlisted_channel_import()
-    return request._public_metadata_allows_unlisted
-
-
-def get_public_cache_key(request, *args, **kwargs):
-    return f"{get_cache_key()}:{public_metadata_allows_unlisted(request)}"
+def get_public_cache_key(*args, **kwargs):
+    return f"{get_cache_key()}:{allow_peer_unlisted_channel_import()}"
 
 
 def get_course_ids():

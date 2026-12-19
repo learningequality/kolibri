@@ -21,11 +21,11 @@ from rest_framework.serializers import PrimaryKeyRelatedField
 from kolibri.core.api import ReadOnlyValuesViewset
 from kolibri.core.api import ValuesMethodField
 from kolibri.core.content import models
-from kolibri.core.content.utils.cache import public_metadata_allows_unlisted
 from kolibri.core.content.utils.cache import public_metadata_cache
 from kolibri.core.content.utils.cache import remote_metadata_cache
 from kolibri.core.content.utils.languages import expand_base_language_codes
 from kolibri.core.content.viewsets.contentnode.filters import CharInFilter
+from kolibri.core.device.utils import allow_peer_unlisted_channel_import
 from kolibri.core.serializers import DateTimeTzField
 from kolibri.core.serializers import KolibriModelSerializer
 from kolibri.core.serializers import SplitTextField
@@ -223,6 +223,6 @@ class ChannelMetadataViewSet(BaseChannelMetadataMixin, RemoteViewSet):
 class PublicChannelMetadataViewSet(BaseChannelMetadataMixin, ReadOnlyValuesViewset):
     def get_queryset(self):
         queryset = super().get_queryset()
-        if public_metadata_allows_unlisted(self.request):
+        if allow_peer_unlisted_channel_import():
             return queryset
         return queryset.filter(public=True)

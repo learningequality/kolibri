@@ -2952,7 +2952,7 @@ class ContentNodeAPITestCase(ContentNodeAPIBase, APITestCase):
         self.assertEqual(len(response.data), 1)
 
     @mock.patch(
-        "kolibri.core.content.utils.cache.allow_peer_unlisted_channel_import",
+        "kolibri.core.content.viewsets.contentnode.base.allow_peer_unlisted_channel_import",
         return_value=True,
     )
     def test_publiccontentnode_list_includes_unlisted_when_allowed(self, _mock):

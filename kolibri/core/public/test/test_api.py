@@ -3,6 +3,7 @@ import time
 import uuid
 from unittest import mock
 
+from django.conf import settings
 from django.core.cache import cache
 from django.test import override_settings
 from django.urls import reverse
@@ -33,9 +34,6 @@ from kolibri.core.content.models import LocalFile
 from kolibri.core.content.test.helpers import CHANNEL_METADATA_FIELDS
 from kolibri.core.content.utils.annotation import set_channel_metadata_fields
 from kolibri.core.content.utils.paths import get_channel_lookup_url
-from kolibri.core.content.viewsets.channel_metadata import PublicChannelMetadataViewSet
-from kolibri.core.content.viewsets.contentnode.base import PublicContentNodeViewSet
-from kolibri.core.content.viewsets.contentnode.tree import PublicContentNodeTreeViewSet
 from kolibri.core.device.models import DeviceSettings
 from kolibri.core.device.models import SyncQueue
 from kolibri.core.device.models import SyncQueueStatus
@@ -111,14 +109,14 @@ def create_mini_channel(channel_id, channel_name="channel", root_lang="en"):
 
 @override_settings(
     CACHES={
+        **settings.CACHES,
         "default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"},
-        "process_cache": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"},
     }
 )
 class PublicMetadataCacheTestCase(APITestCase):
     @classmethod
     def setUpTestData(cls):
-        setup_device()
+        provision_device()
         Language.objects.create(id="en", lang_code="en")
         cls.channel_id = uuid.uuid4().hex
         channel = create_mini_channel(
@@ -131,11 +129,8 @@ class PublicMetadataCacheTestCase(APITestCase):
         cache.clear()
         self.addCleanup(cache.clear)
 
-    def _set_unlisted_sharing(self, allowed):
-        set_device_settings(allow_peer_unlisted_channel_import=allowed)
-
     def _assert_sharing_change_refreshes_cache(self, initially_allowed):
-        self._set_unlisted_sharing(initially_allowed)
+        set_device_settings(allow_peer_unlisted_channel_import=initially_allowed)
         tree_url = reverse(
             "kolibri:core:publiccontentnode_tree-detail", args=[self.root_id]
         )
@@ -162,7 +157,7 @@ class PublicMetadataCacheTestCase(APITestCase):
         for url, response in zip(urls, responses):
             assert_visibility(url, response, initially_allowed)
 
-        self._set_unlisted_sharing(not initially_allowed)
+        set_device_settings(allow_peer_unlisted_channel_import=not initially_allowed)
 
         for url, previous in zip(urls, responses):
             with self.subTest(url=url):
@@ -177,48 +172,6 @@ class PublicMetadataCacheTestCase(APITestCase):
 
     def test_disabling_sharing_refreshes_public_metadata_cache(self):
         self._assert_sharing_change_refreshes_cache(True)
-
-    def test_sharing_change_during_request_does_not_poison_cache(self):
-        endpoints = (
-            (
-                PublicChannelMetadataViewSet,
-                reverse("kolibri:core:publicchannel-list") + "?available=true",
-                status.HTTP_200_OK,
-            ),
-            (
-                PublicContentNodeViewSet,
-                reverse("kolibri:core:publiccontentnode-list")
-                + f"?channel_id={self.channel_id}",
-                status.HTTP_200_OK,
-            ),
-            (
-                PublicContentNodeTreeViewSet,
-                reverse(
-                    "kolibri:core:publiccontentnode_tree-detail", args=[self.root_id]
-                ),
-                status.HTTP_404_NOT_FOUND,
-            ),
-        )
-        for viewset, url, hidden_status in endpoints:
-            with self.subTest(url=url):
-                self._set_unlisted_sharing(False)
-                get_queryset = viewset.get_queryset
-
-                def enable_sharing(view, get_queryset=get_queryset):
-                    self._set_unlisted_sharing(True)
-                    return get_queryset(view)
-
-                # Enable sharing after the request has calculated its cache key.
-                with mock.patch.object(
-                    viewset, "get_queryset", autospec=True, side_effect=enable_sharing
-                ):
-                    in_flight = self.client.get(url)
-
-                self._set_unlisted_sharing(False)
-                for response in (in_flight, self.client.get(url)):
-                    self.assertEqual(response.status_code, hidden_status)
-                    if hidden_status == status.HTTP_200_OK:
-                        self.assertEqual(response.json(), [])
 
     def test_peer_channel_list_revalidates_old_etag_after_sharing_changes(self):
         peer = self.client_class()
@@ -237,7 +190,9 @@ class PublicMetadataCacheTestCase(APITestCase):
         with mock.patch.object(NetworkClient, "build_for_address", return_value=client):
             for initially_allowed in (False, True):
                 with self.subTest(initially_allowed=initially_allowed):
-                    self._set_unlisted_sharing(initially_allowed)
+                    set_device_settings(
+                        allow_peer_unlisted_channel_import=initially_allowed
+                    )
                     initial = self.client.get(url, params)
                     self.assertEqual(initial.status_code, status.HTTP_200_OK)
                     self.assertEqual(bool(initial.json()), initially_allowed)
@@ -257,7 +212,9 @@ class PublicMetadataCacheTestCase(APITestCase):
                         unchanged.status_code, status.HTTP_304_NOT_MODIFIED
                     )
 
-                    self._set_unlisted_sharing(not initially_allowed)
+                    set_device_settings(
+                        allow_peer_unlisted_channel_import=not initially_allowed
+                    )
                     refreshed = self.client.get(url, params)
                     self.assertEqual(
                         client.get.call_args[1]["headers"]["If-None-Match"],
