@@ -3,6 +3,8 @@ import logging
 import socket
 import time
 import uuid
+from itertools import accumulate
+from itertools import takewhile
 
 from magicbus.base import Bus
 from magicbus.plugins import SimplePlugin
@@ -20,6 +22,8 @@ TRUE = "TRUE"
 FALSE = "FALSE"
 DEFAULT_PORT = 8080
 SERVICE_TTL = 60
+# zeroconf-py2compat packs each TXT entry's length into a single byte
+TXT_ENTRY_MAX_BYTES = 255
 
 EVENT_REGISTER_INSTANCE = (
     "register_instance"  # our local instance is registered on the network
@@ -48,6 +52,21 @@ INSTANCE_EVENTS = [
 ]
 
 logger = logging.getLogger(__name__)
+
+
+def _dumped_bytes(val):
+    return len(json.dumps(val, ensure_ascii=False).encode("utf-8"))
+
+
+def _dump_txt_value(key, val):
+    if isinstance(val, str):
+        budget = (
+            TXT_ENTRY_MAX_BYTES - len(f"{key}=".encode("utf-8")) - _dumped_bytes("")
+        )
+        char_costs = (_dumped_bytes(char) - _dumped_bytes("") for char in val)
+        fitting = takewhile(lambda total: total <= budget, accumulate(char_costs))
+        val = val[: sum(1 for _ in fitting)]
+    return json.dumps(val, ensure_ascii=False)
 
 
 class KolibriInstance:
@@ -157,8 +176,8 @@ class KolibriInstance:
                 # TODO: No longer json.dumps at all here - but this will require making the zeroconf
                 # info backwards incompatible with older versions of Kolibri
                 val = TRUE if val else FALSE
-            properties[key] = json.dumps(val)
-        properties["prefix"] = json.dumps(self.prefix)
+            properties[key] = _dump_txt_value(key, val)
+        properties["prefix"] = json.dumps(self.prefix, ensure_ascii=False)
 
         # convert to format Zeroconf wants
         address = socket.inet_aton(self.ip) if self.ip else None
