@@ -37,6 +37,10 @@ class DateTimeTzField(DateTimeField):
             self.fail("overflow")
 
 
+def split_text(value):
+    return value.split(",") if value else []
+
+
 class SplitTextField(CharField):
     def __init__(self, **kwargs):
         # ValuesViewset substitutes default for a NULL column rather than
@@ -45,7 +49,7 @@ class SplitTextField(CharField):
         super().__init__(**kwargs)
 
     def to_representation(self, value):
-        return value.split(",") if value else []
+        return split_text(value)
 
 
 class UniqueListField(ListField):

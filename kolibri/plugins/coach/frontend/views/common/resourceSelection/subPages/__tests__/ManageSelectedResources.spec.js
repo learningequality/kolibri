@@ -1,19 +1,9 @@
-import Vue from 'vue';
 import { render } from '@testing-library/vue';
 import '@testing-library/jest-dom';
 import LearningActivities from 'kolibri-constants/labels/LearningActivities';
+import '../../../../../__tests__/utils/stubKIcon';
 import ManageSelectedResources from '../ManageSelectedResources.vue';
 import { SelectionTarget } from '../../contants.js';
-
-// Stub only the design system's leaf KIcon (registered globally by KThemePlugin), so
-// LearningActivityIcon's own array-vs-single-activity icon logic still runs for real -
-// a test that mocked LearningActivityIcon itself would still pass if that logic broke.
-Vue.component('KIcon', {
-  props: ['icon'],
-  render(h) {
-    return h('span', { attrs: { 'data-icon': this.icon } });
-  },
-});
 
 const routes = [{ path: '/test', name: 'test' }];
 

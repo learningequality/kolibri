@@ -44,7 +44,17 @@
               :key="tableRow.node_id"
             >
               <td>
-                <KLabeledIcon :icon="tableRow.kind">
+                <KLabeledIcon>
+                  <template #icon>
+                    <KIcon
+                      v-if="tableRow.missing"
+                      icon="warning"
+                    />
+                    <LearningActivityIcon
+                      v-else
+                      :kind="tableRow.learning_activities || []"
+                    />
+                  </template>
                   <KRouterLink
                     v-if="showLink(tableRow)"
                     :text="tableRow.title"
@@ -85,6 +95,7 @@
   import usePageTitle from 'kolibri/composables/usePageTitle';
   import commonCoreStrings from 'kolibri/uiText/commonCoreStrings';
   import MissingResourceAlert from 'kolibri-common/components/MissingResourceAlert';
+  import LearningActivityIcon from 'kolibri-common/components/ResourceDisplayAndSearch/LearningActivityIcon';
   import { pageLoading } from 'kolibri-common/composables/usePageLoading';
   import commonCoach from '../../common';
   import CoachAppBarPage from '../../CoachAppBarPage';
@@ -100,6 +111,7 @@
     name: 'LessonLearnerPage',
     components: {
       CoachAppBarPage,
+      LearningActivityIcon,
       MissingResourceAlert,
       ReportsControls,
       ReportsResourcesStats,

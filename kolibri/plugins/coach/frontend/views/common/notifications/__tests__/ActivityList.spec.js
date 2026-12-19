@@ -1,6 +1,7 @@
 import { render, screen, fireEvent } from '@testing-library/vue';
 import { selectKSelectOption } from 'testUtils'; // eslint-disable-line
 import { coreStrings } from 'kolibri/uiText/commonCoreStrings';
+import { LearningActivities } from 'kolibri/constants';
 import { coachStrings } from '../../commonCoachStrings';
 import { PageNames } from '../../../../constants';
 import { nStrings } from '../notificationStrings';
@@ -8,6 +9,10 @@ import makeStore from '../../../../__tests__/utils/makeStore';
 import ActivityList from '../ActivityList';
 
 const PROGRESS_TYPE = 'Progress type';
+const RESOURCE_TYPE = 'Resource type';
+const WATCH = coreStrings.$tr('watch');
+const EXPLORE = coreStrings.$tr('explore');
+const CREATE = coreStrings.$tr('create');
 const STARTED = coachStrings.$tr('startedLabel');
 const COMPLETED = coreStrings.$tr('completedLabel');
 const NO_ACTIVITY = 'No activity in this classroom';
@@ -28,13 +33,35 @@ const makeNotification = (id, overrides = {}) => ({
   lesson_id: 'lesson_1',
   object: 'Lesson',
   event: 'Started',
-  resource: { type: 'video' },
+  resource: { type: 'video', learning_activities: [] },
   assignment: { name: `Lesson ${id}`, type: 'Lesson' },
   collection: { name: 'Class', type: 'classroom', id: 'classroom_id_test' },
   learnerSummary: { firstUserId: `learner_${id}`, firstUserName: `Learner ${id}`, total: 1 },
   assignment_collections: [],
   ...overrides,
 });
+
+const makeResourceNotification = (id, learningActivities) =>
+  makeNotification(id, {
+    object: 'Resource',
+    course_session_id: 'course_session_1',
+    classroom_id: 'classroom_id_test',
+    resource: { name: `Resource ${id}`, type: 'video', learning_activities: learningActivities },
+  });
+
+const resourceCardName = id =>
+  nStrings.$tr('individualStarted', { learnerName: `Learner ${id}`, itemName: `Resource ${id}` });
+
+async function openSelect(label) {
+  await fireEvent.click(
+    screen.getByText(label, { selector: '.ui-select-label-text' }).closest('.ui-select-label'),
+  );
+}
+
+const optionFor = async label =>
+  (await screen.findByText(label, { selector: '.ui-select-option-basic' })).closest(
+    '.ui-select-option',
+  );
 
 function renderComponent({ notifications = [], moreResults = false, props = {} } = {}) {
   const fetchMore = jest.fn(() => Promise.resolve(moreResults));
@@ -117,17 +144,54 @@ describe('ActivityList', () => {
     renderComponent({ notifications: [makeNotification('1')] });
     await global.flushPromises();
 
-    await fireEvent.click(
-      screen
-        .getByText(PROGRESS_TYPE, { selector: '.ui-select-label-text' })
-        .closest('.ui-select-label'),
-    );
+    await openSelect(PROGRESS_TYPE);
 
-    const optionFor = async label =>
-      (await screen.findByText(label, { selector: '.ui-select-option-basic' })).closest(
-        '.ui-select-option',
-      );
     expect(await optionFor(STARTED)).not.toHaveClass('is-disabled');
     expect(await optionFor(COMPLETED)).toHaveClass('is-disabled');
+  });
+
+  describe('resource type filter', () => {
+    function renderResourceNotifications() {
+      renderComponent({
+        notifications: [
+          makeResourceNotification('1', [LearningActivities.WATCH]),
+          makeResourceNotification('2', [LearningActivities.WATCH, LearningActivities.EXPLORE]),
+          makeResourceNotification('3', [LearningActivities.READ]),
+          makeNotification('4'),
+        ],
+      });
+      return Promise.all(
+        ['1', '2', '3'].map(id => screen.findByRole('link', { name: resourceCardName(id) })),
+      );
+    }
+
+    it('shows every notification whose resource has the chosen activity', async () => {
+      const [watchCard, watchExploreCard, readCard] = await renderResourceNotifications();
+
+      await selectKSelectOption(RESOURCE_TYPE, WATCH);
+
+      expect(watchCard).toBeVisible();
+      expect(watchExploreCard).toBeVisible();
+      expect(readCard).not.toBeVisible();
+    });
+
+    it("matches an activity that is not the resource's first", async () => {
+      const [watchCard, watchExploreCard, readCard] = await renderResourceNotifications();
+
+      await selectKSelectOption(RESOURCE_TYPE, EXPLORE);
+
+      expect(watchCard).not.toBeVisible();
+      expect(watchExploreCard).toBeVisible();
+      expect(readCard).not.toBeVisible();
+    });
+
+    it('disables activities that no notification has', async () => {
+      await renderResourceNotifications();
+
+      await openSelect(RESOURCE_TYPE);
+
+      expect(await optionFor(EXPLORE)).not.toHaveClass('is-disabled');
+      expect(await optionFor(CREATE)).toHaveClass('is-disabled');
+    });
   });
 });
