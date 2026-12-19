@@ -285,6 +285,7 @@ dependencies {
 	implementation 'androidx.multidex:multidex:2.0.1'
 	implementation 'androidx.webkit:webkit:1.12.1'
 	implementation 'com.google.android.play:age-signals:0.0.6'
+	implementation 'com.google.android.material:material:1.12.0'
 
 	testImplementation 'junit:junit:4.13.2'
 	testImplementation 'org.robolectric:robolectric:4.18.1'
