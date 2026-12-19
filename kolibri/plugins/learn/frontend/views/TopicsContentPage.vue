@@ -243,7 +243,7 @@
         ]).then(
           ([fetchedContent]) => {
             if (shouldResolve()) {
-              const currentChannel = channelsMap[fetchedContent.channel_id];
+              const currentChannel = get(channelsMap)[fetchedContent.channel_id];
               if (!currentChannel) {
                 router.replace({ name: PageNames.CONTENT_UNAVAILABLE });
                 return;

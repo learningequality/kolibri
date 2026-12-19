@@ -1,3 +1,4 @@
+import { ref } from 'vue';
 import { shallowMount, createLocalVue } from '@vue/test-utils';
 import { render, screen } from '@testing-library/vue';
 import flushPromises from 'flush-promises';
@@ -119,14 +120,14 @@ describe('TopicsContentPage', () => {
     // reset back to defaults
     useChannels.mockImplementation(() =>
       useChannelsMock({
-        channelsMap: {
+        channelsMap: ref({
           [CHANNEL_ID]: {
             id: CHANNEL_ID,
             name: 'test channel',
             root: 'test root',
             thumbnail: 'test thumbnail',
           },
-        },
+        }),
       }),
     );
   });

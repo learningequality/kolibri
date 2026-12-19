@@ -39,14 +39,14 @@
           }"
         >
           <LibrarySearchBar
-            v-if="!isLocalLibraryEmpty || deviceId"
+            v-if="isSearchable"
             ref="searchBar"
             data-testid="library-search-bar"
             :deviceId="deviceId"
           />
 
           <HorizontalFilterPills
-            v-if="!rootNodesLoading && (!isLocalLibraryEmpty || deviceId)"
+            v-if="!rootNodesLoading && isSearchable"
             data-testid="horizontal-filter-pills"
             @openFilters="showFilterModal = true"
             @focusLost="focusSearchBar"
@@ -71,14 +71,19 @@
         >
           <div>
             <h1
-              v-if="!isLocalLibraryEmpty || hasNetworkLibraries"
+              v-if="!isLocalLibraryEmpty || hasNetworkLibraries || isLanguageFilterEmpty"
               id="library-channels-heading"
               class="channels-label"
             >
               {{ channelsLabel }}
             </h1>
+            <LanguageFilterEmptyMessage
+              v-if="isLanguageFilterEmpty"
+              context="channels"
+              :showAllLanguages="showAllLanguages"
+            />
             <p
-              v-if="isLocalLibraryEmpty && hasNetworkLibraries"
+              v-else-if="isLocalLibraryEmpty && hasNetworkLibraries"
               data-testid="nothing-in-lib-label"
               class="nothing-in-lib-label"
             >
@@ -185,8 +190,10 @@
 <script>
 
   import { get, set, useSessionStorage } from '@vueuse/core';
+  import isEmpty from 'lodash/isEmpty';
+  import isEqual from 'lodash/isEqual';
 
-  import { ref, watch } from 'vue';
+  import { onBeforeUnmount, ref, watch } from 'vue';
   import { useRouter } from 'vue-router/composables';
   import useKResponsiveWindow from 'kolibri-design-system/lib/composables/useKResponsiveWindow';
   import pluginData from 'kolibri-plugin-data';
@@ -195,12 +202,10 @@
   import useNav from 'kolibri/composables/useNav';
   import usePageTitle from 'kolibri/composables/usePageTitle';
   import { handleApiError, clearError } from 'kolibri/utils/appError';
-  import samePageCheckGenerator from 'kolibri-common/utils/samePageCheckGenerator';
   import ContentNodeResource from 'kolibri-common/apiResources/ContentNodeResource';
   import { mapState } from 'vuex';
   import checkMeteredConnection from 'kolibri-common/utils/checkMeteredConnection';
   import LearningActivityChip from 'kolibri-common/components/ResourceDisplayAndSearch/LearningActivityChip.vue';
-  import { searchKeys } from 'kolibri-common/composables/useBaseSearch';
   import SidePanelModal from 'kolibri-common/components/SidePanelModal';
   import useChannels from 'kolibri-common/composables/useChannels';
   import TooltipTour from 'kolibri/components/onboarding/TooltipTour';
@@ -220,8 +225,10 @@
     StudioNotAllowedError,
   } from '../../composables/useDevices';
   import useSearch from '../../composables/useSearch';
+  import useLanguageFilter from '../../composables/useLanguageFilter';
   import useLearnerResources from '../../composables/useLearnerResources';
   import BrowseResourceMetadata from '../BrowseResourceMetadata';
+  import LanguageFilterEmptyMessage from '../LanguageFilterEmptyMessage';
   import commonLearnStrings, { learnStrings } from '../commonLearnStrings';
   import ChannelCardGroupGrid from '../ChannelCardGroupGrid';
   import SearchResultsGrid from '../SearchResultsGrid';
@@ -254,6 +261,7 @@
       TooltipTour,
       LibrarySearchBar,
       HorizontalFilterPills,
+      LanguageFilterEmptyMessage,
     },
     mixins: [commonLearnStrings, commonCoreStrings],
     setup(props) {
@@ -274,35 +282,48 @@
         moreLoading,
         results,
         more,
-        search,
         searchMore,
-        currentRoute,
       } = useSearch(null, { announceResults: true });
-      search();
+      const { deviceName } = currentDeviceData();
       const { fetchResumableContentNodes } = useLearnerResources();
 
       const { topBarHeight } = useNav();
       const { canAddDownloads, canDownloadExternally } = useCoreLearn();
       const { currentCardViewStyle } = useCardViewStyle();
       const { back } = useContentLink();
-      const { deviceName } = currentDeviceData();
       const { fetchChannels } = useChannels();
+      const { baseLanguages, baseLanguageFilterParams, setLanguagePreference } =
+        useLanguageFilter();
 
       const rootNodes = ref([]);
+      const isLanguageFilterEmpty = ref(false);
       const rootNodesLoading = ref(false);
+      let rootNodesStale = true;
+      let requestedLanguageFilterParams = null;
 
-      function _showChannels(channels, baseurl) {
+      let libraryRequestId = 0;
+      onBeforeUnmount(() => {
+        libraryRequestId++;
+      });
+
+      function _showChannels(channels, baseurl, isCurrentRequest, isLanguageFiltered) {
         if (get(isUserLoggedIn) && !baseurl) {
           fetchResumableContentNodes();
         }
-        const shouldResolve = samePageCheckGenerator();
         return ContentNodeResource.list({
           parent__isnull: true,
           include_coach_content: get(hasRole),
           baseurl,
         }).then(
           channelCollection => {
-            if (shouldResolve()) {
+            if (isCurrentRequest()) {
+              const isEmptiedByFilter =
+                isLanguageFiltered && !channels.length && channelCollection.length > 0;
+              if (!channels.length && baseurl && !isEmptiedByFilter) {
+                router.replace({ name: PageNames.LIBRARY });
+                return;
+              }
+              set(isLanguageFilterEmpty, isEmptiedByFilter);
               // we want them to be in the same order as the channels list
               set(
                 rootNodes,
@@ -322,83 +343,124 @@
                   .filter(Boolean),
               );
 
-              pageLoading.value = false;
-              clearError();
-              store.commit('SET_PAGE_NAME', PageNames.LIBRARY);
-              set(rootNodesLoading, false);
+              _finishLibraryLoad({ stale: false });
             }
           },
           error => {
-            pageLoading.value = false;
-            if (shouldResolve()) {
-              handleApiError({ error, reloadOnReconnect: true });
+            if (!isCurrentRequest()) {
+              return;
             }
+            pageLoading.value = false;
+            handleApiError({ error, reloadOnReconnect: true });
             set(rootNodesLoading, false);
           },
         );
       }
 
-      function _showLibrary(baseurl) {
-        const shouldResolve = samePageCheckGenerator();
-        return fetchChannels({ baseurl })
+      function _showLibraryError(error) {
+        pageLoading.value = false;
+        handleApiError({ error, reloadOnReconnect: true, shouldThrow: false });
+        set(rootNodesLoading, false);
+      }
+
+      function _finishLibraryLoad({ stale }) {
+        rootNodesStale = stale;
+        pageLoading.value = false;
+        clearError();
+        store.commit('SET_PAGE_NAME', PageNames.LIBRARY);
+        set(rootNodesLoading, false);
+      }
+
+      function _showLibrary(baseurl, shouldResolve) {
+        const languageFilterParams = get(baseLanguageFilterParams);
+        requestedLanguageFilterParams = languageFilterParams;
+        const isLanguageFiltered = !isEmpty(languageFilterParams);
+        return fetchChannels({
+          baseurl,
+          include_coach_content: get(hasRole),
+          ...languageFilterParams,
+        })
           .then(channels => {
-            if (!channels.length && baseurl) {
+            if (!shouldResolve()) {
+              return;
+            }
+            if (!channels.length && baseurl && !isLanguageFiltered) {
               router.replace({ name: PageNames.LIBRARY });
               return;
             }
 
-            const query = currentRoute().query;
-
-            if (searchKeys.some(key => query[key])) {
+            if (get(displayingSearchResults)) {
               // If currently on a route with search terms
               // just finish early and let the component handle loading
-              pageLoading.value = false;
-              clearError();
-              store.commit('SET_PAGE_NAME', PageNames.LIBRARY);
-              set(rootNodesLoading, false);
+              _finishLibraryLoad({ stale: true });
               return Promise.resolve();
             }
-            return _showChannels(channels, baseurl);
+            return _showChannels(channels, baseurl, shouldResolve, isLanguageFiltered);
           })
           .catch(error => {
-            pageLoading.value = false;
             if (shouldResolve()) {
-              handleApiError({ error, reloadOnReconnect: true, shouldThrow: false });
+              _showLibraryError(error);
             }
-            set(rootNodesLoading, false);
           });
       }
 
       function showLibrary() {
+        const requestId = ++libraryRequestId;
+        const shouldResolve = () => requestId === libraryRequestId;
         set(rootNodesLoading, true);
         pageLoading.value = true;
         if (props.deviceId) {
-          return setCurrentDevice(props.deviceId)
-            .then(device => {
+          return setCurrentDevice(props.deviceId).then(
+            device => {
               const baseurl = device.base_url;
               // _showLibrary should unset the rootNodesLoading
-              return _showLibrary(baseurl);
-            })
-            .catch(error => {
+              return _showLibrary(baseurl, shouldResolve);
+            },
+            error => {
+              if (!shouldResolve()) {
+                return;
+              }
               if (error === StudioNotAllowedError) {
                 router.replace({ name: PageNames.LIBRARY });
                 return;
               }
-              return Promise.reject(error);
-            });
+              _showLibraryError(error);
+            },
+          );
         }
-        return _showLibrary();
+        return _showLibrary(undefined, shouldResolve);
       }
 
-      watch(() => props.deviceId, showLibrary);
+      // baseLanguageFilterParams also changes when a peer's device record loads, which
+      // showLibrary already waits for.
+      watch([() => props.deviceId, baseLanguages], ([deviceId], [oldDeviceId]) => {
+        if (deviceId === oldDeviceId) {
+          if (isEqual(get(baseLanguageFilterParams), requestedLanguageFilterParams)) {
+            return;
+          }
+          if (get(displayingSearchResults)) {
+            libraryRequestId++;
+            _finishLibraryLoad({ stale: true });
+            return;
+          }
+        }
+        showLibrary();
+      });
 
       watch(displayingSearchResults, () => {
-        if (!displayingSearchResults.value && !rootNodes.value.length) {
+        if (!displayingSearchResults.value && rootNodesStale && !rootNodesLoading.value) {
           showLibrary();
         }
       });
 
       showLibrary();
+
+      const searchBar = ref(null);
+
+      function showAllLanguages() {
+        setLanguagePreference('');
+        get(searchBar).focus();
+      }
 
       return {
         allowDownloadOnMeteredConnection,
@@ -417,6 +479,9 @@
         back,
         rootNodesLoading,
         rootNodes,
+        isLanguageFilterEmpty,
+        searchBar,
+        showAllLanguages,
         pageLoading,
         isUserLoggedIn,
         hasRole,
@@ -447,6 +512,9 @@
       };
     },
     computed: {
+      isSearchable() {
+        return !this.isLocalLibraryEmpty || this.isLanguageFilterEmpty || Boolean(this.deviceId);
+      },
       hasNetworkLibraries() {
         return this.isNetworkLibraryAvailable && !this.isLoadingNetworkLibraries;
       },
