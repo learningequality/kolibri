@@ -113,8 +113,15 @@ jest.mock('../../../store', () => ({
   __esModule: true,
   default: {
     dispatch: jest.fn(),
+    state: {
+      coachNotifications: {
+        notifications: [],
+        notificationsClassroomId: null,
+      },
+    },
     getters: {
       'classSummary/getGroupNamesForLearner': () => [],
+      'coachNotifications/maxNotificationTimestamp': 0,
     },
   },
 }));

@@ -53,8 +53,10 @@ describe('coachNotifications store module', () => {
     expect(store.state.coachNotifications.currentClassroomId).toBe('class-A');
     expect(store.state.coachNotifications.notificationsClassroomId).toBe('class-A');
 
-    // Simulate navigating to class list where stopPolling may or may not run,
-    // then opening class B.
+    // Visit class list where stopPolling clears the active poller
+    await store.dispatch('coachNotifications/stopPolling');
+    expect(store.state.coachNotifications.poller).toBeNull();
+
     await store.dispatch('coachNotifications/fetchNotificationsForClass', 'class-B');
     expect(store.state.coachNotifications.currentClassroomId).toBe('class-B');
     expect(store.state.coachNotifications.notificationsClassroomId).toBe('class-B');
@@ -84,5 +86,38 @@ describe('coachNotifications store module', () => {
     expect(notificationsResource.list).toHaveBeenCalledWith(
       expect.objectContaining({ classroom_id: 'class-C' }),
     );
+  });
+
+  it('ignores stale poll results that resolve after switching to another class', async () => {
+    const store = makeStore();
+
+    await store.dispatch('coachNotifications/fetchNotificationsForClass', 'class-A');
+
+    let resolveStalePoll;
+    notificationsResource.list.mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          resolveStalePoll = resolve;
+        }),
+    );
+
+    // Trigger poll for class A (in flight)
+    jest.advanceTimersByTime(2000);
+
+    // Switch to class B before class A's poll resolves
+    notificationsResource.list.mockResolvedValueOnce({
+      results: [{ id: 10, timestamp: '2024-01-01T09:00:00Z' }],
+      coaches_polling: 1,
+    });
+    await store.dispatch('coachNotifications/fetchNotificationsForClass', 'class-B');
+
+    // Stale class A poll resolves with a newer timestamp
+    resolveStalePoll({
+      results: [{ id: 2, timestamp: '2024-01-01T12:00:00Z' }],
+      coaches_polling: 1,
+    });
+    await global.flushPromises();
+
+    expect(store.state.coachNotifications.notifications.map(n => n.id)).toEqual([10]);
   });
 });

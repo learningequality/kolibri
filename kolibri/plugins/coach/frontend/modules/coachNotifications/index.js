@@ -56,6 +56,9 @@ export default {
       return notificationsResource
         .list({ classroom_id: classroomId })
         .then(data => {
+          if (classroomId !== store.state.currentClassroomId) {
+            return;
+          }
           store.commit('SET_NOTIFICATIONS', { notifications: data.results, classroomId });
           if (!store.state.poller) {
             store.dispatch('startingPolling', { coachesPolling: data.coaches_polling });
@@ -63,6 +66,9 @@ export default {
           store.dispatch('checkEmptySummarizedNotifications');
         })
         .catch(() => {
+          if (classroomId !== store.state.currentClassroomId) {
+            return;
+          }
           if (!store.state.poller) {
             store.dispatch('startingPolling', { coachesPolling: 0 });
           }
@@ -83,13 +89,21 @@ export default {
       return notificationsResource
         .list(params)
         .then(data => {
-          if (data.results.length > 0) {
+          if (!store.state.currentClassroomId) {
+            store.commit('SET_POLLER', null);
+            return;
+          }
+          if (classroomId === store.state.currentClassroomId && data.results.length > 0) {
             store.commit('INSERT_NOTIFICATIONS', data.results);
             store.dispatch('classSummary/updateWithNotifications', data.results, { root: true });
           }
           store.dispatch('startingPolling', { coachesPolling: data.coaches_polling });
         })
         .catch(() => {
+          if (!store.state.currentClassroomId) {
+            store.commit('SET_POLLER', null);
+            return;
+          }
           store.dispatch('startingPolling', { coachesPolling: 0 });
         });
     },

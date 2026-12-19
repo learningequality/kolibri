@@ -1,4 +1,4 @@
-import { nextTick, reactive } from 'vue';
+import { nextTick, reactive, ref } from 'vue';
 import useNotificationRefresh from '../useNotificationRefresh';
 
 function makeStore(initialNotifications = [], classroomId = 'class-1') {
@@ -36,12 +36,30 @@ describe('useNotificationRefresh', () => {
     expect(refetch).toHaveBeenCalledTimes(1);
   });
 
-  it('does not call refetch when no newer notification matches isRelevant, and advances baseline', async () => {
+  it('fires once when several matching notifications arrive in one batch', async () => {
     const store = makeStore([
       { id: 1, course_session_id: 'session-1', timestamp: '2024-01-01T10:00:00Z' },
     ]);
     const refetch = jest.fn();
     useNotificationRefresh(store, n => n.course_session_id === 'session-1', refetch);
+
+    store.state.coachNotifications.notifications = [
+      { id: 3, course_session_id: 'session-1', timestamp: '2024-01-01T10:02:00Z' },
+      { id: 2, course_session_id: 'session-1', timestamp: '2024-01-01T10:01:00Z' },
+      ...store.state.coachNotifications.notifications,
+    ];
+    await nextTick();
+
+    expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not call refetch when no newer notification matches isRelevant, and advances baseline', async () => {
+    const store = makeStore([
+      { id: 1, course_session_id: 'session-1', timestamp: '2024-01-01T10:00:00Z' },
+    ]);
+    const sessionId = ref('session-1');
+    const refetch = jest.fn();
+    useNotificationRefresh(store, n => n.course_session_id === sessionId.value, refetch);
 
     store.state.coachNotifications.notifications = [
       { id: 2, course_session_id: 'other-session', timestamp: '2024-01-01T10:01:00Z' },
@@ -51,10 +69,11 @@ describe('useNotificationRefresh', () => {
 
     expect(refetch).not.toHaveBeenCalled();
 
-    // A subsequent non-matching notification at a newer timestamp also does not refetch,
-    // and the earlier non-matching notification is not re-evaluated.
+    // Even if the predicate now matches id 2, the baseline has already moved past
+    // 10:01, so a newer non-matching notification does not trigger a refetch.
+    sessionId.value = 'other-session';
     store.state.coachNotifications.notifications = [
-      { id: 3, course_session_id: 'other-session', timestamp: '2024-01-01T10:02:00Z' },
+      { id: 3, course_session_id: 'session-1', timestamp: '2024-01-01T10:02:00Z' },
       ...store.state.coachNotifications.notifications,
     ];
     await nextTick();
