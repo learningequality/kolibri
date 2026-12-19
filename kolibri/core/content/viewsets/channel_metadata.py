@@ -68,7 +68,7 @@ class ChannelMetadataFilter(FilterSet):
             )
         )
 
-        return queryset.filter(contains_exercise=True)
+        return queryset.filter(contains_exercise=value)
 
     def filter_include_coach_content(self, queryset, name, value):
         return queryset

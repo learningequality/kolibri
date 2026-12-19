@@ -1818,14 +1818,26 @@ class ContentNodeAPITestCase(ContentNodeAPIBase, APITestCase):
             id="63acff41781543828861ade41dbdd7ff",
             name="no exercise channel metadata",
             root=no_exercise_channel,
+            public=True,
         )
         no_filter_response = self.client.get(reverse("kolibri:core:channel-list"))
         self.assertEqual(len(no_filter_response.data), 2)
-        with_filter_response = self.client.get(
-            reverse("kolibri:core:channel-list"), {"contains_exercise": True}
-        )
-        self.assertEqual(len(with_filter_response.data), 1)
-        self.assertEqual(with_filter_response.data[0]["name"], "testing")
+
+        for prefix in ("", "public"):
+            for filter_name in ("contains_exercise", "has_exercise"):
+                for value, expected_name in (
+                    ("true", "testing"),
+                    ("false", "no exercise channel metadata"),
+                ):
+                    params = {filter_name: value}
+                    with self.subTest(prefix=prefix, params=params):
+                        response = self.client.get(
+                            reverse(f"kolibri:core:{prefix}channel-list"), params
+                        )
+                        self.assertEqual(response.status_code, 200)
+                        self.assertEqual(
+                            {item["name"] for item in response.data}, {expected_name}
+                        )
 
     def test_channelmetadata_filter_options(self):
         response = self.client.get(

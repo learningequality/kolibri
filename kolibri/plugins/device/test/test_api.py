@@ -4,6 +4,7 @@ from unittest import mock
 
 from django.db.models import Q
 from django.urls import reverse
+from le_utils.constants import content_kinds
 
 import kolibri.plugins.device.viewsets.device
 from kolibri.core.auth.models import FacilityUser
@@ -160,6 +161,56 @@ class DeviceChannelMetadataAPITestCase(APITestCase):
     def setUp(self):
         self.facility, self.superuser = setup_device()
         self.client.login(username=self.superuser.username, password=DUMMY_PASSWORD)
+
+    def test_channelmetadata_contains_exercise_filter_false(self):
+        exercise_channel_id = uuid.uuid4().hex
+        exercise_root = ContentNode.objects.create(
+            pk=uuid.uuid4().hex,
+            channel_id=exercise_channel_id,
+            content_id=uuid.uuid4().hex,
+            kind=content_kinds.TOPIC,
+            title="exercise channel",
+            available=True,
+        )
+        exercise_channel = ChannelMetadata.objects.create(
+            id=exercise_channel_id,
+            name="exercise channel",
+            root=exercise_root,
+        )
+        ContentNode.objects.create(
+            pk=uuid.uuid4().hex,
+            channel_id=exercise_channel_id,
+            content_id=uuid.uuid4().hex,
+            kind=content_kinds.EXERCISE,
+            title="exercise",
+            parent=exercise_root,
+            available=True,
+        )
+
+        no_exercise_channel_id = uuid.uuid4().hex
+        no_exercise_root = ContentNode.objects.create(
+            pk=uuid.uuid4().hex,
+            channel_id=no_exercise_channel_id,
+            content_id=uuid.uuid4().hex,
+            kind=content_kinds.TOPIC,
+            title="no exercise channel",
+            available=True,
+        )
+        no_exercise_channel = ChannelMetadata.objects.create(
+            id=no_exercise_channel_id,
+            name="no exercise channel",
+            root=no_exercise_root,
+        )
+
+        response = self.client.get(
+            reverse("kolibri:kolibri.plugins.device:device_channel-list"),
+            {"contains_exercise": "false"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        returned_ids = {item["id"] for item in response.data}
+        self.assertIn(no_exercise_channel.id, returned_ids)
+        self.assertNotIn(exercise_channel.id, returned_ids)
 
     def test_channelmetadata_resource_info(self):
         ChannelMetadata.objects.all().update(total_resource_count=4, published_size=0)
