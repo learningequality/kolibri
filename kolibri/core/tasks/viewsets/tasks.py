@@ -47,7 +47,7 @@ class TasksViewSet(viewsets.GenericViewSet):
 
     def handle_exception(self, exc):
         if isinstance(exc, JobNotFound):
-            exc = NotFound(str(exc) or "Job not found")
+            exc = NotFound("Job not found")
         return super().handle_exception(exc)
 
     def get_queryset(self):
