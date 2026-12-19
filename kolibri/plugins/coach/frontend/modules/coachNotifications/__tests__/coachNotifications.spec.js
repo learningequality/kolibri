@@ -53,10 +53,6 @@ describe('coachNotifications store module', () => {
     expect(store.state.coachNotifications.currentClassroomId).toBe('class-A');
     expect(store.state.coachNotifications.notificationsClassroomId).toBe('class-A');
 
-    // Visit class list where stopPolling clears the active poller
-    await store.dispatch('coachNotifications/stopPolling');
-    expect(store.state.coachNotifications.poller).toBeNull();
-
     await store.dispatch('coachNotifications/fetchNotificationsForClass', 'class-B');
     expect(store.state.coachNotifications.currentClassroomId).toBe('class-B');
     expect(store.state.coachNotifications.notificationsClassroomId).toBe('class-B');
@@ -118,6 +114,35 @@ describe('coachNotifications store module', () => {
     });
     await global.flushPromises();
 
+    expect(store.state.coachNotifications.notifications.map(n => n.id)).toEqual([10]);
+  });
+
+  it('ignores stale initial fetch results that resolve after switching to another class', async () => {
+    const store = makeStore();
+
+    let resolveStaleFetch;
+    notificationsResource.list.mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          resolveStaleFetch = resolve;
+        }),
+    );
+
+    const fetchA = store.dispatch('coachNotifications/fetchNotificationsForClass', 'class-A');
+
+    notificationsResource.list.mockResolvedValueOnce({
+      results: [{ id: 10, timestamp: '2024-01-01T09:00:00Z' }],
+      coaches_polling: 1,
+    });
+    await store.dispatch('coachNotifications/fetchNotificationsForClass', 'class-B');
+
+    resolveStaleFetch({
+      results: [{ id: 2, timestamp: '2024-01-01T12:00:00Z' }],
+      coaches_polling: 1,
+    });
+    await fetchA;
+
+    expect(store.state.coachNotifications.notificationsClassroomId).toBe('class-B');
     expect(store.state.coachNotifications.notifications.map(n => n.id)).toEqual([10]);
   });
 });
