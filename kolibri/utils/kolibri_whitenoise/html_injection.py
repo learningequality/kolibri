@@ -1,27 +1,5 @@
 import codecs
-import html
 import re
-
-from le_utils.constants.file_formats import BLOOMD
-from le_utils.constants.file_formats import BLOOMPUB
-from le_utils.constants.file_formats import H5P
-from le_utils.constants.file_formats import HTML5
-from le_utils.constants.file_formats import HTML5_ARTICLE
-from le_utils.constants.file_formats import PERSEUS
-
-
-def add_security_headers(environ, headers):
-    headers["Access-Control-Allow-Origin"] = "*"
-    headers["Access-Control-Allow-Methods"] = "GET, OPTIONS"
-    requested_headers = environ.get("HTTP_ACCESS_CONTROL_REQUEST_HEADERS", "")
-    if requested_headers:
-        headers["Access-Control-Allow-Headers"] = requested_headers
-    # restrict CSP to only allow resources to be loaded from self, to prevent info leakage
-    # (e.g. via passing user info out as GET parameters to an attacker's server), or inadvertent data usage
-    headers["Content-Security-Policy"] = (
-        "default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob:"
-    )
-
 
 # This is also included in kolibri/plugins/h5p_viewer/h5p_build/h5p.html
 # and kolibri/plugins/bloompub_viewer/bloom_build/bloomplayer.htm
@@ -156,31 +134,6 @@ def _insertion_offset(content):
     return max(offset, _protected_prescan_end(charset_metas))
 
 
-def normalize_entry_path(embedded_filepath):
-    # Sometimes due to URL concatenation, we get URLs with double-slashes in them, like //path/to/file.html.
-    # the zipped_filename and embedded_filepath are defined by the capturing groups of path_regex below.
-    # If the embedded_filepath contains a leading slash because of an input URL like:
-    # /zipcontent/filename.zip//file.html
-    # then the embedded_filepath will have a value of "/file.html"
-    # we detect this leading slash in embedded_filepath and remove it.
-    if embedded_filepath.startswith("/"):
-        embedded_filepath = embedded_filepath[1:]
-    # Any double-slashes later in the URL will be present as double-slashes, such as:
-    # /zipcontent/filename.zip/path//file.html
-    # giving an embedded_filepath value of "path//file.html"
-    # Normalize the path by converting double-slashes occurring later in the path to a single slash.
-    # This would change our example embedded_filepath to "path/file.html" which will resolve properly.
-    embedded_filepath = embedded_filepath.replace("//", "/")
-    # if no path, or a directory, is being referenced, look for an index.html file
-    if not embedded_filepath or embedded_filepath.endswith("/"):
-        embedded_filepath += "index.html"
-    return embedded_filepath
-
-
-def is_html_entry(entry):
-    return entry.lower().endswith(("html", "htm"))
-
-
 def parse_html(content):
     for bom, codec, script in _UTF16_ENCODINGS:
         if content.startswith(bom):
@@ -190,38 +143,3 @@ def parse_html(content):
             return content[:offset] + script + content[offset:]
     offset = _insertion_offset(content)
     return content[:offset] + _SCRIPT_TAG + content[offset:]
-
-
-archive_file_types = (HTML5, H5P, BLOOMPUB, BLOOMD, PERSEUS, HTML5_ARTICLE)
-archive_file_extension_match = "|".join(archive_file_types)
-
-# Allows a base url to be passed in the main
-# URL and allow relative paths within the loaded HTML5 zip file
-# to maintain the base URL reference. This means when loading
-# from remote URLs, the HTML5 zip can be incrementally loaded based on
-# the base URL, rather than having to load the entire zip file before
-# loading the HTML5 content.
-path_regex = re.compile(
-    r"/(?:(?P<base_url>(?![a-f0-9]{32}\.(?:"
-    + archive_file_extension_match
-    + r"))[^/]+)/)?(?P<zipped_filename>[a-f0-9]{32}\.(?:"
-    + archive_file_extension_match
-    + r"))/(?P<embedded_filepath>.*)"
-)
-
-ERROR_TEMPLATE = """
-<html>
-    <head>
-        <meta name="sandbox-error" content="{error}">
-    </head>
-    <body>
-    </body>
-</html>
-"""
-
-
-def error_page(error):
-    # The error string is built from untrusted input at several call sites
-    # (the request path, a peer address from the URL), so escape it before
-    # interpolating it into the HTML template.
-    return ERROR_TEMPLATE.format(error=html.escape(error, quote=True)).encode()

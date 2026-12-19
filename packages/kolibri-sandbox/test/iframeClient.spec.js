@@ -303,7 +303,7 @@ describe('Sandbox iframeClient', () => {
       });
     });
 
-    // zip_wsgi marks any zipcontent 404 with this meta, and the iframe fires load
+    // zipcontent marks any 404 with this meta, and the iframe fires load
     // for the error body like any other navigation.
     function failNavigation(iframe, message) {
       const meta = iframe.contentDocument.createElement('meta');
