@@ -332,6 +332,30 @@ class ContentManifestTestCase(TestCase):
 
         self.assertIn(path, str(context.exception))
 
+    def test_read_names_a_file_with_invalid_json(self):
+        path = self._manifest_file(b"{")
+
+        with self.assertRaises(ContentManifestParseError) as context:
+            self.content_manifest.read(path)
+
+        self.assertIn(path, str(context.exception))
+
+    def test_read_dict_rejects_malformed_structure(self):
+        for manifest_data in (
+            [],
+            "x",
+            {"channels": 5},
+            {"channels": {"id": self.the_channel_id}},
+            {"channels": [5]},
+            {"channels": ["abc"]},
+        ):
+            for validate in (False, True):
+                with self.subTest(manifest_data=manifest_data, validate=validate):
+                    with self.assertRaises(ContentManifestParseError):
+                        self.content_manifest.read_dict(
+                            manifest_data, validate=validate
+                        )
+
     def test_read_dict_with_validation_valid(self):
         self.content_manifest.read_dict(
             {

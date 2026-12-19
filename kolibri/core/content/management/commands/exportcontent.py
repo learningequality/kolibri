@@ -2,9 +2,12 @@ import logging
 
 from django.core.management.base import CommandError
 
+from kolibri.core.content.models import ChannelMetadata
 from kolibri.core.content.utils.content_manifest import ContentManifestParseError
 from kolibri.core.content.utils.resource_export import DiskChannelResourceExportManager
 from kolibri.core.tasks.management.base import AsyncCommand
+from kolibri.utils.uuids import uuid_argument
+from kolibri.utils.uuids import uuid_list_argument
 
 from ...utils import paths
 
@@ -27,8 +30,7 @@ class Command(AsyncCommand):
         parser.add_argument(
             "--node_ids",
             "-n",
-            # Split the comma separated string we get, into a list of strings
-            type=lambda x: x.split(",") if x else [],
+            type=lambda x: uuid_list_argument(x) if x else [],
             default=None,
             required=False,
             dest="node_ids",
@@ -45,14 +47,14 @@ class Command(AsyncCommand):
         """
         parser.add_argument(
             "--exclude_node_ids",
-            type=lambda x: x.split(",") if x else [],
+            type=lambda x: uuid_list_argument(x) if x else [],
             default=None,
             required=False,
             dest="exclude_node_ids",
             help=exclude_node_ids_help_text,
         )
 
-        parser.add_argument("channel_id", type=str)
+        parser.add_argument("channel_id", type=uuid_argument)
         parser.add_argument("destination", type=str)
         parser.add_argument(
             "--manifest-only",
@@ -69,6 +71,9 @@ class Command(AsyncCommand):
         node_ids = options["node_ids"]
         exclude_node_ids = options["exclude_node_ids"]
         manifest_only = options["manifest_only"]
+
+        if not ChannelMetadata.objects.filter(id=channel_id).exists():
+            raise CommandError(f"Channel {channel_id} is not on this device")
 
         manager = DiskChannelResourceExportManager(
             channel_id,

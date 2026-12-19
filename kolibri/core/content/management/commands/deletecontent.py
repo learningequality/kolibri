@@ -1,14 +1,19 @@
 import logging
 
+from django.core.management.base import CommandError
+
+from kolibri.core.content.models import ChannelMetadata
 from kolibri.core.content.utils.content_delete import delete_content
 from kolibri.core.tasks.management.base import AsyncCommand
+from kolibri.utils.uuids import uuid_argument
+from kolibri.utils.uuids import uuid_list_argument
 
 logger = logging.getLogger(__name__)
 
 
 class Command(AsyncCommand):
     def add_arguments(self, parser):
-        parser.add_argument("channel_id", type=str)
+        parser.add_argument("channel_id", type=uuid_argument)
         # However, some optional arguments apply to both groups. Add them here!
         node_ids_help_text = """
         Specify one or more node IDs to delete. Only these ContentNodes and descendants will be deleted.
@@ -20,8 +25,7 @@ class Command(AsyncCommand):
         parser.add_argument(
             "--node_ids",
             "-n",
-            # Split the comma separated string we get, into a list of strings
-            type=lambda x: x.split(","),
+            type=uuid_list_argument,
             default=[],
             required=False,
             dest="node_ids",
@@ -37,8 +41,7 @@ class Command(AsyncCommand):
         """
         parser.add_argument(
             "--exclude_node_ids",
-            # Split the comma separated string we get, into a list of string
-            type=lambda x: x.split(","),
+            type=uuid_list_argument,
             default=[],
             required=False,
             dest="exclude_node_ids",
@@ -76,6 +79,9 @@ class Command(AsyncCommand):
         force_delete = options["force_delete"]
         ignore_admin_flags = options["ignore_admin_flags"]
         update_content_requests = options["update_content_requests"]
+
+        if not ChannelMetadata.objects.filter(id=channel_id).exists():
+            raise CommandError(f"Channel {channel_id} is not on this device")
 
         delete_content(
             channel_id,
