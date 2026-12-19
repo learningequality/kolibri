@@ -499,8 +499,10 @@ class DynamicWhiteNoise(WhiteNoise):
         static_prefix=None,
         writable_locations=(0,),
         app_paths=None,
+        sandbox_dynamic_locations=False,
         **kwargs,
     ):
+        self.sandbox_dynamic_locations = sandbox_dynamic_locations
         whitenoise_settings = {
             # Use 120 seconds as the default cache time for static assets
             "max_age": 120,
@@ -509,7 +511,7 @@ class DynamicWhiteNoise(WhiteNoise):
             # these files will be cached indefinitely
             "immutable_file_test": r"((0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)|[a-f0-9]{32})",
             "autorefresh": os.environ.get("KOLIBRI_DEVELOPER_MODE", False),
-            "add_headers_function": add_headers_function,
+            "add_headers_function": self._add_headers,
         }
         kwargs.update(whitenoise_settings)
         super().__init__(application, **kwargs)
@@ -540,6 +542,19 @@ class DynamicWhiteNoise(WhiteNoise):
         if static_prefix is not None and not static_prefix.endswith("/"):
             raise ValueError("Static prefix must end in '/'")
         self.static_prefix = static_prefix
+
+    def _add_headers(self, headers, path, url):
+        add_headers_function(headers, path, url)
+        if (
+            self.sandbox_dynamic_locations
+            and self.dynamic_check is not None
+            and self.dynamic_check.match(url)
+            and not (
+                self.static_prefix is not None and url.startswith(self.static_prefix)
+            )
+        ):
+            headers["X-Content-Type-Options"] = "nosniff"
+            headers["Content-Security-Policy"] = "sandbox; default-src 'none'"
 
     def __call__(self, environ, start_response):
         path = decode_path_info(environ.get("PATH_INFO", ""))

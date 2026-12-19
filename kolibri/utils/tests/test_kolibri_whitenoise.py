@@ -499,3 +499,78 @@ def test_multipart_head_reports_full_content_length(real_static_file):
     head_length = _headers(head_resp)["Content-Length"]
     assert head_length == _headers(get_resp)["Content-Length"]
     assert int(head_length) > 0
+
+
+def test_dynamic_whitenoise_sandbox_headers_enabled(tmp_path):
+    content_dir = tmp_path / "content"
+    content_dir.mkdir()
+    content_file = content_dir / "sample.html"
+    content_file.write_text("<script>alert(1)</script>")
+
+    media_dir = tmp_path / "media"
+    media_dir.mkdir()
+    media_file = media_dir / "avatar.svg"
+    media_file.write_text("<svg></svg>")
+
+    static_dir = tmp_path / "static"
+    static_dir.mkdir()
+    static_file = static_dir / "pdf.worker.js"
+    static_file.write_text("console.log('worker');")
+
+    whitenoise = DynamicWhiteNoise(
+        MagicMock(),
+        static_prefix="/static/",
+        dynamic_locations=[
+            ("/content/", str(content_dir)),
+            ("/media/", str(media_dir)),
+        ],
+        sandbox_dynamic_locations=True,
+    )
+
+    content_static_file = whitenoise.find_and_cache_dynamic_file(
+        "/content/sample.html", None
+    )
+    content_headers = _headers(content_static_file.get_response("GET", {}))
+    assert content_headers["Accept-Ranges"] == "bytes"
+    assert content_headers["X-Content-Type-Options"] == "nosniff"
+    assert content_headers["Content-Security-Policy"] == "sandbox; default-src 'none'"
+
+    media_static_file = whitenoise.find_and_cache_dynamic_file(
+        "/media/avatar.svg", None
+    )
+    media_headers = _headers(media_static_file.get_response("GET", {}))
+    assert media_headers["Accept-Ranges"] == "bytes"
+    assert media_headers["X-Content-Type-Options"] == "nosniff"
+    assert media_headers["Content-Security-Policy"] == "sandbox; default-src 'none'"
+
+    with patch(
+        "kolibri.utils.kolibri_whitenoise.finders.find",
+        return_value=str(static_file),
+    ):
+        static_asset = whitenoise.find_and_cache_dynamic_file(
+            "/static/pdf.worker.js", None
+        )
+    static_headers = _headers(static_asset.get_response("GET", {}))
+    assert static_headers["Accept-Ranges"] == "bytes"
+    assert "Content-Security-Policy" not in static_headers
+    assert "X-Content-Type-Options" not in static_headers
+
+
+def test_dynamic_whitenoise_sandbox_headers_disabled_by_default(tmp_path):
+    content_dir = tmp_path / "content"
+    content_dir.mkdir()
+    content_file = content_dir / "sample.html"
+    content_file.write_text("<script>alert(1)</script>")
+
+    whitenoise = DynamicWhiteNoise(
+        MagicMock(),
+        dynamic_locations=[("/content/", str(content_dir))],
+    )
+
+    content_static_file = whitenoise.find_and_cache_dynamic_file(
+        "/content/sample.html", None
+    )
+    content_headers = _headers(content_static_file.get_response("GET", {}))
+    assert content_headers["Accept-Ranges"] == "bytes"
+    assert "Content-Security-Policy" not in content_headers
+    assert "X-Content-Type-Options" not in content_headers
