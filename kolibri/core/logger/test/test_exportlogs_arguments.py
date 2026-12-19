@@ -86,10 +86,10 @@ class ExportLogsArgumentsTestCase(TestCase):
             )
         self.assertFalse(os.path.exists(self.output_file))
 
-    def test_export_with_hyphenated_facility_id(self):
+    def test_export_with_uppercase_hyphenated_facility_id(self):
         self._export(
             "--facility",
-            str(uuid.UUID(self.facility.id)),
+            str(uuid.UUID(self.facility.id)).upper(),
             "--start_date",
             START_DATE,
             "--end_date",

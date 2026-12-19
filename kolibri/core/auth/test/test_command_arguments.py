@@ -3,6 +3,7 @@ from typing import ClassVar
 from unittest.mock import patch
 
 from django.core.management import call_command
+from django.core.management import load_command_class
 from django.core.management.base import CommandError
 from django.test import TestCase
 from parameterized import parameterized
@@ -27,6 +28,7 @@ class FacilityArgumentTestCase(TestCase):
             ("deleteuser", ["user"]),
             ("recreatefacility", ["--noninteractive"]),
             ("sync", ["--noninteractive"]),
+            ("sync", []),
             ("registerfacility", ["token", "--noninteractive"]),
         ]
     )
@@ -44,29 +46,23 @@ class FacilityArgumentTestCase(TestCase):
         )
         self.assertFalse(FacilityUser.objects.exists())
 
-    @patch("kolibri.core.auth.management.commands.sync.InteractiveSyncManager")
-    @patch("kolibri.core.auth.management.commands.sync.SyncManager")
-    def test_sync_rejects_malformed_facility_id_before_connecting(
-        self, sync_manager_mock, interactive_sync_manager_mock
-    ):
-        for args in (["--noninteractive"], []):
-            with self.subTest(args=args):
-                with self.assertRaisesRegex(CommandError, "'notauuid'"):
-                    call_command("sync", *args, "--facility", "notauuid")
-        sync_manager_mock.assert_not_called()
-        interactive_sync_manager_mock.assert_not_called()
-
-    @patch("kolibri.core.auth.management.commands.sync.SyncManager")
-    def test_sync_passes_hex_facility_id(self, sync_manager_mock):
-        call_command(
-            "sync",
-            "--noninteractive",
-            "--facility",
-            str(uuid.UUID(self.facility.id)).upper(),
+    @parameterized.expand(
+        [
+            ("deletefacility", []),
+            ("deleteuser", ["user"]),
+            ("recreatefacility", []),
+            ("sync", []),
+            ("registerfacility", ["token"]),
+        ]
+    )
+    def test_facility_id_is_normalized_to_hex(self, command, args):
+        parser = load_command_class("kolibri.core.auth", command).create_parser(
+            "kolibri", command
         )
-        self.assertEqual(
-            sync_manager_mock.call_args.kwargs["facility_id"], self.facility.id
+        options = parser.parse_args(
+            [*args, "--facility", str(uuid.UUID(self.facility.id)).upper()]
         )
+        self.assertEqual(options.facility, self.facility.id)
 
 
 class FullFacilitySyncArgumentsTestCase(TestCase):
