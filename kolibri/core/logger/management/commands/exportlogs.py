@@ -1,6 +1,7 @@
 import logging
 import ntpath
 import os
+from argparse import ArgumentTypeError
 
 from dateutil import parser
 from django.conf import settings
@@ -8,7 +9,6 @@ from django.core.management.base import CommandError
 from django.utils import translation
 
 from kolibri.core.auth.constants.commands_errors import FILE_WRITE_ERROR
-from kolibri.core.auth.constants.commands_errors import INVALID
 from kolibri.core.auth.constants.commands_errors import MESSAGES
 from kolibri.core.auth.constants.commands_errors import NO_FACILITY
 from kolibri.core.auth.models import Facility
@@ -19,8 +19,17 @@ from kolibri.core.logger.tasks import log_exports_cleanup
 from kolibri.core.tasks.management.base import AsyncCommand
 from kolibri.core.tasks.utils import get_current_job
 from kolibri.utils.time_utils import local_now
+from kolibri.utils.uuids import uuid_argument
 
 logger = logging.getLogger(__name__)
+
+
+def date_argument(value):
+    try:
+        parser.parse(value)
+    except (ValueError, OverflowError) as e:
+        raise ArgumentTypeError(f"'{value}' is not a valid date") from e
+    return value
 
 
 class Command(AsyncCommand):
@@ -62,7 +71,7 @@ class Command(AsyncCommand):
         parser.add_argument(
             "--facility",
             action="store",
-            type=str,
+            type=uuid_argument,
             help="Facility id to export log data from",
         )
         parser.add_argument(
@@ -76,32 +85,31 @@ class Command(AsyncCommand):
             "--start_date",
             action="store",
             dest="start_date",
-            default=None,
-            type=str,
+            required=True,
+            type=date_argument,
             help="Start date for date range selection of log files. Valid value is an ISO string formatted as YYYY-MM-DDTHH:MM:SS",
         )
         parser.add_argument(
             "--end_date",
             action="store",
             dest="end_date",
-            default=None,
-            type=str,
+            required=True,
+            type=date_argument,
             help="End date for date range selection of log files. Valid value is an ISO string formatted as YYYY-MM-DDTHH:MM:SS",
         )
 
     def get_facility(self, options):
         if options["facility"]:
-            default_facility = Facility.objects.get(pk=options["facility"])
+            try:
+                default_facility = Facility.objects.get(pk=options["facility"])
+            except Facility.DoesNotExist as e:
+                raise CommandError(
+                    f"Facility {options['facility']} does not exist"
+                ) from e
         else:
             default_facility = Facility.get_default_facility()
 
         return default_facility
-
-    def validate_date(self, date_str):
-        try:
-            return bool(parser.parse(date_str))
-        except ValueError:
-            return False
 
     def handle_async(self, *args, **options):
         # set language for the translation of the messages
@@ -124,12 +132,6 @@ class Command(AsyncCommand):
         facility = self.get_facility(options)
         if not facility:
             self.overall_error = str(MESSAGES[NO_FACILITY])
-
-        elif start_date is not None and not self.validate_date(start_date):
-            self.overall_error = str(MESSAGES[INVALID]).format("start_date")
-
-        elif end_date is not None and not self.validate_date(end_date):
-            self.overall_error = str(MESSAGES[INVALID]).format("end_date")
 
         else:
             log_type = options["log_type"]

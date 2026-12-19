@@ -11,6 +11,7 @@ from requests.models import Response
 from kolibri.core.analytics.models import PingbackStatus
 from kolibri.core.analytics.tasks import _ping
 from kolibri.core.analytics.tasks import DEFAULT_PING_CHECKRATE
+from kolibri.core.analytics.tasks import DEFAULT_PING_INTERVAL
 from kolibri.core.analytics.tasks import DEFAULT_SERVER_URL
 from kolibri.core.analytics.tasks import PingAtStartup
 from kolibri.core.analytics.utils import ping_once
@@ -140,3 +141,23 @@ class PingCommandTestCase(BaseDeviceSetupMixin, TestCase):
             call_command("ping", once=True)
         after = local_now()
         assert before <= PingbackStatus.objects.get().last_succeeded <= after
+
+    @mock.patch("kolibri.core.analytics.management.commands.ping.schedule_ping")
+    def test_schedule_uses_default_rates(self, schedule_ping_mock):
+        call_command("ping")
+        schedule_ping_mock.assert_called_once_with(
+            DEFAULT_SERVER_URL, DEFAULT_PING_CHECKRATE, DEFAULT_PING_INTERVAL
+        )
+
+    @mock.patch("kolibri.core.analytics.management.commands.ping.schedule_ping")
+    def test_schedule_uses_given_rates(self, schedule_ping_mock):
+        call_command("ping", "--interval", "5", "--checkrate", "0.5")
+        schedule_ping_mock.assert_called_once_with(DEFAULT_SERVER_URL, 0.5, 5.0)
+
+    @mock.patch("kolibri.core.analytics.management.commands.ping.schedule_ping")
+    def test_non_numeric_rate_is_rejected(self, schedule_ping_mock):
+        for option in ("--interval", "--checkrate"):
+            with self.subTest(option=option):
+                with self.assertRaisesRegex(CommandError, f"argument {option}: .*abc"):
+                    call_command("ping", option, "abc")
+        schedule_ping_mock.assert_not_called()

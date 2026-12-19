@@ -21,12 +21,16 @@ class Command(BaseCommand):
             "--interval",
             action="store",
             dest="interval",
+            type=float,
+            default=DEFAULT_PING_INTERVAL,
             help="Number of minutes to wait after a successful ping before the next ping.",
         )
         parser.add_argument(
             "--checkrate",
             action="store",
             dest="checkrate",
+            type=float,
+            default=DEFAULT_PING_CHECKRATE,
             help="Number of minutes to wait between failed ping attempts.",
         )
         parser.add_argument(
@@ -43,8 +47,8 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options):
-        interval = float(options.get("interval") or DEFAULT_PING_INTERVAL)
-        checkrate = float(options.get("checkrate") or DEFAULT_PING_CHECKRATE)
+        interval = options["interval"]
+        checkrate = options["checkrate"]
         server = options.get("server") or DEFAULT_SERVER_URL
         once = options.get("once") or False
 
