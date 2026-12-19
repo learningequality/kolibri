@@ -55,10 +55,16 @@ const CMITimeSpan = {
   },
   convertFromSeconds(seconds) {
     const format = value => (value < 10 ? '0' + value : value);
-    // Round seconds to two decimal places
-    const s = Math.round((seconds % 60) * 100) / 100;
-    const m = Math.floor((seconds % 3600) / 60);
-    const h = Math.floor(seconds / 3600);
+    
+    const wholeHundredths = Math.floor(seconds * 100);
+    // Compare the midpoint in seconds so scaling cannot round a tie down.
+    const midpoint = (wholeHundredths + 0.5) / 100;
+    const hundredths = seconds >= midpoint ? wholeHundredths + 1 : wholeHundredths;
+
+    const s = (hundredths % 6000) / 100;
+    const m = Math.floor((hundredths % 360000) / 6000);
+    const h = Math.floor(hundredths / 360000);
+
     // CMITimeSpan has a limit of 4 digits for hours, so return ''
     // here for safety if the number is too large
     if (h >= 10000) {
