@@ -20,9 +20,9 @@ function mapNestedWidgets(widgetInfo, widgetCallback) {
   if (type === 'graded-group' && options) {
     return { ...widgetInfo, options: mapHint(options, widgetCallback) };
   }
-  if (type === 'graded-group-set' && options?.gradedGroups) {
-    const gradedGroups = options.gradedGroups.map(group =>
-      mapHint(mapWidgets(group, widgetCallback), widgetCallback),
+  if (type === 'graded-group-set' && Array.isArray(options?.gradedGroups)) {
+    const gradedGroups = options.gradedGroups.map(
+      group => group && mapHint(mapWidgets(group, widgetCallback), widgetCallback),
     );
     return { ...widgetInfo, options: { ...options, gradedGroups } };
   }
@@ -48,7 +48,7 @@ function mapItemWidgets(item, widgetCallback) {
   return {
     ...item,
     question: mapRenderer(item.question),
-    ...(item.hints && { hints: item.hints.map(mapRenderer) }),
+    ...(Array.isArray(item.hints) && { hints: item.hints.map(mapRenderer) }),
   };
 }
 

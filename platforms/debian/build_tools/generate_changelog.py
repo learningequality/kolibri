@@ -434,15 +434,15 @@ def main(
     package=DEFAULT_PACKAGE,
 ):
     """Update debian/changelog from GitHub releases and top-level CHANGELOG."""
-    with open(debian_changelog_path) as f:
+    with open(debian_changelog_path, encoding="utf-8") as f:
         existing_content = f.read()
 
-    with open(version_path) as f:
+    with open(version_path, encoding="utf-8") as f:
         build_version = f.read().strip()
 
     packaging_changelog = ""
     if os.path.exists(packaging_changelog_path):
-        with open(packaging_changelog_path) as f:
+        with open(packaging_changelog_path, encoding="utf-8") as f:
             packaging_changelog = f.read()
 
     latest_existing = parse_existing_changelog(existing_content)
@@ -456,7 +456,7 @@ def main(
         package=package,
     )
 
-    with open(debian_changelog_path, "w") as f:
+    with open(debian_changelog_path, "w", encoding="utf-8") as f:
         f.write(updated)
 
 
@@ -497,7 +497,7 @@ def cli(argv=None):
     )
     args = parser.parse_args(argv)
     if args.print_debian_version:
-        with open(args.version_file) as f:
+        with open(args.version_file, encoding="utf-8") as f:
             sys.stdout.write(version_to_debian(f.read().strip()) + "\n")
         return
     main(

@@ -6,6 +6,7 @@ from django.test import override_settings
 from django.urls import reverse
 from django.utils.timezone import now
 from le_utils.constants import content_kinds
+from parameterized import parameterized
 from rest_framework import status
 
 from kolibri.core import error_constants
@@ -15,6 +16,8 @@ from kolibri.core.auth.models import Facility
 from kolibri.core.auth.models import FacilityUser
 from kolibri.core.auth.models import LearnerGroup
 from kolibri.core.auth.models import Membership
+from kolibri.core.auth.test.helpers import create_collections_outside_classroom
+from kolibri.core.auth.test.helpers import create_superuser
 from kolibri.core.auth.test.helpers import KolibriAPITestCase as APITestCase
 from kolibri.core.auth.test.helpers import provision_device
 from kolibri.core.exams.constants import MAX_QUESTIONS_PER_QUIZ_SECTION
@@ -212,11 +215,11 @@ class BaseExamTest:
     def test_logged_in_admin_exam_create_with_assignments(self):
         self.login_as_admin()
         exam = self.make_basic_exam()
-        exam["assignments"] = [self.facility.id]
+        exam["assignments"] = [self.classroom.id]
         response = self.post_new_exam(exam)
         exam_id = response.data["id"]
         self.assertEqual(response.status_code, 201)
-        self.assertAssignmentCollections(exam_id, self.facility)
+        self.assertAssignmentCollections(exam_id, self.classroom)
 
     def test_logged_in_admin_exam_create_with_learner_assignments(self):
         self.login_as_admin()
@@ -246,7 +249,7 @@ class BaseExamTest:
     def test_logged_in_admin_exam_update_no_assignments(self):
         self.login_as_admin()
         exam = self.make_basic_exam()
-        exam["assignments"] = [self.facility.id]
+        exam["assignments"] = [self.classroom.id]
         post_response = self.post_new_exam(exam)
         exam_id = post_response.data["id"]
         exam["assignments"] = []
@@ -259,7 +262,7 @@ class BaseExamTest:
     def test_logged_in_admin_exam_update_different_assignments(self):
         self.login_as_admin()
         exam = self.make_basic_exam()
-        exam["assignments"] = [self.facility.id]
+        exam["assignments"] = [self.classroom.id]
         post_response = self.post_new_exam(exam)
         exam_id = post_response.data["id"]
         group = LearnerGroup.objects.create(name="test", parent=self.classroom)
@@ -273,7 +276,7 @@ class BaseExamTest:
     def test_logged_in_admin_exam_update_additional_assignments(self):
         self.login_as_admin()
         exam = self.make_basic_exam()
-        exam["assignments"] = [self.facility.id]
+        exam["assignments"] = [self.classroom.id]
         post_response = self.post_new_exam(exam)
         exam_id = post_response.data["id"]
         group = LearnerGroup.objects.create(name="test", parent=self.classroom)
@@ -282,7 +285,7 @@ class BaseExamTest:
             exam_id, {"assignments": exam["assignments"]}
         )
         self.assertEqual(patch_response.status_code, 200)
-        self.assertAssignmentCollections(exam_id, group, self.facility)
+        self.assertAssignmentCollections(exam_id, group, self.classroom)
 
     def assertNotAssigned(self, exam_id, collection):
         if self.draft:
@@ -382,6 +385,48 @@ class BaseExamTest:
         response = self.post_new_exam(exam)
         self.assertEqual(response.status_code, 400)
         self.assertExamNotExist(title=exam["title"])
+
+    def assertExamAssignmentRefused(self, collection, exam_collection=None):
+        exam = self.make_basic_exam()
+        exam["collection"] = (exam_collection or self.classroom).id
+        exam["assignments"] = [collection.id]
+        response = self.post_new_exam(exam)
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data[0]["metadata"]["field"], "assignments")
+        self.assertExamNotExist(title=exam["title"])
+
+    def test_logged_in_admin_exam_create_with_assignment_outside_classroom(self):
+        self.login_as_admin()
+        for name, collection in create_collections_outside_classroom(
+            self.facility
+        ).items():
+            with self.subTest(name):
+                self.assertExamAssignmentRefused(collection)
+
+    def test_logged_in_admin_facility_exam_assignments_refused(self):
+        self.login_as_admin()
+        for collection in (self.facility, self.classroom):
+            with self.subTest(collection.name):
+                self.assertExamAssignmentRefused(collection, self.facility)
+
+    def test_logged_in_admin_exam_update_with_assignment_outside_classroom(self):
+        self.login_as_admin()
+        for name, collection in create_collections_outside_classroom(
+            self.facility
+        ).items():
+            with self.subTest(name):
+                response = self.patch_updated_exam(
+                    self.exam.id, {"assignments": [collection.id]}
+                )
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.data[0]["metadata"]["field"], "assignments")
+                self.assertNotAssigned(self.exam.id, collection)
+
+    def test_superuser_exam_create_with_other_facility_classroom_assignment(self):
+        self.login_as(create_superuser(self.facility))
+        other_facility = Facility.objects.create(name="Other")
+        other_classroom = Classroom.objects.create(name="Other", parent=other_facility)
+        self.assertExamAssignmentRefused(other_classroom)
 
     def test_logged_in_user_exam_no_create(self):
         self.login_as_learner()
@@ -580,13 +625,14 @@ class BaseExamTest:
             "seed",
             "collection",
             "question_count",
-            "creator",
             "data_model_version",
             "learners_see_fixed_order",
             "instant_report_visibility",
             "date_created",
         ]:
             self.assertIn(field, response.data)
+
+        self.assertNotIn("creator", response.data)
 
     def test_anonymous_user_retrieve_exam_not_found(self):
         response = self.get_exam_detail(self.exam.id)
@@ -623,18 +669,47 @@ class BaseExamTest:
         self.assertEqual(response.data["id"], self.exam.id)
 
     def test_classroom_coach_can_create_exam(self):
-        self.login_as(self.create_classroom_coach())
-        response = self.post_new_exam(self.make_basic_exam())
+        coach = self.create_classroom_coach()
+        self.login_as(coach)
+        payload = self.make_basic_exam()
+        payload["creator"] = self.admin.id
+        response = self.post_new_exam(payload)
         self.assertEqual(response.status_code, 201)
         self.assertEqual(response.data["title"], "Exam")
         self.assertExamExists(id=response.data["id"])
+        self.assertEqual(
+            self.class_object.objects.get(pk=response.data["id"]).creator, coach
+        )
+        self.assertNotIn("creator", response.data)
 
-    def test_classroom_coach_can_update_exam(self):
-        self.login_as(self.create_classroom_coach())
-        response = self.patch_updated_exam(self.exam.id, {"title": "coach title"})
-        self.assertEqual(response.status_code, 200)
+    @parameterized.expand([("patch",), ("put",)])
+    def test_classroom_coach_can_update_exam(self, method):
+        creator = self.create_classroom_coach()
+        self.exam.creator = creator
+        self.exam.save()
+        other_coach = self.create_user("other_coach")
+        self.classroom.add_coach(other_coach)
+        self.login_as(other_coach)
+        response = getattr(self.client, method)(
+            reverse("kolibri:core:exam-detail", kwargs={"pk": self.exam.id}),
+            {
+                "title": "coach title",
+                "collection": self.classroom.id,
+                "assignments": [],
+                "draft": self.draft,
+                "creator": other_coach.id,
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(response.data["title"], "coach title")
         self.assertExamExists(id=self.exam.id, title="coach title")
+        self.exam.refresh_from_db()
+        self.assertEqual(self.exam.creator, creator)
+
+    def test_anonymous_cannot_create_exam(self):
+        response = self.post_new_exam(self.make_basic_exam())
+        self.assertEqual(response.status_code, 403)
 
     def test_post_exam_v2_model_fails(self):
         self.login_as_admin()
@@ -726,6 +801,51 @@ class BaseExamTest:
 
 class ExamAPITestCase(BaseExamTest, APITestCase):
     class_object = models.Exam
+
+    @parameterized.expand(
+        [
+            (method, individual)
+            for method in ("patch", "put")
+            for individual in (False, True)
+        ]
+    )
+    def test_second_coach_authors_new_assignments(self, method, individual):
+        coach = self.create_classroom_coach()
+        other_coach = self.create_user("other_coach")
+        self.classroom.add_coach(other_coach)
+        learner = self.create_classroom_learner()
+        group = LearnerGroup.objects.create(name="Group", parent=self.classroom)
+        self.login_as(coach)
+        payload = self.make_basic_exam()
+        payload.update(
+            assignments=[self.classroom.id],
+            learner_ids=[learner.id] if individual else [],
+        )
+        response = self.post_new_exam(payload)
+        self.assertEqual(response.status_code, 201, response.data)
+        exam = models.Exam.objects.get(pk=response.data["id"])
+        original_ids = list(exam.assignments.values_list("id", flat=True))
+        self.assertEqual(len(original_ids), 2 if individual else 1)
+        for assignment in exam.assignments.all():
+            self.assertEqual(assignment.assigned_by, coach)
+
+        self.login_as(other_coach)
+        payload.pop("question_sources")
+        payload.update(
+            assignments=[self.classroom.id, group.id], learner_ids=[learner.id]
+        )
+        response = getattr(self.client, method)(
+            reverse("kolibri:core:exam-detail", kwargs={"pk": exam.id}),
+            payload,
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        exam.refresh_from_db()
+        self.assertEqual(exam.creator, coach)
+        self.assertEqual(exam.assignments.count(), 3)
+        for assignment in exam.assignments.all():
+            expected_author = coach if assignment.id in original_ids else other_coach
+            self.assertEqual(assignment.assigned_by, expected_author)
 
     @override_settings(DEBUG=True)
     def test_retrieve_serializes_section_missing_optional_fields(self):
@@ -1147,13 +1267,38 @@ class ExamDraftAPITestCase(BaseExamTest, APITestCase):
         response = self.get_exam_detail(self.exam.id)
         self.assertEqual(response.status_code, 404)
 
-    def test_classroom_coach_can_publish_draft(self):
-        self.login_as(self.create_classroom_coach())
-        response = self.patch_updated_exam(self.exam.id, {"draft": False})
+    @parameterized.expand([("patch",), ("put",)])
+    def test_classroom_coach_can_publish_draft(self, method):
+        creator = self.create_classroom_coach()
+        learner = self.create_classroom_learner()
+        self.exam.creator = creator
+        self.exam.assignments = [self.classroom.id]
+        self.exam.learner_ids = [learner.id]
+        self.exam.save()
+        other_coach = self.create_user("publishing_coach")
+        self.classroom.add_coach(other_coach)
+        self.login_as(other_coach)
+        payload = {"draft": False, "creator": other_coach.id}
+        if method == "put":
+            payload.update(
+                title=self.exam.title,
+                collection=self.classroom.id,
+                assignments=[self.classroom.id],
+            )
+        response = getattr(self.client, method)(
+            reverse("kolibri:core:exam-detail", kwargs={"pk": self.exam.id}),
+            payload,
+            format="json",
+        )
         self.assertEqual(response.status_code, 200)
         self.assertFalse(response.data["draft"])
         self.assertExamNotExist(id=self.exam.id)
         self.assertTrue(models.Exam.objects.filter(id=response.data["id"]).exists())
+        exam = models.Exam.objects.get(pk=response.data["id"])
+        self.assertEqual(exam.creator, creator)
+        self.assertEqual(exam.assignments.count(), 2)
+        for assignment in exam.assignments.all():
+            self.assertEqual(assignment.assigned_by, other_coach)
 
     def test_classroom_coach_publish_draft_drops_stored_other_classroom_assignment(
         self,
@@ -1165,6 +1310,26 @@ class ExamDraftAPITestCase(BaseExamTest, APITestCase):
         response = self.patch_updated_exam(self.exam.id, {"draft": False})
         self.assertEqual(response.status_code, 200)
         super().assertAssignmentCollections(response.data["id"], self.classroom)
+
+    def test_logged_in_admin_publish_draft_drops_stored_assignments_outside_classroom(
+        self,
+    ):
+        outside = create_collections_outside_classroom(self.facility)
+        self.exam.assignments = [self.classroom.id] + [c.id for c in outside.values()]
+        self.exam.save()
+        self.login_as_admin()
+        response = self.patch_updated_exam(self.exam.id, {"draft": False})
+        self.assertEqual(response.status_code, 200)
+        super().assertAssignmentCollections(response.data["id"], self.classroom)
+
+    def test_logged_in_admin_publish_facility_draft_drops_stored_assignments(self):
+        self.exam.collection = self.facility
+        self.exam.assignments = [self.facility.id, self.classroom.id]
+        self.exam.save()
+        self.login_as_admin()
+        response = self.patch_updated_exam(self.exam.id, {"draft": False})
+        self.assertEqual(response.status_code, 200)
+        super().assertAssignmentCollections(response.data["id"])
 
     def test_publish_draft_drops_stored_adhoc_group_assignment(self):
         adhoc_group = AdHocGroup.objects.create(name="adhoc", parent=self.classroom)

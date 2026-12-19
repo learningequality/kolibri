@@ -44,7 +44,7 @@ abstract class StreamlineKolibriTask extends DefaultTask {
 	abstract ExecOperations getExecOperations()
 
 	/** Extract Kolibri tar, cleaning the output directory and stripping unnecessary packages. */
-	static void extract(File tarFile, File extractedDir, def execOps) {
+	static void extract(File tarFile, File extractedDir, Closure runProcess) {
 		println "Extracting Kolibri from ${tarFile.name}"
 
 		if (extractedDir.exists()) {
@@ -52,7 +52,7 @@ abstract class StreamlineKolibriTask extends DefaultTask {
 		}
 		extractedDir.mkdirs()
 
-		execOps.exec {
+		runProcess {
 			commandLine 'tar', 'xzf', tarFile.absolutePath,
 					'--exclude=kolibri/dist/cext/*',
 					'--exclude=kolibri/dist/ifaddr*',
@@ -69,7 +69,7 @@ abstract class StreamlineKolibriTask extends DefaultTask {
 		if (!tarFile.exists()) {
 			throw new GradleException("Kolibri tar file not found: ${tarFile}")
 		}
-		extract(tarFile, getExtractedDir().get().asFile, execOperations)
+		extract(tarFile, getExtractedDir().get().asFile) { spec -> execOperations.exec(spec) }
 	}
 }
 
@@ -79,6 +79,20 @@ tasks.register('streamlineKolibriTar', StreamlineKolibriTask) {
 	getExtractedDir().set(file('../tar/extracted'))
 	// Skip extraction when no tar is staged, so `gradle test` runs standalone.
 	onlyIf { getTarFile().isPresent() }
+}
+
+String execAtConfiguration(Closure spec) {
+	List<String> commandLine = []
+	def process = providers.exec { execSpec ->
+		execSpec.with(spec)
+		execSpec.ignoreExitValue = true
+		commandLine = execSpec.commandLine
+	}
+	def exitValue = process.result.get().exitValue
+	if (exitValue != 0) {
+		throw new GradleException("Process ${commandLine} exited with ${exitValue}:\n${process.standardError.asText.get()}")
+	}
+	return process.standardOutput.asText.get()
 }
 
 // Determine which Python to use for build scripts
@@ -96,7 +110,7 @@ def extractedKolibriDir = file('../tar/extracted')
 def tarFile = file('../tar').listFiles()?.find { it.name.endsWith('.tar.gz') && it.name.startsWith('kolibri') }
 
 if (tarFile != null && tarFile.exists() && !new File(extractedKolibriDir, 'kolibri/_version.py').exists()) {
-	StreamlineKolibriTask.extract(tarFile, extractedKolibriDir, this)
+	StreamlineKolibriTask.extract(tarFile, extractedKolibriDir) { spec -> execAtConfiguration(spec) }
 }
 
 // Calculate version name and code
@@ -109,14 +123,11 @@ if (extractedKolibriDir.exists() && extractedKolibriDir.isDirectory()) {
 				" Pre-monorepo tars lack it; run 'make stage-workspace-tar'.")
 	}
 
-	def versionOutput = new ByteArrayOutputStream()
-	exec {
+	def kolibriVersion = execAtConfiguration {
 		commandLine buildPythonExecutable,
 				file('../../../build_tools/read_kolibri_version.py').absolutePath,
 				extractedKolibriDir.absolutePath
-		standardOutput = versionOutput
-	}
-	def kolibriVersion = versionOutput.toString().trim()
+	}.trim()
 	def buildType = System.getenv("RELEASE_KEYALIAS") == "LE_RELEASE_KEY" ? "official" :
 			System.getenv("RELEASE_KEYALIAS") == "LE_DEV_KEY" ? "dev" : "debug"
 	calculatedVersionName = "${kolibriVersion}-${buildType}"
@@ -125,13 +136,10 @@ if (extractedKolibriDir.exists() && extractedKolibriDir.isDirectory()) {
 	if (buildType == "official") {
 		// Production builds: MUST use Python script to query Play Store API
 		println "Official build: getting version code from Play Store API..."
-		def output = new ByteArrayOutputStream()
-		exec {
+		calculatedVersionCode = execAtConfiguration {
 			workingDir projectDir.parent
 			commandLine 'bash', '-c', "${buildPythonExecutable} scripts/version.py"
-			standardOutput = output
-		}
-		calculatedVersionCode = output.toString().trim() as int
+		}.trim() as int
 	} else {
 		// Dev/debug builds: use timestamp-based version code
 		def buildBaseNumber = 2008998000L
@@ -275,10 +283,11 @@ dependencies {
 	implementation 'androidx.work:work-multiprocess:2.12.0'
 	implementation 'androidx.lifecycle:lifecycle-service:2.10.0'
 	implementation 'androidx.multidex:multidex:2.0.1'
+	implementation 'androidx.webkit:webkit:1.12.1'
 	implementation 'com.google.android.play:age-signals:0.0.6'
 
 	testImplementation 'junit:junit:4.13.2'
-	testImplementation 'org.robolectric:robolectric:4.16.1'
-	testImplementation 'org.mockito:mockito-core:4.11.0'
+	testImplementation 'org.robolectric:robolectric:4.18.1'
+	testImplementation 'org.mockito:mockito-core:5.25.0'
 	testImplementation 'androidx.work:work-testing:2.12.0'
 }

@@ -499,7 +499,7 @@ def build_content_db_from_frozen_schema(db_path, schema_name, data):
     """
     `data` maps a table name to a list of row dicts.
     """
-    with open(schema_ddl_path(schema_name)) as f:
+    with open(schema_ddl_path(schema_name), encoding="utf-8") as f:
         ddl = f.read()
 
     with closing(sqlite3.connect(db_path)) as conn:

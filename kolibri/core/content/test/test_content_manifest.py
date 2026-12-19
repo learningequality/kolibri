@@ -1,3 +1,5 @@
+import json
+import os
 import tempfile
 from typing import ClassVar
 from unittest.mock import patch
@@ -291,6 +293,44 @@ class ContentManifestTestCase(TestCase):
             self.content_manifest.get_channel_versions(self.the_channel_id),
             [self.the_channel_version],
         )
+
+    def _manifest_file(self, content):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        path = os.path.join(directory.name, "manifest.json")
+        with open(path, "wb") as f:
+            f.write(content)
+        return path
+
+    def test_read_accepts_a_byte_order_mark(self):
+        manifest = {
+            "channels": [
+                {
+                    "id": self.the_channel_id,
+                    "version": self.the_channel_version,
+                    "include_node_ids": [self.c1_node_id],
+                }
+            ]
+        }
+        path = self._manifest_file(json.dumps(manifest).encode("utf-8-sig"))
+
+        files_read = self.content_manifest.read(path)
+
+        self.assertEqual(files_read, [path])
+        self.assertCountEqual(
+            self.content_manifest.get_include_node_ids(
+                self.the_channel_id, self.the_channel_version
+            ),
+            [self.c1_node_id],
+        )
+
+    def test_read_names_a_file_that_is_not_utf_8(self):
+        path = self._manifest_file('{"channels": [], "note": "café"}'.encode("cp1252"))
+
+        with self.assertRaises(ContentManifestParseError) as context:
+            self.content_manifest.read(path)
+
+        self.assertIn(path, str(context.exception))
 
     def test_read_dict_with_validation_valid(self):
         self.content_manifest.read_dict(

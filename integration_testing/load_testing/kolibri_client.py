@@ -443,7 +443,7 @@ class KolibriClient:
         os.makedirs(generated_dir, exist_ok=True)
         csv_path = os.path.join(generated_dir, "users_load_test.csv")
 
-        with open(csv_path, "w", newline="") as f:
+        with open(csv_path, "w", encoding="utf-8", newline="") as f:
             f.write(csv_content)
 
         success(f"Generated CSV at: {csv_path}")

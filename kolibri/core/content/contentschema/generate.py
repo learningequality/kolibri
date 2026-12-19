@@ -55,12 +55,12 @@ def freeze_schema_version(version, connection, table_names):
     Write both frozen artifacts, and return the column map written.
     """
     table_columns = columns_for_schema(connection, table_names)
-    with open(columns.module_path(version), "w") as f:
+    with open(columns.module_path(version), "w", encoding="utf-8") as f:
         f.write(
             COLUMNS_MODULE_TEMPLATE.format(
                 version=version, columns=pformat(table_columns)
             )
         )
-    with open(schema_ddl_path(version), "w") as f:
+    with open(schema_ddl_path(version), "w", encoding="utf-8") as f:
         f.write(render_schema_ddl(connection, table_names))
     return table_columns

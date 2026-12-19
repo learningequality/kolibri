@@ -358,7 +358,7 @@ def check_cache_path_writable(cache_path):
     try:
         os.makedirs(cache_path, exist_ok=True)
         check_file = os.path.join(cache_path, "check.txt")
-        with open(check_file, "w") as f:
+        with open(check_file, "w", encoding="utf-8") as f:
             f.write("check")
         os.remove(check_file)
         return cache_path
@@ -388,7 +388,7 @@ def parse_requirements(requirements_file, cache_path):
     session = requests.Session()
 
     tasks = []
-    with open(requirements_file) as f:
+    with open(requirements_file, encoding="utf-8") as f:
         for line in f:
             char_list = line.split("==")
             if len(char_list) == 2:

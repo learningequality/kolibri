@@ -88,7 +88,9 @@ def _lock_exclusively(lock_file):
 def migration_lock():
     with ExitStack() as stack:
         try:
-            lock_file = stack.enter_context(open(MIGRATION_LOCK_FILE, "a"))
+            lock_file = stack.enter_context(
+                open(MIGRATION_LOCK_FILE, "a", encoding="utf-8")
+            )
             _lock_exclusively(lock_file)
             stack.callback(_unlock, lock_file.fileno())
         except OSError:

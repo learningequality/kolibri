@@ -4,6 +4,7 @@ from datetime import timedelta
 import pytz
 from django.urls import reverse
 from django.utils.timezone import now
+from parameterized import parameterized
 from rest_framework.test import APITestCase
 
 from kolibri.core.attendance.models import AttendanceRecord
@@ -205,6 +206,7 @@ class AttendanceSessionAPITestCase(APITestCase):
         self.assertEqual(response.status_code, 201)
         session = AttendanceSession.objects.latest("date_created")
         self.assertEqual(session.created_by, self.coach)
+        self.assertNotIn("created_by", response.data)
 
     def test_create_session_creates_nested_records(self):
         self._login(self.coach)
@@ -278,6 +280,32 @@ class AttendanceSessionAPITestCase(APITestCase):
         self.assertEqual(response.status_code, 404)
 
     # ---- UPDATE (PUT/PATCH) ----
+
+    @parameterized.expand([("patch",), ("put",)])
+    def test_second_coach_preserves_creator_when_recording_attendance(self, method):
+        session = self._create_session()
+        other_coach = FacilityUser.objects.create(
+            username="other_coach", facility=self.facility
+        )
+        self.classroom.add_coach(other_coach)
+        self.client.force_authenticate(other_coach)
+        response = getattr(self.client, method)(
+            _session_detail_url(session.id),
+            {
+                "collection": self.classroom.id,
+                "created_by": other_coach.id,
+                "attendance_records": [{"user": self.learner.id, "present": True}],
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        session.refresh_from_db()
+        self.assertEqual(session.created_by, self.coach)
+        self.assertTrue(
+            AttendanceRecord.objects.get(
+                attendance_session=session, user=self.learner
+            ).present
+        )
 
     def test_coach_can_update_session_and_upsert_records(self):
         session = self._create_session()

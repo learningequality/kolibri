@@ -2520,19 +2520,6 @@ wheels = [
 ]
 
 [[package]]
-name = "html5lib"
-version = "1.1"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "six" },
-    { name = "webencodings" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/ac/b6/b55c3f49042f1df3dcd422b7f224f939892ee94f22abcf503a9b7339eaf2/html5lib-1.1.tar.gz", hash = "sha256:b2e5b40261e20f354d198eae92afc10d750afb487ed5e50f9c4eaf07c184146f", size = 272215, upload-time = "2020-06-22T23:32:38.834Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/6c/dd/a834df6482147d48e225a49515aabc28974ad5a4ca3215c18a882565b028/html5lib-1.1-py2.py3-none-any.whl", hash = "sha256:0d78f8fde1c230e99fe37986a60526d7049ed4bf8a9fadbad5f00e22e58e041d", size = 112173, upload-time = "2020-06-22T23:32:36.781Z" },
-]
-
-[[package]]
 name = "httpcore"
 version = "1.0.9"
 source = { registry = "https://pypi.org/simple" }
@@ -3450,7 +3437,6 @@ base = [
     { name = "django-redis-cache" },
     { name = "django-sortedm2m" },
     { name = "djangorestframework" },
-    { name = "html5lib" },
     { name = "idna" },
     { name = "ifaddr" },
     { name = "importlib-metadata" },
@@ -3493,7 +3479,6 @@ dev = [
     { name = "django-sortedm2m" },
     { name = "djangorestframework" },
     { name = "drf-yasg", marker = "python_full_version >= '3.8'" },
-    { name = "html5lib" },
     { name = "idna" },
     { name = "ifaddr" },
     { name = "importlib-metadata" },
@@ -3541,7 +3526,6 @@ docs = [
     { name = "django-redis-cache" },
     { name = "django-sortedm2m" },
     { name = "djangorestframework" },
-    { name = "html5lib" },
     { name = "idna" },
     { name = "ifaddr" },
     { name = "importlib-metadata" },
@@ -3559,8 +3543,7 @@ docs = [
     { name = "requests" },
     { name = "semver" },
     { name = "sphinx", marker = "python_full_version >= '3.9'" },
-    { name = "sphinx-autobuild", version = "2024.2.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.9.*'" },
-    { name = "sphinx-autobuild", version = "2024.10.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.10'" },
+    { name = "sphinx-autobuild", marker = "python_full_version >= '3.10'" },
     { name = "sphinx-intl", marker = "python_full_version >= '3.9'" },
     { name = "sphinx-llm", extra = ["gen"], marker = "python_full_version >= '3.9'" },
     { name = "sphinx-notfound-page", marker = "python_full_version >= '3.9'" },
@@ -3584,7 +3567,6 @@ load-test = [
     { name = "django-redis-cache" },
     { name = "django-sortedm2m" },
     { name = "djangorestframework" },
-    { name = "html5lib" },
     { name = "idna" },
     { name = "ifaddr" },
     { name = "importlib-metadata" },
@@ -3628,7 +3610,6 @@ test = [
     { name = "django-redis-cache" },
     { name = "django-sortedm2m" },
     { name = "djangorestframework" },
-    { name = "html5lib" },
     { name = "idna" },
     { name = "ifaddr" },
     { name = "importlib-metadata" },
@@ -3683,7 +3664,6 @@ base = [
     { name = "django-redis-cache", specifier = "==3.0.1" },
     { name = "django-sortedm2m", specifier = "==3.1.1" },
     { name = "djangorestframework", specifier = "==3.14.0" },
-    { name = "html5lib", specifier = "==1.1" },
     { name = "idna", specifier = "==3.7" },
     { name = "ifaddr", specifier = "==0.1.7" },
     { name = "importlib-metadata", specifier = "==4.8.3" },
@@ -3722,7 +3702,6 @@ dev = [
     { name = "django-sortedm2m", specifier = "==3.1.1" },
     { name = "djangorestframework", specifier = "==3.14.0" },
     { name = "drf-yasg", marker = "python_full_version >= '3.8'", specifier = "==1.21.7" },
-    { name = "html5lib", specifier = "==1.1" },
     { name = "idna", specifier = "==3.7" },
     { name = "ifaddr", specifier = "==0.1.7" },
     { name = "importlib-metadata", specifier = "==4.8.3" },
@@ -3769,7 +3748,6 @@ docs = [
     { name = "django-redis-cache", specifier = "==3.0.1" },
     { name = "django-sortedm2m", specifier = "==3.1.1" },
     { name = "djangorestframework", specifier = "==3.14.0" },
-    { name = "html5lib", specifier = "==1.1" },
     { name = "idna", specifier = "==3.7" },
     { name = "ifaddr", specifier = "==0.1.7" },
     { name = "importlib-metadata", specifier = "==4.8.3" },
@@ -3786,7 +3764,7 @@ docs = [
     { name = "requests", specifier = "==2.27.1" },
     { name = "semver", specifier = "==2.13.0" },
     { name = "sphinx", marker = "python_full_version >= '3.9'", specifier = ">=7,<8" },
-    { name = "sphinx-autobuild", marker = "python_full_version >= '3.9'" },
+    { name = "sphinx-autobuild", marker = "python_full_version >= '3.10'" },
     { name = "sphinx-intl", marker = "python_full_version >= '3.9'" },
     { name = "sphinx-llm", extras = ["gen"], marker = "python_full_version >= '3.9'", specifier = "==1.1.0" },
     { name = "sphinx-notfound-page", marker = "python_full_version >= '3.9'" },
@@ -3810,7 +3788,6 @@ load-test = [
     { name = "django-redis-cache", specifier = "==3.0.1" },
     { name = "django-sortedm2m", specifier = "==3.1.1" },
     { name = "djangorestframework", specifier = "==3.14.0" },
-    { name = "html5lib", specifier = "==1.1" },
     { name = "idna", specifier = "==3.7" },
     { name = "ifaddr", specifier = "==0.1.7" },
     { name = "importlib-metadata", specifier = "==4.8.3" },
@@ -3848,7 +3825,6 @@ test = [
     { name = "django-redis-cache", specifier = "==3.0.1" },
     { name = "django-sortedm2m", specifier = "==3.1.1" },
     { name = "djangorestframework", specifier = "==3.14.0" },
-    { name = "html5lib", specifier = "==1.1" },
     { name = "idna", specifier = "==3.7" },
     { name = "ifaddr", specifier = "==0.1.7" },
     { name = "importlib-metadata", specifier = "==4.8.3" },
@@ -4247,18 +4223,6 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/4f/d0/a384dc4bd64ef88d864f31c61eb881faea0db037d75d6db30aa5aeacc0aa/le_utils-0.2.20.tar.gz", hash = "sha256:8dcd641eb61de88cf5081514e32ab6093e82c651ee2a5cc3aec605be4fd7db7c", size = 148937, upload-time = "2026-09-25T16:29:21.16Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/13/d7/4864821db1620b9172290b403d5e08d7ae5a17109dd80875ed2c74ec82e7/le_utils-0.2.20-py3-none-any.whl", hash = "sha256:5bb52dac7162e681da59a833709822e367902fd3257b6ba775f508c497f63bfe", size = 42027, upload-time = "2026-09-25T16:29:19.744Z" },
-]
-
-[[package]]
-name = "livereload"
-version = "2.7.1"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "tornado" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/43/6e/f2748665839812a9bbe5c75d3f983edbf3ab05fa5cd2f7c2f36fffdf65bd/livereload-2.7.1.tar.gz", hash = "sha256:3d9bf7c05673df06e32bea23b494b8d36ca6d10f7d5c3c8a6989608c09c986a9", size = 22255, upload-time = "2024-12-18T13:42:01.461Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/e4/3e/de54dc7f199e85e6ca37e2e5dae2ec3bce2151e9e28f8eb9076d71e83d56/livereload-2.7.1-py3-none-any.whl", hash = "sha256:5201740078c1b9433f4b2ba22cd2729a39b9d0ec0a2cc6b4d3df257df5ad0564", size = 22657, upload-time = "2024-12-18T13:41:56.35Z" },
 ]
 
 [[package]]
@@ -7443,42 +7407,8 @@ wheels = [
 
 [[package]]
 name = "sphinx-autobuild"
-version = "2024.2.4"
-source = { registry = "https://pypi.org/simple" }
-resolution-markers = [
-    "python_full_version >= '3.9.2' and python_full_version < '3.10' and platform_python_implementation == 'PyPy'",
-    "python_full_version >= '3.9.2' and python_full_version < '3.10' and platform_python_implementation != 'PyPy'",
-    "python_full_version > '3.9' and python_full_version < '3.9.2' and platform_python_implementation == 'PyPy'",
-    "python_full_version > '3.9' and python_full_version < '3.9.2' and platform_python_implementation != 'PyPy'",
-    "python_full_version == '3.9' and platform_python_implementation == 'PyPy'",
-    "python_full_version == '3.9' and platform_python_implementation != 'PyPy'",
-]
-dependencies = [
-    { name = "colorama" },
-    { name = "livereload" },
-    { name = "sphinx" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/06/31/47bbd8d10b673aa5abba794c4424e58b245d1c5b0d016081913555c24357/sphinx_autobuild-2024.2.4.tar.gz", hash = "sha256:cb9d2121a176d62d45471624872afc5fad7755ad662738abe400ecf4a7954303", size = 12231, upload-time = "2024-02-04T06:10:24.626Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/41/51/c9ca5639bf2a1b1437c0b0fa4e048273da0c6f1bb48be35750d74e9af404/sphinx_autobuild-2024.2.4-py3-none-any.whl", hash = "sha256:63fd87ab7505872a89aef468ce6503f65e794a195f4ae62269db3b85b72d4854", size = 9972, upload-time = "2024-02-04T06:10:22.672Z" },
-]
-
-[[package]]
-name = "sphinx-autobuild"
 version = "2024.10.3"
 source = { registry = "https://pypi.org/simple" }
-resolution-markers = [
-    "python_full_version >= '3.14' and sys_platform != 'darwin'",
-    "python_full_version >= '3.14' and sys_platform == 'darwin'",
-    "python_full_version == '3.13.*' and sys_platform != 'darwin'",
-    "python_full_version == '3.13.*' and sys_platform == 'darwin'",
-    "python_full_version == '3.12.*' and sys_platform != 'darwin'",
-    "python_full_version == '3.12.*' and sys_platform == 'darwin'",
-    "python_full_version == '3.11.*' and sys_platform != 'darwin'",
-    "python_full_version == '3.11.*' and sys_platform == 'darwin'",
-    "python_full_version == '3.10.*' and sys_platform != 'darwin'",
-    "python_full_version == '3.10.*' and sys_platform == 'darwin'",
-]
 dependencies = [
     { name = "colorama" },
     { name = "sphinx" },
@@ -7809,23 +7739,6 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/de/69/9aa0c6a505c2f80e519b43764f8b4ba93b5a0bbd2d9a9de6e2b24271b9a5/tomli-2.4.0-cp314-cp314t-win_amd64.whl", hash = "sha256:2add28aacc7425117ff6364fe9e06a183bb0251b03f986df0e78e974047571fd", size = 120504, upload-time = "2026-01-11T11:22:35.764Z" },
     { url = "https://files.pythonhosted.org/packages/b3/9f/f1668c281c58cfae01482f7114a4b88d345e4c140386241a1a24dcc9e7bc/tomli-2.4.0-cp314-cp314t-win_arm64.whl", hash = "sha256:2b1e3b80e1d5e52e40e9b924ec43d81570f0e7d09d11081b797bc4692765a3d4", size = 99561, upload-time = "2026-01-11T11:22:36.624Z" },
     { url = "https://files.pythonhosted.org/packages/23/d1/136eb2cb77520a31e1f64cbae9d33ec6df0d78bdf4160398e86eec8a8754/tomli-2.4.0-py3-none-any.whl", hash = "sha256:1f776e7d669ebceb01dee46484485f43a4048746235e683bcdffacdf1fb4785a", size = 14477, upload-time = "2026-01-11T11:22:37.446Z" },
-]
-
-[[package]]
-name = "tornado"
-version = "6.5.10"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/06/61/53d562a57b28c08eda40b258c0f975e360541943ad7c7bef897a40caafda/tornado-6.5.10.tar.gz", hash = "sha256:a6b1ccd08c04b4a06fb5aeb381be99de5ad1e5375c1785e31d78c880feb57687", size = 537910, upload-time = "2026-09-15T13:47:48.73Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/cd/5b/ff5fc58fa2427c30dea74c90053f4fc5eda1e7f3833ed3ecc7147fe2b311/tornado-6.5.10-cp39-abi3-macosx_10_9_universal2.whl", hash = "sha256:9261783640e23258694a9ff0795df430a5a7b0a651d3dd53dd0969ad6be16da7", size = 465883, upload-time = "2026-09-15T13:47:35.463Z" },
-    { url = "https://files.pythonhosted.org/packages/ad/f5/cd7be26c34a3315532f3aef5f092465da8f59c334dd439d3c14aaef16461/tornado-6.5.10-cp39-abi3-macosx_10_9_x86_64.whl", hash = "sha256:83e6cf438b106c6b3852d70960967bb1b70c87438050dca0981e4b9aa751a4c1", size = 464046, upload-time = "2026-09-15T13:47:37.178Z" },
-    { url = "https://files.pythonhosted.org/packages/60/33/df6d7d04854a58619f8349a51e3edb138324130a7562b0bb21f115bb940f/tornado-6.5.10-cp39-abi3-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl", hash = "sha256:bdf942448169e5336451d0494d7e3d81cfa726d5aa312affdc4682dd62a62f6d", size = 467096, upload-time = "2026-09-15T13:47:38.559Z" },
-    { url = "https://files.pythonhosted.org/packages/29/17/cc35dff68272d685cffd8600ffafbd8067e7d05e7348d9f80caddffbbd5f/tornado-6.5.10-cp39-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:69acca6501eed74582b76dbbceee2a91613f54728e3e418346000d7103101676", size = 468067, upload-time = "2026-09-15T13:47:40.085Z" },
-    { url = "https://files.pythonhosted.org/packages/c3/01/6e5349b4e1a53a4b4972a6716785e1fe7407f312063c3972690af8ff301b/tornado-6.5.10-cp39-abi3-musllinux_1_2_aarch64.whl", hash = "sha256:66aaa3f57d30c6e6becee83ff28055d5930ac724214bde99393eefda83d5e015", size = 467901, upload-time = "2026-09-15T13:47:41.576Z" },
-    { url = "https://files.pythonhosted.org/packages/28/5e/b4facf94370dba006819c8d304376f8b9fbec6b935b5e51bf45823a9790b/tornado-6.5.10-cp39-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:4bd192b959f9128fb99b8898148070ba4574c9589b78bce42d1851131fe85828", size = 467308, upload-time = "2026-09-15T13:47:43.145Z" },
-    { url = "https://files.pythonhosted.org/packages/56/ae/047938e828cafc8eca4c908fafb6588fee944e3af39a0af9d7b602499ae5/tornado-6.5.10-cp39-abi3-win32.whl", hash = "sha256:302eb1e0e3e159314eb591920529fdea80acca92df5510a2cec5bbd4f099ec72", size = 468387, upload-time = "2026-09-15T13:47:44.556Z" },
-    { url = "https://files.pythonhosted.org/packages/d8/d4/5901517f05affd752490f6a654ba31b7474664e8dd80bd045a00c220bd88/tornado-6.5.10-cp39-abi3-win_amd64.whl", hash = "sha256:37ae8f150cecfdbf747fc4e12f5e9a97ecd8cf1d4cdb3f119e2de84b11196918", size = 468828, upload-time = "2026-09-15T13:47:45.961Z" },
-    { url = "https://files.pythonhosted.org/packages/f3/1a/fd497f3a7f7b74bb04f4b94536b5c9f80742b5d50501fd27977652ddec16/tornado-6.5.10-cp39-abi3-win_arm64.whl", hash = "sha256:ce045d3c298fddd30e89a2777f97039d1b641eb9518ac7b26a4721903539c694", size = 467847, upload-time = "2026-09-15T13:47:47.283Z" },
 ]
 
 [[package]]
@@ -8215,15 +8128,6 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/35/a2/8e3becb46433538a38726c948d3399905a4c7cabd0df578ede5dc51f0ec2/wcwidth-0.6.0.tar.gz", hash = "sha256:cdc4e4262d6ef9a1a57e018384cbeb1208d8abbc64176027e2c2455c81313159", size = 159684, upload-time = "2026-02-06T19:19:40.919Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/68/5a/199c59e0a824a3db2b89c5d2dade7ab5f9624dbf6448dc291b46d5ec94d3/wcwidth-0.6.0-py3-none-any.whl", hash = "sha256:1a3a1e510b553315f8e146c54764f4fb6264ffad731b3d78088cdb1478ffbdad", size = 94189, upload-time = "2026-02-06T19:19:39.646Z" },
-]
-
-[[package]]
-name = "webencodings"
-version = "0.5.1"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/0b/02/ae6ceac1baeda530866a85075641cec12989bd8d31af6d5ab4a3e8c92f47/webencodings-0.5.1.tar.gz", hash = "sha256:b36a1c245f2d304965eb4e0a82848379241dc04b865afcc4aab16748587e1923", size = 9721, upload-time = "2017-04-05T20:21:34.189Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/f4/24/2a3e3df732393fed8b3ebf2ec078f05546de641fe1b667ee316ec1dcf3b7/webencodings-0.5.1-py2.py3-none-any.whl", hash = "sha256:a0af1213f3c2226497a97e2b3aa01a7e4bee4f403f95be16fc9acd2947514a78", size = 11774, upload-time = "2017-04-05T20:21:32.581Z" },
 ]
 
 [[package]]

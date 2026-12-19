@@ -256,7 +256,7 @@ class DeviceInfoTestCase(APITestCase):
     def _get_urls_with_adapters(self, adapters):
         with tempfile.TemporaryDirectory() as tmpdir:
             pid_file = os.path.join(tmpdir, "server.pid")
-            with open(pid_file, "w") as f:
+            with open(pid_file, "w", encoding="utf-8") as f:
                 f.write(f"{os.getpid()}\n8080\n8081\n0\n")
             with patch("kolibri.utils.server.PID_FILE", pid_file), patch(
                 "kolibri.utils.server.ifaddr.get_adapters", return_value=adapters
@@ -360,7 +360,7 @@ class ConnectionUrlsTestCase(APITestCase):
         tmpdir = tempfile.TemporaryDirectory()
         self.addCleanup(tmpdir.cleanup)
         self.pid_file = os.path.join(tmpdir.name, "server.pid")
-        with open(self.pid_file, "w") as f:
+        with open(self.pid_file, "w", encoding="utf-8") as f:
             f.write(f"{os.getpid()}\n8080\n8081\n0\n")
         pid_file_patch = patch("kolibri.utils.server.PID_FILE", self.pid_file)
         pid_file_patch.start()

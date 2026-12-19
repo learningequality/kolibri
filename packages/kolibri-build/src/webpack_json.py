@@ -78,11 +78,11 @@ def load_plugins_from_file(file_path):
             raise ImportError("Requests is required to import plugins from urls")
         logger.info("Downloading plugins manifest from %s", file_path)
         _, path = tempfile.mkstemp(suffix=".txt", text=True)
-        with open(path, "w") as f:
+        with open(path, "w", encoding="utf-8") as f:
             r = requests.get(file_path)
             f.write(r.content)
         file_path = path
-    with open(file_path) as f:
+    with open(file_path, encoding="utf-8") as f:
         return [plugin.strip() for plugin in f.readlines() if plugin.strip()]
 
 
@@ -233,7 +233,7 @@ def main():
 
     if args.output_file:
         logger.info("Writing webpack_json output to %s", args.output_file)
-        with open(args.output_file, "w") as f:
+        with open(args.output_file, "w", encoding="utf-8") as f:
             json.dump(result, f)
     else:
         logger.info("No output file argument; writing webpack_json output to stdout.")

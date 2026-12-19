@@ -96,7 +96,7 @@ def conditional_backup(kolibri_version, version_file_contents):
 
 def get_version():
     try:
-        with open(version_file()) as f:
+        with open(version_file(), encoding="utf-8") as f:
             version = f.read()
         return version.strip() if version else ""
     except OSError:
@@ -376,5 +376,5 @@ def update(old_version, new_version):
 
     run_upgrades(old_version, new_version)
 
-    with open(version_file(), "w") as f:
+    with open(version_file(), "w", encoding="utf-8") as f:
         f.write(kolibri.__version__)

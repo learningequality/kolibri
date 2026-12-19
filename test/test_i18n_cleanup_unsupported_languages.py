@@ -31,7 +31,7 @@ def test_prune_removes_unsupported_and_keeps_supported(tmp_path):
 def test_prune_ignores_files(tmp_path):
     locale_dir = str(tmp_path)
     _make_dirs(locale_dir, "fr_FR")
-    open(os.path.join(locale_dir, "language_info.json"), "w").close()
+    open(os.path.join(locale_dir, "language_info.json"), "w", encoding="utf-8").close()
 
     assert prune_locale_dirs(locale_dir, {"fr_FR"}) == []
     assert os.path.exists(os.path.join(locale_dir, "language_info.json"))

@@ -449,7 +449,7 @@ def provision_from_file(file_path):
         raise ValidationError(f"File {file_path} does not exist")
 
     try:
-        with open(file_path) as f:
+        with open(file_path, encoding="utf-8-sig") as f:
             options = json.load(f)
     except OSError as e:
         raise ValidationError(f"File {file_path} could not be opened") from e

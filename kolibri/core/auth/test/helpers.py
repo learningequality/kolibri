@@ -59,6 +59,17 @@ def create_superuser(facility, username="superuser"):
     return superuser
 
 
+def create_collections_outside_classroom(facility):
+    other_classroom = Classroom.objects.create(name="Other", parent=facility)
+    return {
+        "other classroom group": LearnerGroup.objects.create(
+            name="group", parent=other_classroom
+        ),
+        "other classroom": other_classroom,
+        "facility": facility,
+    }
+
+
 class KolibriAPIClient(APIClient):
     """
     Test API client that infers facility for username/password login when omitted.

@@ -301,7 +301,7 @@ def _frontend_pids():
 def _app_commit(pid):
     flatpak_info = ConfigParser()
     try:
-        with open(f"/proc/{pid}/root/.flatpak-info") as info:
+        with open(f"/proc/{pid}/root/.flatpak-info", encoding="utf-8") as info:
             flatpak_info.read_file(info)
     except OSError:
         return None
