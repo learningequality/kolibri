@@ -3,12 +3,12 @@ import time
 
 from django.core.cache import cache
 from django.utils.cache import add_never_cache_headers
-from django.utils.cache import get_conditional_response
 from django.utils.cache import patch_cache_control
 from django.utils.decorators import method_decorator
 from django.utils.encoding import force_bytes
 from django.utils.encoding import iri_to_uri
 from django.utils.http import http_date
+from django.views.decorators.cache import cache_control
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import etag
 from le_utils.constants import modalities
@@ -91,46 +91,13 @@ def metadata_cache(view_func, cache_key_func=get_cache_key):
 
 def remote_metadata_cache(view_func):
     cached_view = metadata_cache(view_func)
+    proxied_view = cache_control(max_age=0, no_cache=True, private=True)(view_func)
 
     @session_exempt
     def wrapped_view(request, *args, **kwargs):
-        if REMOTE_URL_PARAM not in request.GET:
-            return cached_view(request, *args, **kwargs)
-
-        request._cache_update_cache = False
-        url_key = hashlib.md5(
-            force_bytes(iri_to_uri(request.build_absolute_uri()))
-        ).hexdigest()
-        cache_key = f"remote_metadata:{url_key}"
-        cached_response = cache.get(cache_key)
-
-        # Revalidate the server's cached response independently of the browser's ETag.
-        client_etag = request.META.get("HTTP_IF_NONE_MATCH")
-        request.META["HTTP_IF_NONE_MATCH"] = (
-            cached_response.get("ETag", "") if cached_response is not None else ""
-        )
-        try:
-            response = view_func(request, *args, **kwargs)
-        finally:
-            if client_etag is None:
-                request.META.pop("HTTP_IF_NONE_MATCH", None)
-            else:
-                request.META["HTTP_IF_NONE_MATCH"] = client_etag
-
-        if (
-            response.status_code == status.HTTP_304_NOT_MODIFIED
-            and cached_response is not None
-        ):
-            response = cached_response
-        elif response.status_code == status.HTTP_200_OK and response.has_header("ETag"):
-            cache.set(cache_key, response.render(), timeout=3600)
-        else:
-            cache.delete(cache_key)
-
-        patch_cache_control(response, max_age=0, no_cache=True, private=True)
-        return get_conditional_response(
-            request, etag=response.get("ETag"), response=response
-        )
+        if REMOTE_URL_PARAM in request.GET:
+            return proxied_view(request, *args, **kwargs)
+        return cached_view(request, *args, **kwargs)
 
     return wrapped_view
 

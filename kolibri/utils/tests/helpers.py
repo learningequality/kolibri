@@ -59,6 +59,7 @@ class override_option(TestContextDecorator):
                 del os.environ[envvar]
             else:
                 os.environ[envvar] = value
+        _reset_options_dependent_modules()
 
 
 @contextmanager
