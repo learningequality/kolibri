@@ -75,7 +75,7 @@ describe('Html5ZipHandler', () => {
     });
 
     it('resolves when the loaded document is a sandbox error page', async () => {
-      // zip_wsgi serves a 404 body carrying this meta. Rejecting here would have the
+      // zipcontent serves a 404 body carrying this meta. Rejecting here would have the
       // sandbox report HANDLER_ERROR, and the connection-error modal is gated on
       // LOADING_ERROR - so classification has to stay with the sandbox.
       const iframe = fakeIframe('<meta name="sandbox-error" content="Not found">');

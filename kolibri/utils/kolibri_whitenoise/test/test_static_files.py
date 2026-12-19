@@ -1,10 +1,7 @@
-import os
 import re
-import tempfile
 from gzip import compress
 from gzip import GzipFile
 from http import HTTPStatus
-from io import BytesIO
 from unittest.mock import MagicMock
 from unittest.mock import mock_open
 from unittest.mock import patch
@@ -12,123 +9,18 @@ from unittest.mock import patch
 import pytest
 from whitenoise.responders import Response
 
-from kolibri.utils.kolibri_whitenoise import COMPRESSED_FILE_FOR_REGULAR_PATH
-from kolibri.utils.kolibri_whitenoise import DynamicWhiteNoise
-from kolibri.utils.kolibri_whitenoise import EndRangeStaticFile
-from kolibri.utils.kolibri_whitenoise import FileFinder
-from kolibri.utils.kolibri_whitenoise import MAX_RANGES_HEADER
-from kolibri.utils.kolibri_whitenoise import MULTIPART_MAX_RANGES
-from kolibri.utils.kolibri_whitenoise import NOT_FOUND
-from kolibri.utils.kolibri_whitenoise import SlicedFile
-from kolibri.utils.kolibri_whitenoise import StreamingStaticFile
-
-
-def test_file_finder():
-    tempdir1 = tempfile.mkdtemp()
-    tempdir2 = tempfile.mkdtemp()
-    prefix = "/test"
-    tempdir1tempfile, tempdir1tempfilepath = tempfile.mkstemp(dir=tempdir1)
-    tempdir2tempfile, tempdir2tempfilepath = tempfile.mkstemp(dir=tempdir2)
-    tempdir1tempfilename = os.path.basename(tempdir1tempfilepath)
-    tempdir2tempfilename = os.path.basename(tempdir2tempfilepath)
-    file_finder = FileFinder([(prefix, tempdir1), (prefix, tempdir2)])
-    assert tempdir1tempfilepath == file_finder.find(prefix + "/" + tempdir1tempfilename)
-    assert tempdir2tempfilepath == file_finder.find(prefix + "/" + tempdir2tempfilename)
-    assert file_finder.find("notafile") == []
-    os.close(tempdir1tempfile)
-    os.remove(tempdir1tempfilepath)
-    os.close(tempdir2tempfile)
-    os.remove(tempdir2tempfilepath)
-    os.removedirs(tempdir1)
-    os.removedirs(tempdir2)
-
-
-def test_dynamic_whitenoise():
-    tempdir11 = tempfile.mkdtemp()
-    tempdir12 = tempfile.mkdtemp()
-    prefix1 = "/test"
-    tempdir11tempfile, tempdir11tempfilepath = tempfile.mkstemp(dir=tempdir11)
-    tempdir12tempfile, tempdir12tempfilepath = tempfile.mkstemp(dir=tempdir12)
-    tempdir11tempfilename = os.path.basename(tempdir11tempfilepath)
-    tempdir12tempfilename = os.path.basename(tempdir12tempfilepath)
-    tempdir21 = tempfile.mkdtemp()
-    tempdir22 = tempfile.mkdtemp()
-    prefix2 = "/notatest"
-    tempdir21tempfile, tempdir21tempfilepath = tempfile.mkstemp(dir=tempdir21)
-    tempdir22tempfile, tempdir22tempfilepath = tempfile.mkstemp(dir=tempdir22)
-    tempdir21tempfilename = os.path.basename(tempdir21tempfilepath)
-    tempdir22tempfilename = os.path.basename(tempdir22tempfilepath)
-    dynamic_whitenoise = DynamicWhiteNoise(
-        MagicMock(),
-        dynamic_locations=[
-            (prefix1, tempdir11),
-            (prefix1, tempdir12),
-            (prefix2, tempdir21),
-            (prefix2, tempdir22),
-        ],
-    )
-    assert (
-        dynamic_whitenoise.find_and_cache_dynamic_file(
-            prefix1 + "/" + tempdir11tempfilename, None
-        )
-        is not None
-    )
-    assert (
-        dynamic_whitenoise.find_and_cache_dynamic_file(
-            prefix1 + "/" + tempdir12tempfilename, None
-        )
-        is not None
-    )
-    assert (
-        dynamic_whitenoise.find_and_cache_dynamic_file(
-            prefix2 + "/" + tempdir21tempfilename, None
-        )
-        is not None
-    )
-    assert (
-        dynamic_whitenoise.find_and_cache_dynamic_file(
-            prefix2 + "/" + tempdir22tempfilename, None
-        )
-        is not None
-    )
-    assert dynamic_whitenoise.find_and_cache_dynamic_file("notafile", None) is None
-    os.close(tempdir11tempfile)
-    os.remove(tempdir11tempfilepath)
-    os.close(tempdir12tempfile)
-    os.remove(tempdir12tempfilepath)
-    os.close(tempdir21tempfile)
-    os.remove(tempdir21tempfilepath)
-    os.close(tempdir22tempfile)
-    os.remove(tempdir22tempfilepath)
-    os.removedirs(tempdir11)
-    os.removedirs(tempdir12)
-
-
-def test_dynamic_whitenoise_suspicious_file():
-    tempdir11 = tempfile.mkdtemp()
-    tempdir12 = tempfile.mkdtemp()
-    prefix1 = "/test"
-    dynamic_whitenoise = DynamicWhiteNoise(
-        MagicMock(),
-        dynamic_locations=[
-            (prefix1, tempdir11),
-            (prefix1, tempdir12),
-        ],
-    )
-    assert (
-        dynamic_whitenoise.find_and_cache_dynamic_file(
-            prefix1 + "/" + tempdir11 + "../../../leet_haxx0r.js", None
-        )
-        is not NOT_FOUND
-    )
-    os.removedirs(tempdir11)
-    os.removedirs(tempdir12)
-
-
-def _headers(response):
-    names = [key.lower() for key, _value in response.headers]
-    assert len(names) == len(set(names)), response.headers
-    return dict(response.headers)
+from kolibri.utils.kolibri_whitenoise.static_files import (
+    COMPRESSED_FILE_FOR_REGULAR_PATH,
+)
+from kolibri.utils.kolibri_whitenoise.static_files import EndRangeStaticFile
+from kolibri.utils.kolibri_whitenoise.static_files import MAX_RANGES_HEADER
+from kolibri.utils.kolibri_whitenoise.static_files import MULTIPART_MAX_RANGES
+from kolibri.utils.kolibri_whitenoise.static_files import SlicedFile
+from kolibri.utils.kolibri_whitenoise.static_files import StreamingStaticFile
+from kolibri.utils.kolibri_whitenoise.test.helpers import expected_multipart_body
+from kolibri.utils.kolibri_whitenoise.test.helpers import FakeRemoteFile
+from kolibri.utils.kolibri_whitenoise.test.helpers import read_all
+from kolibri.utils.kolibri_whitenoise.test.helpers import response_headers
 
 
 @pytest.fixture
@@ -201,49 +93,10 @@ def test_get_range_response(mock_stat, mock_file):
 
     assert isinstance(response, Response)
     assert response.status == HTTPStatus.PARTIAL_CONTENT
-    assert "Content-Range" in _headers(response)
-    assert _headers(response)["Content-Range"] == "bytes 0-499/1000"
+    assert "Content-Range" in response_headers(response)
+    assert response_headers(response)["Content-Range"] == "bytes 0-499/1000"
     assert response.file is not None
     assert isinstance(response.file, SlicedFile)
-
-
-def _read_all(fileobj):
-    chunks = []
-    while True:
-        chunk = fileobj.read(64)
-        if not chunk:
-            break
-        chunks.append(chunk)
-    return b"".join(chunks)
-
-
-def _expected_multipart_body(
-    response, content, ranges, content_type="application/octet-stream"
-):
-    ctype = _headers(response)["Content-Type"]
-    prefix = "multipart/byteranges; boundary="
-    assert ctype.startswith(prefix)
-    boundary = ctype[len(prefix) :]
-    body = b""
-    for start, end in ranges:
-        body += (
-            f"--{boundary}\r\n"
-            f"Content-Type: {content_type}\r\n"
-            f"Content-Range: bytes {start}-{end}/{len(content)}\r\n"
-            "\r\n"
-        ).encode()
-        body += content[start : end + 1] + b"\r\n"
-    return body + f"--{boundary}--\r\n".encode()
-
-
-@pytest.fixture
-def real_static_file(tmp_path):
-    content = bytes(i % 256 for i in range(1000))
-    path = tmp_path / "data.bin"
-    path.write_bytes(content)
-    headers = [("Content-Length", "1000"), ("Content-Type", "application/octet-stream")]
-    static_file = EndRangeStaticFile(str(path), headers)
-    return static_file, str(path), headers, content
 
 
 @pytest.fixture
@@ -267,9 +120,9 @@ def test_multirange_on_gzip_alternative_serves_full_file(gzip_sibling_static_fil
         "GET", {"HTTP_ACCEPT_ENCODING": "gzip", "HTTP_RANGE": "bytes=0-9,50-59"}
     )
     with response.file:
-        body = _read_all(response.file)
+        body = read_all(response.file)
     assert response.status == HTTPStatus.OK
-    assert _headers(response)["Content-Encoding"] == "gzip"
+    assert response_headers(response)["Content-Encoding"] == "gzip"
     assert body == gz_content
 
 
@@ -280,7 +133,7 @@ def test_single_range_on_gzip_alternative_omits_max_ranges(gzip_sibling_static_f
     )
     response.file.close()
     assert response.status == HTTPStatus.PARTIAL_CONTENT
-    assert MAX_RANGES_HEADER not in _headers(response)
+    assert MAX_RANGES_HEADER not in response_headers(response)
 
 
 def test_get_multipart_range_response(real_static_file):
@@ -289,12 +142,12 @@ def test_get_multipart_range_response(real_static_file):
         response = static_file.get_range_response(
             "bytes=0-9,500-509", headers, file_handle
         )
-        body = _read_all(response.file)
+        body = read_all(response.file)
 
     assert response.status == HTTPStatus.PARTIAL_CONTENT
-    resp_headers = _headers(response)
+    resp_headers = response_headers(response)
     assert int(resp_headers["Content-Length"]) == len(body)
-    assert body == _expected_multipart_body(response, content, [(0, 9), (500, 509)])
+    assert body == expected_multipart_body(response, content, [(0, 9), (500, 509)])
 
 
 @pytest.mark.parametrize(
@@ -313,7 +166,7 @@ def test_invalid_range_header_serves_full_file(real_static_file, range_header):
     static_file, _path, _headers, content = real_static_file
     response = static_file.get_response("GET", {"HTTP_RANGE": range_header})
     with response.file:
-        body = _read_all(response.file)
+        body = read_all(response.file)
     assert response.status == HTTPStatus.OK
     assert body == content
 
@@ -322,9 +175,9 @@ def test_single_byte_range_is_satisfiable(real_static_file):
     static_file, path, headers, content = real_static_file
     with open(path, "rb") as file_handle:
         response = static_file.get_range_response("bytes=5-5", headers, file_handle)
-        body = _read_all(response.file)
+        body = read_all(response.file)
     assert response.status == HTTPStatus.PARTIAL_CONTENT
-    assert _headers(response)["Content-Range"] == "bytes 5-5/1000"
+    assert response_headers(response)["Content-Range"] == "bytes 5-5/1000"
     assert body == content[5:6]
 
 
@@ -343,9 +196,9 @@ def test_open_and_suffix_ranges_clamp_to_file(
     static_file, path, headers, content = real_static_file
     with open(path, "rb") as file_handle:
         response = static_file.get_range_response(range_header, headers, file_handle)
-        body = _read_all(response.file)
+        body = read_all(response.file)
     assert response.status == HTTPStatus.PARTIAL_CONTENT
-    assert _headers(response)["Content-Range"] == f"bytes {start}-{end}/1000"
+    assert response_headers(response)["Content-Range"] == f"bytes {start}-{end}/1000"
     assert body == content[start : end + 1]
 
 
@@ -355,7 +208,7 @@ def test_multipart_advertises_max_ranges(real_static_file):
         response = static_file.get_range_response(
             "bytes=0-9,500-509", headers, file_handle
         )
-    assert _headers(response)[MAX_RANGES_HEADER] == str(MULTIPART_MAX_RANGES)
+    assert response_headers(response)[MAX_RANGES_HEADER] == str(MULTIPART_MAX_RANGES)
 
 
 def test_single_range_advertises_max_ranges(real_static_file):
@@ -364,7 +217,7 @@ def test_single_range_advertises_max_ranges(real_static_file):
         response = static_file.get_range_response("bytes=0-9", headers, file_handle)
     assert response.status == HTTPStatus.PARTIAL_CONTENT
     assert isinstance(response.file, SlicedFile)
-    assert _headers(response)[MAX_RANGES_HEADER] == str(MULTIPART_MAX_RANGES)
+    assert response_headers(response)[MAX_RANGES_HEADER] == str(MULTIPART_MAX_RANGES)
 
 
 def test_multipart_coalesces_overlapping_ranges(real_static_file):
@@ -373,8 +226,8 @@ def test_multipart_coalesces_overlapping_ranges(real_static_file):
         response = static_file.get_range_response(
             "bytes=0-9,5-14", headers, file_handle
         )
-        body = _read_all(response.file)
-    assert body == _expected_multipart_body(response, content, [(0, 14)])
+        body = read_all(response.file)
+    assert body == expected_multipart_body(response, content, [(0, 14)])
 
 
 def test_multipart_over_cap_returns_416_not_full_file(real_static_file):
@@ -385,7 +238,7 @@ def test_multipart_over_cap_returns_416_not_full_file(real_static_file):
     with open(path, "rb") as file_handle:
         response = static_file.get_range_response(spec, headers, file_handle)
     assert response.status == HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE
-    assert _headers(response)["Content-Range"] == "bytes */1000"
+    assert response_headers(response)["Content-Range"] == "bytes */1000"
 
 
 def test_multipart_all_unsatisfiable_returns_416(real_static_file):
@@ -397,11 +250,6 @@ def test_multipart_all_unsatisfiable_returns_416(real_static_file):
     assert response.status == HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE
 
 
-class _FakeRemoteFile(BytesIO):
-    def get_file_size(self):
-        return len(self.getvalue())
-
-
 def test_streaming_static_file_serves_full_file_for_multirange():
     content = bytes(i % 256 for i in range(1000))
     static_file = StreamingStaticFile(
@@ -410,12 +258,12 @@ def test_streaming_static_file_serves_full_file_for_multirange():
         "http://remote.test/content/storage/a/b/data.bin",
     )
     with patch(
-        "kolibri.utils.kolibri_whitenoise.RemoteFile",
-        side_effect=lambda path, url: _FakeRemoteFile(content),
+        "kolibri.utils.kolibri_whitenoise.static_files.RemoteFile",
+        side_effect=lambda path, url: FakeRemoteFile(content),
     ):
         response = static_file.get_response("GET", {"HTTP_RANGE": "bytes=0-9,500-509"})
     with response.file:
-        body = _read_all(response.file)
+        body = read_all(response.file)
     assert response.status == HTTPStatus.OK
     assert body == content
 
@@ -435,9 +283,9 @@ def test_multipart_from_compressed_file_for_regular_path(tmp_path):
         "GET", {"HTTP_ACCEPT_ENCODING": "", "HTTP_RANGE": "bytes=500-509,0-9"}
     )
     with response.file:
-        body = _read_all(response.file)
+        body = read_all(response.file)
     assert response.status == HTTPStatus.PARTIAL_CONTENT
-    assert body == _expected_multipart_body(response, content, [(0, 9), (500, 509)])
+    assert body == expected_multipart_body(response, content, [(0, 9), (500, 509)])
 
 
 def test_multipart_over_cap_rejected_before_coalescing(real_static_file):
@@ -469,9 +317,9 @@ def test_multipart_parts_carry_file_content_type(tmp_path):
         response = static_file.get_range_response(
             "bytes=0-9,500-509", headers, file_handle
         )
-        body = _read_all(response.file)
-    assert _headers(response)["Cache-Control"] == "max-age=120"
-    assert body == _expected_multipart_body(
+        body = read_all(response.file)
+    assert response_headers(response)["Cache-Control"] == "max-age=120"
+    assert body == expected_multipart_body(
         response, content, [(0, 9), (500, 509)], content_type="text/plain"
     )
 
@@ -483,8 +331,8 @@ def test_multipart_parts_default_content_type(real_static_file):
         response = static_file.get_range_response(
             "bytes=0-9,500-509", headers, file_handle
         )
-        body = _read_all(response.file)
-    assert body == _expected_multipart_body(response, content, [(0, 9), (500, 509)])
+        body = read_all(response.file)
+    assert body == expected_multipart_body(response, content, [(0, 9), (500, 509)])
 
 
 @pytest.mark.filterwarnings("error::pytest.PytestUnraisableExceptionWarning")
@@ -496,6 +344,6 @@ def test_multipart_head_reports_full_content_length(real_static_file):
         )
     head_resp = static_file.get_range_response("bytes=0-9,500-509", headers, None)
     assert head_resp.file is None
-    head_length = _headers(head_resp)["Content-Length"]
-    assert head_length == _headers(get_resp)["Content-Length"]
+    head_length = response_headers(head_resp)["Content-Length"]
+    assert head_length == response_headers(get_resp)["Content-Length"]
     assert int(head_length) > 0
