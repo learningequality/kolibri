@@ -1,5 +1,5 @@
 import ExamResource from 'kolibri-common/apiResources/ExamResource';
-import samePageCheckGenerator from 'kolibri-common/utils/samePageCheckGenerator';
+import router from 'kolibri/router';
 import { fetchExamWithContent } from 'kolibri-common/quizzes/utils';
 import shuffled from 'kolibri-common/utils/shuffled';
 import useUser from 'kolibri/composables/useUser';
@@ -24,13 +24,16 @@ export function showExam(store, params, alreadyOnQuiz, route) {
     pageLoading.value = false;
   } else {
     const promises = [LearnerClassroomResource.retrieve(classId), ExamResource.retrieve(examId)];
-    const shouldResolve = samePageCheckGenerator(route);
+    const shouldResolve = () => router.currentRoute === route;
     Promise.all(promises).then(
       ([classroom, exam]) => {
         if (shouldResolve()) {
           store.commit('classAssignments/SET_CURRENT_CLASSROOM', classroom);
-          (fetchExamWithContent(exam).then(({ exam: converted, exercises: contentNodes }) => {
-            if (shouldResolve()) {
+          fetchExamWithContent(exam).then(
+            ({ exam: converted, exercises: contentNodes }) => {
+              if (!shouldResolve()) {
+                return;
+              }
               let { question_sources } = converted;
 
               // When necessary, randomize the questions for the learner.
@@ -86,17 +89,23 @@ export function showExam(store, params, alreadyOnQuiz, route) {
               });
               pageLoading.value = false;
               clearError();
-            }
-          }),
+            },
             error => {
+              if (!shouldResolve()) {
+                return;
+              }
               pageLoading.value = false;
-              shouldResolve() ? handleApiError({ error, reloadOnReconnect: true }) : null;
-            });
+              handleApiError({ error, reloadOnReconnect: true, shouldThrow: false });
+            },
+          );
         }
       },
       error => {
+        if (!shouldResolve()) {
+          return;
+        }
         pageLoading.value = false;
-        shouldResolve() ? handleApiError({ error, reloadOnReconnect: true }) : null;
+        handleApiError({ error, reloadOnReconnect: true });
       },
     );
   }
