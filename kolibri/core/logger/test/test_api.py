@@ -921,6 +921,35 @@ class GenerateCSVLogRequestViewSetTestCase(APITestCase):
         self.client.force_login(self.admin)
         self.url = reverse("kolibri:core:generatecsvlogrequest-list")
 
+    def test_retrieve_out_of_range_id_returns_404(self):
+        response = self.client.get(
+            reverse(
+                "kolibri:core:generatecsvlogrequest-detail",
+                kwargs={"pk": "99999999999999999999"},
+            )
+        )
+        self.assertEqual(response.status_code, 404)
+
+    def test_update_out_of_range_id_returns_404(self):
+        response = self.client.patch(
+            reverse(
+                "kolibri:core:generatecsvlogrequest-detail",
+                kwargs={"pk": "99999999999999999999"},
+            ),
+            {},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 404)
+
+    def test_destroy_out_of_range_id_returns_404(self):
+        response = self.client.delete(
+            reverse(
+                "kolibri:core:generatecsvlogrequest-detail",
+                kwargs={"pk": "99999999999999999999"},
+            )
+        )
+        self.assertEqual(response.status_code, 404)
+
     def test_valid_request_with_dates(self):
         response = self.client.post(
             self.url,
