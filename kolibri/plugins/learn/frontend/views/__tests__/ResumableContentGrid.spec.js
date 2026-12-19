@@ -1,4 +1,10 @@
-import { shallowMount } from '@vue/test-utils';
+import { render, screen } from '@testing-library/vue';
+import userEvent from '@testing-library/user-event';
+import VueRouter from 'vue-router';
+import { ref } from 'vue';
+import { coreStrings } from 'kolibri/uiText/commonCoreStrings';
+import { createTranslator } from 'kolibri/utils/i18n';
+import useKResponsiveWindow from 'kolibri-design-system/lib/composables/useKResponsiveWindow';
 /* eslint-disable import-x/named */
 import useLearnerResources, {
   useLearnerResourcesMock,
@@ -6,107 +12,95 @@ import useLearnerResources, {
 /* eslint-enable import-x/named */
 import ResumableContentGrid from '../LibraryPage/ResumableContentGrid';
 
+jest.mock('kolibri-design-system/lib/composables/useKResponsiveWindow');
+jest.mock('../../composables/useContentLink');
+jest.mock('../../composables/useDownloadRequests');
 jest.mock('../../composables/useLearnerResources');
 
-describe('when there are nodes with progress that can be resumed', () => {
-  beforeEach(() =>
-    useLearnerResources.mockImplementation(() =>
-      useLearnerResourcesMock({
-        /*
-         * moreResumableContentNodes existing would realistically mean
-         * that there are 13+ resumableContentNodes but we
-         * rely on useBaseSearch to handle the details of that implementation
-         */
-        resumableContentNodes: [
-          { node: 1 },
-          { node: 2 },
-          { node: 3 },
-          { node: 4 },
-          { node: 5 },
-          { node: 6 },
-          { node: 7 },
-          { node: 8 },
-          { node: 9 },
-          { node: 10 },
-          { node: 11 },
-          { node: 12 },
-        ],
-        moreResumableContentNodes: { cursor: 'rogkor2', resume: true },
-      }),
-    ),
+const { recent$, viewAsList$, viewAsGrid$ } = createTranslator(
+  ResumableContentGrid.name,
+  ResumableContentGrid.$trs,
+);
+const { showMoreAction$, viewMoreAction$ } = coreStrings;
+const resources = Array.from({ length: 6 }, (_, index) => ({
+  id: `resource-${index + 1}`,
+  title: `Resource ${index + 1}`,
+  is_leaf: true,
+  learning_activities: [],
+  files: [],
+}));
+
+function renderGrid({ nodes = resources, more = null, smallScreen = false } = {}) {
+  const fetchMore = jest.fn();
+  useLearnerResources.mockImplementation(() =>
+    useLearnerResourcesMock({
+      resumableContentNodes: nodes,
+      moreResumableContentNodes: more,
+      fetchMoreResumableContentNodes: fetchMore,
+    }),
   );
-  afterEach(() => jest.clearAllMocks());
-  it('displays resumable content nodes string', () => {
-    const wrapper = shallowMount(ResumableContentGrid, {});
-    expect(wrapper.find('[data-testid="recent-content-nodes-title"').element).toBeTruthy();
+  useKResponsiveWindow.mockReturnValue({
+    windowIsSmall: smallScreen,
+    windowIsLarge: !smallScreen,
+    windowBreakpoint: ref(smallScreen ? 0 : 4),
   });
 
-  it('displays grid / list toggle buttons when on medium or larger screens', () => {
-    const wrapper = shallowMount(ResumableContentGrid, {
-      data: () => ({ windowIsSmall: false }),
-    });
-    expect(wrapper.find('[data-testid="toggle-view-buttons"]').element).toBeTruthy();
+  return {
+    ...render(ResumableContentGrid, {
+      routes: new VueRouter({ mode: 'abstract', routes: [] }),
+    }),
+    fetchMore,
+  };
+}
+
+describe('Resumable content', () => {
+  it('has no Recent section when the learner has no resources to resume', () => {
+    renderGrid({ nodes: [] });
+
+    expect(screen.queryByRole('heading', { name: recent$() })).not.toBeInTheDocument();
   });
 
-  it('does not show the grid / list toggle buttons when on extra small screens', async () => {
-    const wrapper = shallowMount(ResumableContentGrid, {
-      data: () => ({ windowIsSmall: true }),
-    });
-    expect(wrapper.find('[data-testid="toggle-view-buttons"]').element).toBeFalsy();
+  it('lets the learner switch to list view on a larger screen', async () => {
+    const { emitted } = renderGrid();
+    expect(screen.getByRole('heading', { name: recent$() })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: viewAsGrid$() })).toBeDisabled();
+
+    await userEvent.click(screen.getByRole('button', { name: viewAsList$() }));
+
+    expect(emitted().setCardStyle).toEqual([['list']]);
   });
 
-  it('displays ResumableContentGrid', () => {
-    const wrapper = shallowMount(ResumableContentGrid, {});
-    expect(wrapper.find('[data-testid="resumable-content-card-grid"').element).toBeTruthy();
+  it('keeps resources visible without the layout controls on a small screen', () => {
+    renderGrid({ smallScreen: true });
+
+    expect(screen.getByRole('heading', { name: resources[0].title })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: viewAsList$() })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: viewAsGrid$() })).not.toBeInTheDocument();
   });
 
-  it('displays button to "show more" when more items exist than currently shown', () => {
-    const wrapper = shallowMount(ResumableContentGrid, {
-      data: function () {
-        return { showMoreContentCards: false };
-      },
-      computed: { moreContentCards: () => true },
-    });
-    expect(wrapper.find('[data-testid="show-more-resumable-nodes-button"').element).toBeTruthy();
+  it('reveals the rest of the loaded resources before offering to fetch another page', async () => {
+    const { fetchMore } = renderGrid({ more: { cursor: 'next', resume: true } });
+
+    expect(screen.getByRole('heading', { name: resources[0].title })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: resources[5].title })).not.toBeInTheDocument();
+    expect(screen.queryByText(viewMoreAction$())).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByText(showMoreAction$()));
+
+    expect(screen.getByRole('heading', { name: resources[5].title })).toBeInTheDocument();
+    expect(screen.queryByText(showMoreAction$())).not.toBeInTheDocument();
+    expect(fetchMore).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByText(viewMoreAction$()));
+
+    expect(fetchMore).toHaveBeenCalledTimes(1);
   });
 
-  it('does not show a button to "show more" if button already pressed', () => {
-    const wrapper = shallowMount(ResumableContentGrid, {
-      data: function () {
-        return { showMoreContentCards: true };
-      },
-      computed: { moreContentCards: () => false },
-    });
-    expect(wrapper.find('[data-testid="show-more-resumable-nodes-button"').element).toBeFalsy();
-  });
+  it('has no more controls when all resources fit in the initial list', () => {
+    renderGrid({ nodes: resources.slice(0, 1) });
 
-  it('does not show a button to "show more" if number of items does not exceed that displayed', () => {
-    const wrapper = shallowMount(ResumableContentGrid, {
-      data: function () {
-        return { showMoreContentCards: true };
-      },
-      computed: { moreContentCards: () => false },
-    });
-    expect(wrapper.find('[data-testid="show-more-resumable-nodes-button"').element).toBeFalsy();
-  });
-
-  it('displays button to view more resumableContentNodes when there are 13+ recent items & 12 are currently displayed', () => {
-    const wrapper = shallowMount(ResumableContentGrid, {
-      data: function () {
-        return { showMoreContentCards: true };
-      },
-      computed: { moreContentCards: () => true },
-    });
-    expect(wrapper.find('[data-testid="view-more-resumable-nodes-button"').element).toBeTruthy();
-  });
-
-  it('does not show a button to view more resumableContentNodes if "show more" has not been exhausted', () => {
-    const wrapper = shallowMount(ResumableContentGrid, {
-      data: function () {
-        return { showMoreContentCards: false };
-      },
-      computed: { moreContentCards: () => true },
-    });
-    expect(wrapper.find('[data-testid="view-more-resumable-nodes-button"').element).toBeFalsy();
+    expect(screen.getByRole('heading', { name: resources[0].title })).toBeInTheDocument();
+    expect(screen.queryByText(showMoreAction$())).not.toBeInTheDocument();
+    expect(screen.queryByText(viewMoreAction$())).not.toBeInTheDocument();
   });
 });
