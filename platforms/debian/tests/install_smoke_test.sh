@@ -3,13 +3,17 @@
 # Installs /tmp/deb/*.deb inside a bare Ubuntu container and checks it runs.
 # Run by .github/workflows/platform-debian-install_test.yml; locally:
 #
-#   docker run --rm -v "$PWD/dist:/tmp/deb" -v "$PWD/tests:/tmp/tests" \
+#   docker run --rm --sysctl net.ipv4.ip_unprivileged_port_start=1024 \
+#     -v "$PWD/dist:/tmp/deb" -v "$PWD/tests:/tmp/tests" \
 #     -e EXPECT_BUNDLED=1 ubuntu:20.04 /tmp/tests/install_smoke_test.sh
 #
 # Environment:
 #   EXPECT_BUNDLED     non-empty if postinst must install /opt/kolibri/python
 #   NO_SYSTEM_PYTHON   non-empty to install with no python3 at all
 #   UPGRADE_FROM_DEB   URL of an earlier .deb to install first, then upgrade
+#   NO_AMBIENT_CAPS    non-empty if the image's setpriv cannot raise ambient caps
+#   PRESEED_HTTP_PORT  KOLIBRI_HTTP_PORT to write to /etc/kolibri/conf.d before install
+#   SERVICE_DISABLED   non-empty to preseed kolibri/init false before install
 
 set -e
 
@@ -30,12 +34,21 @@ fi
 apt-get update -qq
 apt-get install -y -qq $APT_OPTS $PREINSTALL
 
+if [ -n "$PRESEED_HTTP_PORT" ]; then
+  mkdir -p /etc/kolibri/conf.d
+  echo "KOLIBRI_HTTP_PORT=$PRESEED_HTTP_PORT" > /etc/kolibri/conf.d/http-port.conf
+fi
+if [ -n "$SERVICE_DISABLED" ]; then
+  echo "kolibri kolibri/init boolean false" | debconf-set-selections
+fi
+
 if [ -n "$UPGRADE_FROM_DEB" ]; then
   curl -fsSL -o /tmp/previous.deb "$UPGRADE_FROM_DEB"
   dpkg -i /tmp/previous.deb || true
   apt-get install -f -y $APT_OPTS
   echo "Installed kolibri $(dpkg-query -W -f='${Version}' kolibri) from $UPGRADE_FROM_DEB"
   KOLIBRI_USER=$(cat /etc/kolibri/username 2>/dev/null || echo "kolibri")
+  su -s /bin/sh "$KOLIBRI_USER" -c "kolibri configure setup"
   su -s /bin/sh "$KOLIBRI_USER" -c 'kolibri manage provisiondevice --facility Smoke --superusername admin --superuserpassword smoke-test --preset formal --language_id en --noinput'
   echo '# smoke-test conffile marker' >> /etc/default/kolibri
   echo force-confold > /etc/dpkg/dpkg.cfg.d/kolibri-smoke-test
@@ -124,10 +137,10 @@ check_package_metadata() {
 }
 
 wait_for_kolibri() {
-  local port=${1:-8080}
+  local port=${1:-$EXPECTED_PORT}
   echo "Waiting for Kolibri to start on port $port..."
   for i in $(seq 1 60); do
-    if curl -s --max-time 5 -o /dev/null -w "%{http_code}" http://localhost:$port | grep -q "200\|302"; then
+    if curl -s --max-time 5 -o /dev/null -w "%{http_code}" "http://localhost:$port" | grep -q "200\|302"; then
       echo "PASS: Kolibri is responding on port $port (attempt $i)"
       return
     fi
@@ -137,8 +150,22 @@ wait_for_kolibri() {
   exit 1
 }
 
+server_pid() {
+  head -1 "$KOLIBRI_HOME/server.pid"
+}
+
+check_elected_port() {
+  options="$KOLIBRI_HOME/options.ini"
+  pinned=$(sed -n 's/^[[:space:]]*HTTP_PORT[[:space:]]*=[[:space:]]*//p' "$options")
+  if [ "$pinned" != "$EXPECTED_PIN" ]; then
+    echo "FAIL: $options pins HTTP_PORT '$pinned', expected '$EXPECTED_PIN'"
+    exit 1
+  fi
+  echo "PASS: $options pins HTTP_PORT '$pinned'"
+}
+
 check_server_interpreter() {
-  exe=$(su -s /bin/sh "$KOLIBRI_USER" -c 'readlink "/proc/$(head -1 ~/.kolibri/server.pid)/exe"' || true)
+  exe=$(run_as_kolibri_user "readlink /proc/$(server_pid)/exe" || true)
   if [ -n "$EXPECT_BUNDLED" ]; then
     expected="/opt/kolibri/python/bin/python3.*"
   else
@@ -155,17 +182,73 @@ check_server_interpreter() {
   exit 1
 }
 
+check_server_privileges() {
+  status="/proc/$(server_pid)/status"
+  uid=$(id -u "$KOLIBRI_USER")
+  uids=$(awk '/^Uid:/ {print $2, $3, $4, $5}' "$status")
+  if [ "$uids" != "$uid $uid $uid $uid" ]; then
+    echo "FAIL: Kolibri server runs with real/effective/saved/fs uids $uids, expected $KOLIBRI_USER ($uid)"
+    exit 1
+  fi
+  gid=$(id -g "$KOLIBRI_USER")
+  gids=$(awk '/^Gid:/ {print $2, $3, $4, $5}' "$status")
+  if [ "$gids" != "$gid $gid $gid $gid" ]; then
+    echo "FAIL: Kolibri server runs with real/effective/saved/fs gids $gids, expected $KOLIBRI_USER's group ($gid)"
+    exit 1
+  fi
+  echo "PASS: Kolibri server runs as $KOLIBRI_USER"
+  if [ -n "$NO_AMBIENT_CAPS" ]; then
+    echo "SKIP: setpriv on this image cannot raise ambient capabilities"
+    return
+  fi
+  cap_amb=$(awk '/^CapAmb:/ {print $2}' "$status")
+  # Bit 10 is CAP_NET_BIND_SERVICE in linux/capability.h
+  if (( (0x$cap_amb >> 10) & 1 )); then
+    echo "PASS: Kolibri server holds CAP_NET_BIND_SERVICE as an ambient capability"
+  else
+    echo "FAIL: Kolibri server lacks ambient CAP_NET_BIND_SERVICE (CapAmb: $cap_amb)"
+    exit 1
+  fi
+}
+
+check_running_server() {
+  wait_for_kolibri
+  check_elected_port
+  check_server_interpreter
+  check_server_privileges
+}
+
 KOLIBRI_USER=$(cat /etc/kolibri/username 2>/dev/null || echo "kolibri")
+KOLIBRI_HOME=$(. /etc/default/kolibri && echo "$KOLIBRI_HOME")
+. /usr/share/kolibri/run-as-kolibri-user.sh
+
+if [ -n "$SERVICE_DISABLED" ]; then
+  if [ -e "$KOLIBRI_HOME/options.ini" ]; then
+    echo "FAIL: postinst ran kolibri configure setup with the service disabled"
+    exit 1
+  fi
+  echo "PASS: postinst left the Kolibri home alone with the service disabled"
+fi
+
+if [ -n "$PRESEED_HTTP_PORT$UPGRADE_FROM_DEB$SERVICE_DISABLED" ]; then
+  EXPECTED_PIN=
+elif [ -n "$NO_AMBIENT_CAPS" ]; then
+  EXPECTED_PIN=8080
+else
+  EXPECTED_PIN=80
+fi
+EXPECTED_PORT=${EXPECTED_PIN:-${PRESEED_HTTP_PORT:-8080}}
 
 check_interpreter
 check_kolibri_cli
 check_package_metadata
-su -s /bin/sh "$KOLIBRI_USER" -c "kolibri stop" 2>/dev/null || true
+
+/etc/init.d/kolibri stop 2>/dev/null || true
 if [ -n "$SYSTEM_PSYCOPG2" ]; then
   su -s /bin/sh "$KOLIBRI_USER" -c "PYTHONPATH=/usr/lib/python3/dist-packages kolibri configure setup --preferred-port 8080"
 fi
-su -s /bin/sh "$KOLIBRI_USER" -c "kolibri start"
-wait_for_kolibri
+/etc/init.d/kolibri start
+check_running_server
 python_path=$(su -s /bin/sh "$KOLIBRI_USER" -c "kolibri manage shell -c 'import sys; print(*sys.path, sep=chr(10))'")
 if grep -Fxq /usr/lib/python3/dist-packages <<< "$python_path"; then
   if [ -n "$EXPECT_BUNDLED" ]; then
@@ -181,7 +264,7 @@ if compgen -G '/usr/lib/python3/dist-packages/kolibri*' >/dev/null; then
   exit 1
 fi
 if [ -n "$UPGRADE_FROM_DEB" ]; then
-  redirect=$(curl -fsS --max-time 5 -o /dev/null -w '%{http_code} %{redirect_url}' http://localhost:8080/)
+  redirect=$(curl -fsS --max-time 5 -o /dev/null -w '%{http_code} %{redirect_url}' "http://localhost:$EXPECTED_PORT/")
   case "$redirect" in
     "302 "*"/auth/") ;;
     *) echo "FAIL: expected sign-in redirect, got $redirect"; exit 1 ;;
@@ -194,13 +277,13 @@ if [ -n "$UPGRADE_FROM_DEB" ]; then
   fi
   echo "PASS: kept 0.19.5 conffile and served sign-in"
 fi
-check_server_interpreter
 
 # Containers run no service manager; stand in for systemd, which runs
 # kolibri.service's ExecStart/ExecStop, i.e. the init script.
 printf '#!/bin/sh\ncase "$1" in start|stop) exec /etc/init.d/kolibri "$1" ;; esac\n' \
   > /usr/local/sbin/systemctl
 chmod +x /usr/local/sbin/systemctl
+/etc/init.d/kolibri stop
 if [ -n "$EXPECT_BUNDLED" ]; then
   echo stale > /opt/kolibri/python/.bundled-version
   ( umask 027 && dpkg-reconfigure kolibri )
@@ -220,8 +303,10 @@ if [ -n "$EXPECT_BUNDLED" ]; then
     exit 1
   fi
 fi
-wait_for_kolibri
-check_server_interpreter
+if [ -n "$SERVICE_DISABLED" ]; then
+  /etc/init.d/kolibri start
+fi
+check_running_server
 
 if [ -z "$UPGRADE_FROM_DEB" ]; then
   /etc/init.d/kolibri stop
