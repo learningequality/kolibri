@@ -14,6 +14,7 @@ import useChannels from 'kolibri-common/composables/useChannels';
 import plugin_data from 'kolibri-plugin-data';
 import { KolibriStudioId } from '../constants';
 import { learnStrings } from '../views/commonLearnStrings';
+import useLanguageFilter from './useLanguageFilter';
 
 /**
  * The ref is defined in the outer scope so it can be used as a shared store.
@@ -33,7 +34,7 @@ const KolibriStudioDeviceData = {
 
 const { isMinimumKolibriVersion } = useMinimumKolibriVersion(0, 16, 0);
 
-const { isLearnerOnlyImport, canManageContent, isUserLoggedIn } = useUser();
+const { isLearnerOnlyImport, canManageContent, isUserLoggedIn, hasRole } = useUser();
 
 function canAccessStudio() {
   return !get(isLearnerOnlyImport) && get(canManageContent);
@@ -127,26 +128,35 @@ export default function useDevices() {
     });
   }
 
-  function loadDeviceChannels() {
+  function fetchDeviceChannels(device, { baseLanguages, getBaseLanguageFilterParams }) {
+    const requestedBaseLanguages = get(baseLanguages);
+    return (
+      fetchChannels({
+        baseurl: device.base_url,
+        ...getBaseLanguageFilterParams(device),
+        include_coach_content: get(hasRole),
+      })
+        // If we fail to fetch channels, set the channels to an empty array
+        // to avoid repeatedly polling devices that are returning an error
+        // code.
+        .catch(() => [])
+        .then(channels => {
+          if (get(baseLanguages) === requestedBaseLanguages) {
+            _updateDeviceChannels(device, channels);
+          }
+          isLoadingChannels.value = false;
+        })
+    );
+  }
+
+  function loadDeviceChannels(languageFilter) {
     const promises = [];
     // Clear out the device channels map when data refreshes
     // to remove stale channel fetches.
     const newDeviceChannelsMap = {};
     for (const currentDevice of Object.values(networkDevices.value)) {
       if (!get(deviceChannelsMap)[currentDevice.instance_id]) {
-        const baseurl = currentDevice.base_url;
-        const promise = fetchChannels({ baseurl })
-          .then(channels => {
-            _updateDeviceChannels(currentDevice, channels);
-            isLoadingChannels.value = false;
-          })
-          .catch(() => {
-            // If we fail to fetch channels, set the channels to an empty array
-            // to avoid repeatedly polling devices that are returning an error
-            // code.
-            _updateDeviceChannels(currentDevice, []);
-          });
-        promises.push(promise);
+        promises.push(fetchDeviceChannels(currentDevice, languageFilter));
       } else {
         newDeviceChannelsMap[currentDevice.instance_id] =
           get(deviceChannelsMap)[currentDevice.instance_id];
@@ -157,6 +167,12 @@ export default function useDevices() {
       // In case we don't successfully fetch any channels, don't do a perpetual loading state.
       isLoadingChannels.value = false;
     });
+  }
+
+  function reloadDeviceChannels(languageFilter) {
+    for (const device of Object.values(get(networkDevices))) {
+      fetchDeviceChannels(device, languageFilter);
+    }
   }
 
   async function setNetworkDevices() {
@@ -183,8 +199,10 @@ export default function useDevices() {
 
   function keepDeviceChannelsUpdated() {
     if (get(isUserLoggedIn)) {
-      loadDeviceChannels();
-      watch(networkDevices, loadDeviceChannels);
+      const languageFilter = useLanguageFilter();
+      loadDeviceChannels(languageFilter);
+      watch(networkDevices, () => loadDeviceChannels(languageFilter));
+      watch(languageFilter.baseLanguages, () => reloadDeviceChannels(languageFilter));
     }
   }
 
