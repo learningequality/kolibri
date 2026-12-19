@@ -18,6 +18,7 @@ const STEP_TITLE = 'Step title';
 const LOADER = 'Loader control';
 const NEXT_PAGE_TITLE = 'Next page title';
 const LINK = 'Link';
+const MENU_ITEM = 'Menu item';
 
 // Route components are compiled without templates in Jest, so they use render functions.
 function page({ shell = ImmersivePage, title, options, content = () => [] } = {}) {
@@ -211,6 +212,11 @@ const routes = [
       title: PAGE_TITLE,
       content: h => [h('router-link', { props: { to: '/visible' } }, [h('span', LINK)])],
     }),
+  },
+  {
+    name: 'MENU',
+    path: '/menu',
+    component: page({ title: PAGE_TITLE, content: h => [h('button', MENU_ITEM)] }),
   },
   { name: 'VISIBLE', path: '/visible', component: visibleHeadingPage(ImmersivePage) },
   { name: 'MAIN_ROLE', path: '/main-role', component: visibleHeadingPage(MainRegion) },
@@ -420,6 +426,19 @@ describe('focus after a route change', () => {
     await renderAt('/page');
     opener().focus();
     await navigate(to);
+    expect(pageHeading()).toHaveTextContent(VISIBLE_HEADING);
+    expect(pageHeading()).toHaveFocus();
+  });
+
+  // KDropdownMenu returns focus to its trigger after emitting the select that navigates.
+  it('focuses the heading when a menu returns focus to its trigger on the outgoing page', async () => {
+    await renderAt('/menu');
+    screen.getByRole('button', { name: MENU_ITEM }).focus();
+    const navigated = vueRouter.push('/visible');
+    expect(vueRouter.currentRoute.path).toBe('/visible');
+    opener().focus();
+    await navigated;
+    await global.flushPromises();
     expect(pageHeading()).toHaveTextContent(VISIBLE_HEADING);
     expect(pageHeading()).toHaveFocus();
   });

@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/vue
 // eslint-disable-next-line import-x/named
 import useContentViewer, { useContentViewerMock } from 'kolibri/composables/useContentViewer';
 import { init } from '@khanacademy/perseus';
+import cloneDeep from 'lodash/cloneDeep';
 import { getContentLangDir } from 'kolibri/utils/i18n';
 import perseusFixtures from '../../../qti_viewer/frontend/components/__fixtures__/perseus';
 import sandboxFixtures from '../../../../../integration_testing/viewer_sandbox/frontend/__fixtures__/perseus';
@@ -89,11 +90,13 @@ async function mountRenderer(
 ) {
   let instance = null;
   let registeredApi = null;
+  // Vue 2 makes an object put in a ref reactive in place, adding an `__ob__` that a failed
+  // match's diff in a retrying waitFor follows into the React renderer, whose getters warn.
   const viewerProps = useContentViewerMock({
     itemData,
     interactive,
     showCorrectAnswer,
-    answerState,
+    answerState: cloneDeep(answerState),
     lang,
     contentDirection,
     contentIsRtl: contentDirection === 'rtl',
@@ -132,7 +135,7 @@ async function mountRenderer(
       viewerProps.showCorrectAnswer.value = value;
     },
     setAnswerState: value => {
-      viewerProps.answerState.value = value;
+      viewerProps.answerState.value = cloneDeep(value);
     },
     ...utils,
   };

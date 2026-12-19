@@ -16,7 +16,6 @@ import { toValue, useEventListener, useMutationObserver } from '@vueuse/core';
 import { createTranslator, currentLanguage, isRtl } from 'kolibri/utils/i18n';
 import { coreStrings } from 'kolibri/uiText/commonCoreStrings';
 import { error } from 'kolibri/utils/appError';
-import { metaInfoComponents } from './internal/metaInfoTracker';
 
 const { errorPageTitle$ } = createTranslator('PageTitleStrings', {
   errorPageTitle: {
@@ -94,11 +93,8 @@ export function usePageHeading(container, hiddenHeading) {
 }
 
 // watch() reads its sources at import, before i18nSetup() resolves, so they must not translate.
-// Not immediate: the server-rendered site title, or vue-meta's, stands until a page registers.
-watch([innermostParts, showsErrorTitle, metaInfoComponents], ([parts, isError, metaInfoCount]) => {
-  if (metaInfoCount) {
-    return;
-  }
+// Not immediate: the server-rendered site title stands until a page registers.
+watch([innermostParts, showsErrorTitle], ([parts, isError]) => {
   document.title = formatDocumentTitle(isError ? [errorPageTitle$()] : parts);
 });
 
@@ -253,12 +249,33 @@ function handToNextPage(pendingFocus, root) {
   });
 }
 
+function rendersComponent(record, vm) {
+  for (let component = vm; component; component = component.$parent) {
+    if (component === record.instances.default) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function leavesComponent(vm, to, from) {
+  for (let depth = from.matched.length - 1; depth >= 0; depth--) {
+    const record = from.matched[depth];
+    if (rendersComponent(record, vm)) {
+      return to.matched[depth]?.components.default !== record.components.default;
+    }
+  }
+  return false;
+}
+
 function trackPageFocus(registration) {
   const vm = getCurrentInstance().proxy;
   if (!vm.$route) {
     return;
   }
   const onPanelRoute = isPanelRoute(vm.$route);
+  // KDropdownMenu returns focus to its trigger after emitting the select that navigates away.
+  let leaving = false;
   registration.receiveFocus = pendingFocus => {
     if (!registration.pendingFocus && !onPanelRoute) {
       registration.pendingFocus = pendingFocus;
@@ -274,15 +291,19 @@ function trackPageFocus(registration) {
   }
   let routeUnderPanel = null;
   function dropPendingFocusOffHolder(event) {
-    if (registration.pendingFocus?.holder !== event.target) {
+    if (!leaving && registration.pendingFocus?.holder !== event.target) {
       registration.pendingFocus = null;
     }
   }
   function noteFocus(event) {
+    if (leaving) {
+      return;
+    }
     registration.lastFocused = event.target;
     dropPendingFocusOffHolder(event);
   }
   function noteRouteChange(to, from) {
+    leaving = leavesComponent(vm, to, from);
     if (isPanelRoute(to) && !isPanelRoute(from)) {
       routeUnderPanel = from;
     }
