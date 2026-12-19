@@ -161,7 +161,7 @@ class ImportTestCase(TestCase):
             user = FacilityUser.objects.create(
                 username=f"roundtrip{index}",
                 full_name=value,
-                id_number=value[:1],
+                id_number=value.upper(),
                 facility=self.facility,
             )
             user.set_password("password")
@@ -191,6 +191,9 @@ class ImportTestCase(TestCase):
 
         users = FacilityUser.objects.filter(facility=self.facility)
         assert sorted(users.values_list("full_name", flat=True)) == sorted(values)
+        assert sorted(users.values_list("id_number", flat=True)) == sorted(
+            value.upper() for value in values
+        )
         classrooms = Classroom.objects.filter(parent_id=self.facility)
         assert sorted(classrooms.values_list("name", flat=True)) == sorted(values)
 
