@@ -8,6 +8,37 @@ from kolibri.core.storage import private_storage
 
 logger = logging.getLogger(__name__)
 
+CSV_EXPORT_FILENAMES = {
+    "session": "log_export/{}_{}_content_session_logs_from_{}_to_{}.csv",
+    "summary": "log_export/{}_{}_content_summary_logs_from_{}_to_{}.csv",
+    "user": "log_export/{}_{}_users.csv",
+}
+
+# Control characters, and the characters that Windows doesn't allow in
+# filenames, which include the path separators of every platform.
+unsafe_filename_chars_regex = re.compile(r'[\x00-\x1f\x7f-\x9f\\/:*?"<>|]')
+
+
+def sanitize_for_filename(value):
+    """
+    Remove what could make a name lead to another directory or break a
+    header, and keep the rest, including spaces and non-ASCII letters.
+    """
+    return re.sub(r"\.{2,}", "", unsafe_filename_chars_regex.sub("", value))
+
+
+def get_csv_export_filename(export_type, facility, *dates):
+    """
+    Get the path in private storage of a facility's CSV export.
+    :param export_type: a key of CSV_EXPORT_FILENAMES
+    :param dates: for logs, the start and end dates as ISO strings
+    """
+    return CSV_EXPORT_FILENAMES[export_type].format(
+        sanitize_for_filename(facility.name),
+        facility.id[:4],
+        *[date[:10] for date in dates],
+    )
+
 
 def validate_open_csv_params(storage_filepath, local_filepath):
     if storage_filepath is None and local_filepath is None:
