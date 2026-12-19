@@ -32,6 +32,8 @@ from .filters import ContentNodeFilter
 from .filters import ContentNodeSearchFilter
 from .filters import OptionalContentNodePagination
 from .filters import PublicContentNodePagination
+from .search import get_adapter_response
+from .search import get_contentnode_cache_key
 
 # A map of fields that did not used to be in the BaseContentNodeMixin
 # but now are - the map gives a default value for these to be filled in with
@@ -329,7 +331,11 @@ class RandomContentNodeParamsSerializer(Serializer):
     max_results = IntegerField(min_value=0, max_value=100, default=10)
 
 
-@method_decorator(remote_metadata_cache, name="dispatch")
+def contentnode_metadata_cache(view_func):
+    return remote_metadata_cache(view_func, cache_key_func=get_contentnode_cache_key)
+
+
+@method_decorator(contentnode_metadata_cache, name="dispatch")
 class ContentNodeViewset(InternalContentNodeMixin, RemoteMixin, ReadOnlyValuesViewset):
     pagination_class = OptionalContentNodePagination
 
@@ -345,6 +351,9 @@ class ContentNodeViewset(InternalContentNodeMixin, RemoteMixin, ReadOnlyValuesVi
         if self._should_proxy_request(request):
             self._get_list_queryset()
             return self._hande_proxied_request(request)
+        adapter_response = get_adapter_response(self, request)
+        if adapter_response is not None:
+            return adapter_response
         return super().list(request, *args, **kwargs)
 
     @action(detail=False)

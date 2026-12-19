@@ -7,9 +7,13 @@ Hooks for managing the display and viewing of content.
 
 import json
 from abc import abstractmethod
+from typing import List
+from typing import NamedTuple
+from typing import Optional
 
 from django.conf import settings
 from django.core.serializers.json import DjangoJSONEncoder
+from django.db.models import QuerySet
 from django.utils.safestring import mark_safe
 from importlib_resources import files
 from le_utils.constants import file_formats
@@ -192,3 +196,66 @@ class ShareFileHook(KolibriHook):
     def execute_file_share(cls, filename, message):
         for hook in cls.registered_hooks:
             hook.share_file(filename, message)
+
+
+class SearchRequest(NamedTuple):
+    """What a search adapter receives for one question."""
+
+    #: The learner's text, as typed
+    text: str
+    #: The resources that match the request's filters, folder and language
+    candidates: QuerySet
+    #: Base language codes from the request, empty when it has none
+    language_codes: List[str]
+    #: Base code of the interface language, e.g. "es" for "es-419"
+    interface_language: str
+    max_results: int
+    elaborate: bool
+
+
+class SearchAnswer(NamedTuple):
+    """
+    What a search adapter returns when it answers. Fields left as ``None`` are
+    absent from the response.
+    """
+
+    #: ``search_levels.LM`` or ``search_levels.VECTOR``
+    level: str
+    #: ContentNode ids, best match first. Ids outside the candidates are dropped.
+    node_ids: List[str]
+    summary: Optional[str] = None
+    suggested_filters: Optional[List[dict]] = None
+    explore_groups: Optional[List[dict]] = None
+    related_questions: Optional[List[str]] = None
+    similar_topics: Optional[List[str]] = None
+
+    @property
+    def ai_fields(self):
+        return {
+            field: value
+            for field, value in self._asdict().items()
+            if field not in ("level", "node_ids") and value is not None
+        }
+
+
+@define_hook(only_one_registered=True)
+class ContentNodeQuestionHook(KolibriHook):
+    """
+    An adapter that can answer the ``question`` parameter of a content node
+    search. The ``search`` parameter is always a keyword search, and so is
+    ``question`` when no adapter is registered.
+    """
+
+    @abstractmethod
+    def answer(self, search_request):
+        """
+        Answer a question, or decline it so that the client is redirected to the
+        keyword search. Busy and failed redirect too, unless the request is to
+        elaborate, which gets the error.
+
+        :type search_request: SearchRequest
+        :returns: a ``SearchAnswer``, or ``None`` to decline
+        :raises kolibri.core.content.errors.SearchBusyError: when at capacity
+        :raises kolibri.core.content.errors.SearchFailedError: when the search
+            could not be completed
+        """
