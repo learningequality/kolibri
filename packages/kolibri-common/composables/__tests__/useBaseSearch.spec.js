@@ -12,6 +12,11 @@ import useBaseSearch, { injectBaseSearch } from '../useBaseSearch';
 
 const mockSendPoliteMessage = jest.fn();
 
+jest.mock('kolibri/utils/i18n', () => ({
+  ...jest.requireActual('kolibri/utils/i18n'),
+  currentLanguage: 'es-419',
+}));
+
 jest.mock('kolibri/composables/useUser');
 jest.mock('vue-router/composables', () => ({
   useRoute: jest.fn(),
@@ -371,6 +376,48 @@ describe(`useBaseSearch`, () => {
         exclude_modalities: Modalities.COURSE,
         exclude_course_ancestry: true,
       });
+    });
+    it('sends the interface language variant with base_languages', () => {
+      const { search } = prep({ categories: 'test1' }, null, { base_languages: 'es' });
+      ContentNodeResource.list.mockReturnValue(Promise.resolve({}));
+      search();
+      expect(ContentNodeResource.list).toHaveBeenCalledWith({
+        base_languages: 'es',
+        categories: ['test1'],
+        max_results: 25,
+        language_variant: 'es-419',
+        include_coach_content: false,
+        exclude_modalities: Modalities.COURSE,
+        exclude_course_ancestry: true,
+      });
+    });
+    it('sends no language variant on the labels-only request', () => {
+      const { search } = prep({}, null, { base_languages: 'es' });
+      ContentNodeResource.list.mockReturnValue(Promise.resolve({}));
+      search();
+      expect(ContentNodeResource.list).toHaveBeenCalledWith({
+        base_languages: 'es',
+        max_results: 1,
+        include_coach_content: false,
+        exclude_modalities: Modalities.COURSE,
+        exclude_course_ancestry: true,
+      });
+    });
+    it('sends the interface language variant to the progress fetch too', () => {
+      useUser.mockImplementation(() => useUserMock({ isUserLoggedIn: true }));
+      const fetchContentNodeProgress = jest.fn();
+      const { search } = prep(
+        { categories: 'test1' },
+        null,
+        { base_languages: 'es' },
+        {
+          fetchContentNodeProgress,
+        },
+      );
+      search();
+      expect(fetchContentNodeProgress).toHaveBeenCalledWith(
+        expect.objectContaining({ language_variant: 'es-419' }),
+      );
     });
     it('should set results, labels, and more with returned data', async () => {
       const { labels, more, results, search } = prep({ categories: 'test1,test2' });
@@ -854,6 +901,26 @@ describe(`useBaseSearch`, () => {
       api.keyWordAutoCompleteHandler('Español');
 
       expect(get(api.autoCompleteSuggestions)).toEqual([]);
+    });
+
+    it.each([
+      [{ base_languages: 'es' }, { base_languages: 'es', language_variant: 'es-419' }],
+      [{}, {}],
+    ])('sends the language variant only with base_languages %o', (filters, expected) => {
+      const api = mountSearch({ filters }).getApi();
+      ContentNodeResource.list.mockClear();
+      ContentNodeResource.list.mockResolvedValue({ results: [] });
+      api.keyWordAutoCompleteHandler('fraction');
+      jest.advanceTimersByTime(300);
+      expect(ContentNodeResource.list).toHaveBeenCalledWith({
+        ...expected,
+        search: 'fraction',
+        max_results: 3,
+        kind: 'content',
+        include_coach_content: false,
+        exclude_modalities: Modalities.COURSE,
+        exclude_course_ancestry: true,
+      });
     });
 
     it('cancels the pending debounced fetch on unmount', () => {
