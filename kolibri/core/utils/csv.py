@@ -73,13 +73,20 @@ def sanitize(value):
         return value
 
     value = str(value)
-    if (
-        value
-        and value[0] in csv_injection_chars
-        and not negative_number_regex.match(value)
+    if value and (
+        value[0] == "'"
+        or (value[0] in csv_injection_chars and not negative_number_regex.match(value))
     ):
         value = value.replace("|", "\\|")
         value = "'" + value
+    return value
+
+
+def unsanitize(value):
+    # sanitize prefixes every value starting with "'", so any such value
+    # read back was prefixed and has exactly one added character to remove.
+    if isinstance(value, str) and value.startswith("'"):
+        return value[1:].replace("\\|", "|")
     return value
 
 
