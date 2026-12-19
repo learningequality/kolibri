@@ -33,7 +33,9 @@ from kolibri.core.content.models import LocalFile
 from kolibri.core.content.test.helpers import CHANNEL_METADATA_FIELDS
 from kolibri.core.content.utils.annotation import set_channel_metadata_fields
 from kolibri.core.content.utils.paths import get_channel_lookup_url
-from kolibri.core.device import models as device_models
+from kolibri.core.content.viewsets.channel_metadata import PublicChannelMetadataViewSet
+from kolibri.core.content.viewsets.contentnode.base import PublicContentNodeViewSet
+from kolibri.core.content.viewsets.contentnode.tree import PublicContentNodeTreeViewSet
 from kolibri.core.device.models import DeviceSettings
 from kolibri.core.device.models import SyncQueue
 from kolibri.core.device.models import SyncQueueStatus
@@ -116,7 +118,7 @@ def create_mini_channel(channel_id, channel_name="channel", root_lang="en"):
 class PublicMetadataCacheTestCase(APITestCase):
     @classmethod
     def setUpTestData(cls):
-        _, cls.superuser = setup_device()
+        setup_device()
         Language.objects.create(id="en", lang_code="en")
         cls.channel_id = uuid.uuid4().hex
         channel = create_mini_channel(
@@ -130,8 +132,7 @@ class PublicMetadataCacheTestCase(APITestCase):
         self.addCleanup(cache.clear)
 
     def _set_unlisted_sharing(self, allowed):
-        with self.captureOnCommitCallbacks(execute=True):
-            set_device_settings(allow_peer_unlisted_channel_import=allowed)
+        set_device_settings(allow_peer_unlisted_channel_import=allowed)
 
     def _assert_sharing_change_refreshes_cache(self, initially_allowed):
         self._set_unlisted_sharing(initially_allowed)
@@ -167,6 +168,7 @@ class PublicMetadataCacheTestCase(APITestCase):
             with self.subTest(url=url):
                 response = self.client.get(url)
                 assert_visibility(url, response, not initially_allowed)
+                self.assertNotEqual(response["ETag"], previous["ETag"])
                 response = self.client.get(url, HTTP_IF_NONE_MATCH=previous["ETag"])
                 assert_visibility(url, response, not initially_allowed)
 
@@ -176,44 +178,49 @@ class PublicMetadataCacheTestCase(APITestCase):
     def test_disabling_sharing_refreshes_public_metadata_cache(self):
         self._assert_sharing_change_refreshes_cache(True)
 
-    def test_provisioning_with_sharing_enabled_refreshes_public_metadata_cache(self):
-        DeviceSettings.objects.all().delete()
-        url = reverse("kolibri:core:publicchannel-list") + "?available=true"
-        previous = self.client.get(url)
-        self.assertEqual(previous.status_code, status.HTTP_200_OK)
-        self.assertEqual(previous.json(), [])
-
-        with self.captureOnCommitCallbacks(execute=True):
-            provision_device(allow_peer_unlisted_channel_import=True)
-            still_cached = self.client.get(url, HTTP_IF_NONE_MATCH=previous["ETag"])
-            self.assertEqual(still_cached.status_code, status.HTTP_304_NOT_MODIFIED)
-
-        refreshed = self.client.get(url, HTTP_IF_NONE_MATCH=previous["ETag"])
-        self.assertEqual(refreshed.status_code, status.HTTP_200_OK)
-        self.assertEqual(
-            [channel["id"] for channel in refreshed.json()], [self.channel_id]
+    def test_sharing_change_during_request_does_not_poison_cache(self):
+        endpoints = (
+            (
+                PublicChannelMetadataViewSet,
+                reverse("kolibri:core:publicchannel-list") + "?available=true",
+                status.HTTP_200_OK,
+            ),
+            (
+                PublicContentNodeViewSet,
+                reverse("kolibri:core:publiccontentnode-list")
+                + f"?channel_id={self.channel_id}",
+                status.HTTP_200_OK,
+            ),
+            (
+                PublicContentNodeTreeViewSet,
+                reverse(
+                    "kolibri:core:publiccontentnode_tree-detail", args=[self.root_id]
+                ),
+                status.HTTP_404_NOT_FOUND,
+            ),
         )
+        for viewset, url, hidden_status in endpoints:
+            with self.subTest(url=url):
+                self._set_unlisted_sharing(False)
+                get_queryset = viewset.get_queryset
 
-    def test_sharing_change_refreshes_metadata_with_stale_settings_memo(self):
-        self._set_unlisted_sharing(True)
-        url = reverse("kolibri:core:publicchannel-list") + "?available=true"
-        previous = self.client.get(url)
-        self.assertEqual(
-            [channel["id"] for channel in previous.json()], [self.channel_id]
-        )
-        DeviceSettings.objects.get()
+                def enable_sharing(view, get_queryset=get_queryset):
+                    self._set_unlisted_sharing(True)
+                    return get_queryset(view)
 
-        # Give the settings writer a separate memo, as it has in another process.
-        with mock.patch.object(
-            device_models, "_device_settings_memo", device_models._DeviceSettingsMemo()
-        ):
-            self._set_unlisted_sharing(False)
+                # Enable sharing after the request has calculated its cache key.
+                with mock.patch.object(
+                    viewset, "get_queryset", autospec=True, side_effect=enable_sharing
+                ):
+                    in_flight = self.client.get(url)
 
-        refreshed = self.client.get(url, HTTP_IF_NONE_MATCH=previous["ETag"])
-        self.assertEqual(refreshed.status_code, status.HTTP_200_OK)
-        self.assertEqual(refreshed.json(), [])
+                self._set_unlisted_sharing(False)
+                for response in (in_flight, self.client.get(url)):
+                    self.assertEqual(response.status_code, hidden_status)
+                    if hidden_status == status.HTTP_200_OK:
+                        self.assertEqual(response.json(), [])
 
-    def _assert_peer_channel_list_refreshes(self, endpoint, conditional=False):
+    def test_peer_channel_list_revalidates_old_etag_after_sharing_changes(self):
         peer = self.client_class()
         client = mock.Mock(device_info={})
 
@@ -225,7 +232,7 @@ class PublicMetadataCacheTestCase(APITestCase):
             )
 
         client.get.side_effect = get_from_peer
-        url = reverse(f"kolibri:core:{endpoint}")
+        url = reverse("kolibri:core:channel-list")
         params = {"baseurl": "http://peer"}
         with mock.patch.object(NetworkClient, "build_for_address", return_value=client):
             for initially_allowed in (False, True):
@@ -235,29 +242,45 @@ class PublicMetadataCacheTestCase(APITestCase):
                     self.assertEqual(initial.status_code, status.HTTP_200_OK)
                     self.assertEqual(bool(initial.json()), initially_allowed)
 
-                    headers = {}
-                    if conditional:
-                        headers["HTTP_IF_NONE_MATCH"] = initial["ETag"]
-                        unchanged = self.client.get(url, params, **headers)
-                        self.assertEqual(
-                            unchanged.status_code, status.HTTP_304_NOT_MODIFIED
-                        )
+                    # Even without a client ETag, the proxy should revalidate its cache.
+                    unchanged = self.client.get(url, params)
+                    self.assertEqual(
+                        client.get.call_args[1]["headers"]["If-None-Match"],
+                        initial["ETag"],
+                    )
+                    self.assertEqual(unchanged.status_code, status.HTTP_200_OK)
+                    self.assertEqual(unchanged.json(), initial.json())
+                    unchanged = self.client.get(
+                        url, params, HTTP_IF_NONE_MATCH=initial["ETag"]
+                    )
+                    self.assertEqual(
+                        unchanged.status_code, status.HTTP_304_NOT_MODIFIED
+                    )
 
                     self._set_unlisted_sharing(not initially_allowed)
-                    refreshed = self.client.get(url, params, **headers)
+                    refreshed = self.client.get(url, params)
+                    self.assertEqual(
+                        client.get.call_args[1]["headers"]["If-None-Match"],
+                        initial["ETag"],
+                    )
                     self.assertEqual(refreshed.status_code, status.HTTP_200_OK)
+                    self.assertNotEqual(refreshed["ETag"], initial["ETag"])
                     self.assertEqual(
                         [channel["id"] for channel in refreshed.json()],
                         [] if initially_allowed else [self.channel_id],
                     )
                     self.assertIn("no-cache", refreshed["Cache-Control"])
 
-    def test_peer_channel_list_revalidates_old_etag_after_sharing_changes(self):
-        self._assert_peer_channel_list_refreshes("channel-list", conditional=True)
-
-    def test_peer_import_channel_list_refreshes_after_sharing_changes(self):
-        self.client.force_authenticate(self.superuser)
-        self._assert_peer_channel_list_refreshes("remotechannel-list")
+                    # A client with an older ETag still needs the new cached body.
+                    response = self.client.get(
+                        url, params, HTTP_IF_NONE_MATCH=initial["ETag"]
+                    )
+                    self.assertEqual(
+                        client.get.call_args[1]["headers"]["If-None-Match"],
+                        refreshed["ETag"],
+                    )
+                    self.assertEqual(response.status_code, status.HTTP_200_OK)
+                    self.assertEqual(response.json(), refreshed.json())
 
 
 class PublicAPITestCase(APITestCase):

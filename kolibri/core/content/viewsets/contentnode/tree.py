@@ -251,4 +251,4 @@ class ContentNodeTreeViewset(
 @method_decorator(public_metadata_cache, name="dispatch")
 class PublicContentNodeTreeViewSet(BaseContentNodeTreeViewset):
     def get_queryset(self):
-        return filter_public_channel_nodes(super().get_queryset())
+        return filter_public_channel_nodes(super().get_queryset(), self.request)
