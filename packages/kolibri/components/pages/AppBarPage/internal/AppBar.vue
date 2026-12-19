@@ -31,6 +31,7 @@
           #icon
         >
           <KIconButton
+            ref="menuButton"
             icon="menu"
             data-onboarding-id="menubar"
             :color="themeConfig.appBar.textColor"
@@ -266,6 +267,13 @@
       this.updateAppBarWidth();
     },
     methods: {
+      /**
+       * Focuses the button that opens the side nav, when it is shown.
+       * @public
+       */
+      focusMenuButton() {
+        this.$refs.menuButton?.$el.focus();
+      },
       handleWindowClick(event) {
         if (this.$refs.pointsButton && this.$refs.pointsButton.$el) {
           if (!this.$refs.pointsButton.$el.contains(event.target) && this.pointsDisplayed) {
