@@ -2,6 +2,7 @@ from django.db.models import Q
 
 from kolibri.core.auth.constants import collection_kinds
 from kolibri.core.auth.utils.delete import DisablePostDeleteSignal
+from kolibri.core.auth.utils.delete import forget_deletions
 from kolibri.core.auth.utils.sync import learner_canonicalized_assignments
 from kolibri.core.content.signals import add_removal_requests
 from kolibri.core.content.utils.assignment import DeletedAssignment
@@ -33,13 +34,16 @@ def update_individual_syncable_exams_from_assignments(user_id):
     to_delete = syncableexams.exclude(exam_id__in=assignments.values_list("exam_id"))
 
     # create new syncable exam objects for all new assignments
+    created_ids = []
     for assignment in to_create:
-        IndividualSyncableExam.objects.create(
+        syncableexam = IndividualSyncableExam.objects.create(
             user_id=user_id,
             exam_id=assignment.exam_id,
             serialized_exam=IndividualSyncableExam.serialize_exam(assignment.exam),
             collection=assignment.collection,
         )
+        created_ids.append(syncableexam.id)
+    forget_deletions(created_ids)
 
     # update existing syncable exam objects for all active assignments
     for syncableexam in to_update:

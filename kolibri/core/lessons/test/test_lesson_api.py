@@ -12,6 +12,7 @@ from kolibri.core.auth.models import Classroom
 from kolibri.core.auth.models import Facility
 from kolibri.core.auth.models import FacilityUser
 from kolibri.core.auth.models import LearnerGroup
+from kolibri.core.auth.test.helpers import AdHocLearnersAPITestMixin
 from kolibri.core.auth.test.helpers import create_collections_outside_classroom
 from kolibri.core.auth.test.helpers import create_superuser
 from kolibri.core.auth.test.helpers import KolibriAPITestCase as APITestCase
@@ -30,8 +31,28 @@ def raise_integrity_error(sender, **kwargs):
     raise IntegrityError
 
 
-class LessonAPITestCase(APITestCase):
+class LessonAPITestCase(AdHocLearnersAPITestMixin, APITestCase):
     databases = "__all__"
+    assignment_model = models.LessonAssignment
+    parent_field = "lesson"
+    detail_url_name = "kolibri:core:lesson-detail"
+
+    @property
+    def adhoc_item(self):
+        return self.lesson
+
+    def post_item_for_learners(self, *learners):
+        response = self.client.post(
+            reverse("kolibri:core:lesson-list"),
+            {
+                "title": "Ad hoc lesson",
+                "collection": self.classroom.id,
+                "learner_ids": [learner.id for learner in learners],
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        return response.data["id"]
 
     @classmethod
     def setUpTestData(cls):
@@ -575,15 +596,6 @@ class LessonAPITestCase(APITestCase):
         self.assertEqual(response.data[0]["id"], error_constants.UNIQUE)
         self.lesson.refresh_from_db()
         self.assertEqual(self.lesson.title, "title")
-
-    def create_classroom_learners(self, *usernames):
-        learners = [
-            FacilityUser.objects.create(username=username, facility=self.facility)
-            for username in usernames
-        ]
-        for learner in learners:
-            self.classroom.add_member(learner)
-        return learners
 
     def assertLessonAdHocMembers(self, *learners):
         adhoc_group = AdHocGroup.objects.get(parent=self.classroom)

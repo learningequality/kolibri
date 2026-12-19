@@ -67,6 +67,12 @@ class DisablePostDeleteSignal:
         self.receivers = None
 
 
+def forget_deletions(ids):
+    # morango 0.8.15 serializes a record recreated with a deleted record's id as
+    # deleted (learningequality/morango#433); drop this when the pin carries the fix.
+    DeletedModels.objects.filter(id__in=ids).delete()
+
+
 class GroupDeletion:
     """
     Helper to manage deleting many models, or groups of models

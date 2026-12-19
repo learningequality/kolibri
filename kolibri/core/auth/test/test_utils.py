@@ -3,19 +3,24 @@ import uuid
 from unittest import mock
 
 from django.core.management.base import CommandError
+from django.test import override_settings
 from django.test import TestCase
+from morango.models import Store
 from morango.registry import syncable_models
 from morango.sync.context import CompositeSessionContext
 from morango.sync.context import LocalSessionContext
 from morango.sync.context import NetworkSessionContext
+from morango.sync.controller import MorangoProfileController
 from rest_framework.exceptions import AuthenticationFailed
 
 from kolibri.core import error_constants
+from kolibri.core.auth.constants.morango_sync import PROFILE_FACILITY_DATA
 from kolibri.core.auth.management import utils
 from kolibri.core.auth.models import AdHocGroup
 from kolibri.core.auth.models import Classroom
 from kolibri.core.auth.models import FacilityUser
 from kolibri.core.auth.models import LearnerGroup
+from kolibri.core.auth.models import Membership
 from kolibri.core.auth.sync_event_hook_utils import _local_event_handler
 from kolibri.core.auth.test.test_api import ClassroomFactory
 from kolibri.core.auth.test.test_api import FacilityFactory
@@ -26,9 +31,12 @@ from kolibri.core.auth.utils.migrate import fork_facility
 from kolibri.core.auth.utils.migrate import merge_users
 from kolibri.core.auth.utils.users import get_remote_user_info
 from kolibri.core.auth.utils.users import get_remote_users_info
+from kolibri.core.auth.utils.users import set_adhoc_learners
 from kolibri.core.discovery.utils.network.errors import NetworkLocationConnectionFailure
 from kolibri.core.discovery.utils.network.errors import NetworkLocationResponseFailure
 from kolibri.core.discovery.utils.network.errors import ResourceGoneError
+from kolibri.core.lessons.models import Lesson
+from kolibri.core.lessons.models import LessonAssignment
 from kolibri.core.logger import models as log_models
 from kolibri.core.test.model_factory import ModelFactory
 from kolibri.core.test.model_factory import sequence
@@ -870,3 +878,34 @@ class GetRemoteUsersInfoErrorPathsTestCase(TestCase):
         info = self._call()
         self.assertEqual(info["users"], [user])
         self.assertEqual(info["user"], user)
+
+
+@override_settings(MORANGO_TEST_POSTGRESQL=True)
+class SetAdhocLearnersSyncTestCase(TestCase):
+    def setUp(self):
+        facility = FacilityFactory.create()
+        classroom = ClassroomFactory.create(parent=facility)
+        self.coach = FacilityUserFactory.create(facility=facility)
+        self.learner = FacilityUserFactory.create(facility=facility)
+        self.other_learner = FacilityUserFactory.create(facility=facility)
+        self.lesson = Lesson.objects.create(
+            title="Lesson", collection=classroom, created_by=self.coach
+        )
+        self.set_learners(self.learner, self.other_learner)
+        self.other_membership_id = Membership.objects.get(user=self.other_learner).id
+        MorangoProfileController(PROFILE_FACILITY_DATA).serialize_into_store()
+        self.set_learners(self.learner)
+
+    def set_learners(self, *learners):
+        set_adhoc_learners(
+            self.lesson, learners, LessonAssignment, "lesson", self.coach
+        )
+
+    def test_removed_membership_serializes_as_deleted(self):
+        MorangoProfileController(PROFILE_FACILITY_DATA).serialize_into_store()
+        self.assertTrue(Store.objects.get(id=self.other_membership_id).deleted)
+
+    def test_readded_membership_serializes_as_present(self):
+        self.set_learners(self.learner, self.other_learner)
+        MorangoProfileController(PROFILE_FACILITY_DATA).serialize_into_store()
+        self.assertFalse(Store.objects.get(id=self.other_membership_id).deleted)
