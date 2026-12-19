@@ -9,8 +9,12 @@ global.TextEncoder = TextEncoder;
 global.TextDecoder = TextDecoder;
 global.URL.createObjectURL = blob => `blob:size-${blob.size}`;
 
+const CONTENT_ID = '1234567890';
 const STORAGE_URL = '/content/storage/abc.h5p';
 const PEER_URL = STORAGE_URL + '?baseurl=http://192.168.1.2:8080/school/';
+const CHECKSUM = 'abc';
+const SUB_CONTENT_ID = '5f9c1a2e-8b3d-4c7a-9e21-6d4f0b8a3c55';
+const OTHER_CHECKSUM = 'def';
 const archive = zipSync({
   'h5p.json': strToU8(
     JSON.stringify({
@@ -39,8 +43,10 @@ describe('H5PRunner', () => {
   let iframe;
   let runner;
   let loadTimer;
+  let previousUrl;
 
   beforeEach(() => {
+    previousUrl = window.location.href;
     xhrMock.setup();
     jest.spyOn(console, 'debug').mockImplementation();
     iframe = document.createElement('iframe');
@@ -53,6 +59,7 @@ describe('H5PRunner', () => {
     xhrMock.teardown();
     iframe.remove();
     jest.restoreAllMocks();
+    window.history.replaceState({}, '', previousUrl);
   });
 
   function serveArchive(storageUrl) {
@@ -74,6 +81,31 @@ describe('H5PRunner', () => {
     };
     loadTimer = setInterval(dispatchLoad, 10);
     return start().finally(() => clearInterval(loadTimer));
+  }
+
+  async function startWithStubH5P(storageUrl, checksum = CHECKSUM) {
+    serveArchive(storageUrl);
+    window.history.pushState({}, '', '/content/static/sandbox/sandbox.html');
+    const H5P = {
+      init: jest.fn(),
+      instances: [],
+      ContentType: () => function () {},
+      XAPIEvent: function () {},
+      externalDispatcher: { on: jest.fn() },
+    };
+    const hostPage = { H5P, document: document.implementation.createHTMLDocument() };
+    Object.defineProperty(iframe, 'contentWindow', { get: () => hostPage });
+    Object.defineProperty(iframe, 'contentDocument', {
+      get: () => ({ readyState: 'complete', URL: 'http://localhost/h5p/h5p.html' }),
+    });
+    const mediator = { registerMessageHandler: jest.fn(), sendMessage: jest.fn() };
+    const shim = new H5PShim(mediator);
+    runner = new H5PRunner(shim);
+    shim.setRunner(runner);
+    shim.initialize(hostPage, { contentNamespace: checksum });
+    dispatchScriptEvent(hostPage.document);
+    await runner.init(iframe, storageUrl);
+    return { H5P, shim, mediator };
   }
 
   describe('init', () => {
@@ -161,34 +193,8 @@ describe('H5PRunner', () => {
     ],
   ])('archive paths for %s', (storageUrl, archiveRoot) => {
     let H5P;
-    let previousUrl;
-
     beforeEach(async () => {
-      serveArchive(storageUrl);
-      previousUrl = window.location.href;
-      window.history.pushState({}, '', '/content/static/sandbox/sandbox.html');
-      H5P = {
-        init: jest.fn(),
-        instances: [],
-        ContentType: () => function () {},
-        XAPIEvent: function () {},
-        externalDispatcher: { on: jest.fn() },
-      };
-      const hostPage = { H5P, document: document.implementation.createHTMLDocument() };
-      Object.defineProperty(iframe, 'contentWindow', { get: () => hostPage });
-      Object.defineProperty(iframe, 'contentDocument', {
-        get: () => ({ readyState: 'complete', URL: 'http://localhost/h5p/h5p.html' }),
-      });
-      const shim = new H5PShim();
-      runner = new H5PRunner(shim);
-      shim.setRunner(runner);
-      shim.initialize(hostPage);
-      dispatchScriptEvent(hostPage.document);
-      await runner.init(iframe, storageUrl);
-    });
-
-    afterEach(() => {
-      window.history.replaceState({}, '', previousUrl);
+      ({ H5P } = await startWithStubH5P(storageUrl));
     });
 
     it('serves large media from the archive', () => {
@@ -214,6 +220,112 @@ describe('H5PRunner', () => {
 
     it('sets the integration library root to the archive', () => {
       expect(iframe.contentWindow.H5PIntegration.urlLibraries).toBe(archiveRoot);
+    });
+  });
+
+  describe('user data', () => {
+    let H5P;
+    let shim;
+    let mediator;
+
+    beforeEach(async () => {
+      ({ H5P, shim, mediator } = await startWithStubH5P(STORAGE_URL));
+    });
+
+    async function reopen(previousShim, checksum) {
+      const saved = JSON.parse(JSON.stringify(previousShim.data));
+      iframe.remove();
+      iframe = document.createElement('iframe');
+      document.body.appendChild(iframe);
+      const reopened = await startWithStubH5P(STORAGE_URL, checksum);
+      reopened.shim.setData(saved);
+      return reopened;
+    }
+
+    it.each([
+      [
+        'parsed, before getUserData returns',
+        '{"answers":[null,[{"x":1,"dz":0}]]}',
+        [undefined, { answers: [null, [{ x: 1, dz: 0 }]] }],
+      ],
+      ['undefined when nothing is saved', undefined, [undefined, undefined]],
+      ['null for reset state', 'RESET', [undefined, null]],
+      ['an error for unparseable state', '{not json', [expect.any(Error)]],
+    ])('hands H5P saved state %s', (_, state, expectedArgs) => {
+      shim.setData({ 0: { state } });
+      const done = jest.fn();
+
+      H5P.getUserData(CONTENT_ID, 'state', done);
+
+      expect(done).toHaveBeenCalledTimes(1);
+      expect(done).toHaveBeenCalledWith(...expectedArgs);
+    });
+
+    it('sends unchanged state to Kolibri only once', () => {
+      H5P.setUserData(CONTENT_ID, 'state', { answers: [1] });
+      H5P.setUserData(CONTENT_ID, 'state', { answers: [1] });
+
+      expect(mediator.sendMessage).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['restores state saved against the same file', CHECKSUM, true, 0, { answers: [1] }],
+      ['starts fresh from state saved against another file', OTHER_CHECKSUM, true, 0, undefined],
+      [
+        'starts fresh from sub-content state saved against another file',
+        OTHER_CHECKSUM,
+        true,
+        SUB_CONTENT_ID,
+        undefined,
+      ],
+      [
+        'keeps state saved without deleteOnChange across files',
+        OTHER_CHECKSUM,
+        false,
+        0,
+        { answers: [1] },
+      ],
+    ])('%s', async (_, reopenedChecksum, deleteOnChange, subContentId, expected) => {
+      H5P.setUserData(CONTENT_ID, 'state', { answers: [1] }, { deleteOnChange, subContentId });
+      const reopened = await reopen(shim, reopenedChecksum);
+      const done = jest.fn();
+
+      reopened.H5P.getUserData(CONTENT_ID, 'state', done, subContentId);
+
+      expect(done).toHaveBeenCalledWith(undefined, expected);
+    });
+
+    it('restores unchanged state re-saved against a new file', async () => {
+      const oldFile = await reopen(shim, OTHER_CHECKSUM);
+      oldFile.H5P.setUserData(CONTENT_ID, 'state', { answers: [1] }, { deleteOnChange: true });
+      const newFile = await reopen(oldFile.shim, CHECKSUM);
+      newFile.H5P.setUserData(CONTENT_ID, 'state', { answers: [1] }, { deleteOnChange: true });
+      const reopened = await reopen(newFile.shim, CHECKSUM);
+      const done = jest.fn();
+
+      reopened.H5P.getUserData(CONTENT_ID, 'state', done);
+
+      expect(done).toHaveBeenCalledWith(undefined, { answers: [1] });
+    });
+
+    it('keeps state re-saved without deleteOnChange across files', async () => {
+      H5P.setUserData(CONTENT_ID, 'state', { answers: [1] }, { deleteOnChange: true });
+      H5P.setUserData(CONTENT_ID, 'state', { answers: [1] });
+      const reopened = await reopen(shim, OTHER_CHECKSUM);
+      const done = jest.fn();
+
+      reopened.H5P.getUserData(CONTENT_ID, 'state', done);
+
+      expect(done).toHaveBeenCalledWith(undefined, { answers: [1] });
+    });
+
+    it('removes deleted state and the checksum it was saved against', () => {
+      H5P.setUserData(CONTENT_ID, 'state', { answers: [1] }, { deleteOnChange: true });
+
+      H5P.deleteUserData(CONTENT_ID, 'state');
+
+      const [{ data }] = mediator.sendMessage.mock.lastCall;
+      expect(data.state).toEqual({ 0: {}, savedAgainst: { 0: {} } });
     });
   });
 });

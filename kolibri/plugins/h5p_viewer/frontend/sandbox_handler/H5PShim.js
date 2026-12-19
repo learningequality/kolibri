@@ -28,8 +28,11 @@ export default class H5PShim extends SandboxShim {
    * does not depend on the runner already existing - it only has to be wired up
    * by the time H5P reads the property, which is strictly later.
    * @param {Window} contentWindow - Window object to define H5PIntegration on
+   * @param {object} options - Initialization options
+   * @param {string} options.contentNamespace - Checksum of the file being shown
    */
-  initialize(contentWindow) {
+  initialize(contentWindow, { contentNamespace } = {}) {
+    this.contentNamespace = contentNamespace;
     const self = this;
     Object.defineProperty(contentWindow, 'H5PIntegration', {
       get() {

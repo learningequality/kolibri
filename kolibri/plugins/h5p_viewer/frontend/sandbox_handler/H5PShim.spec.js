@@ -44,6 +44,13 @@ describe('H5PShim', () => {
     expect(runner.buildIntegration().user).toEqual({ name: 'Test Learner', mail: '' });
   });
 
+  it('should set an autosave period longer than the progress debounce', () => {
+    const RealRunner = jest.requireActual('./H5PRunner').default;
+    const runner = new RealRunner(new H5PShim(mockMediator));
+
+    expect(runner.buildIntegration().saveFreq).toBeGreaterThan(2);
+  });
+
   it('should name the learner as empty when there is no user data', () => {
     const RealRunner = jest.requireActual('./H5PRunner').default;
     const runner = new RealRunner(new H5PShim(mockMediator));
