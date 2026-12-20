@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/vue';
+import { screen, within } from '@testing-library/vue';
 import { ref } from 'vue';
 import { init } from '@khanacademy/perseus';
 import {
@@ -502,6 +502,27 @@ describe('show correct answer', () => {
     expect(answerUnavailable).toHaveBeenCalledTimes(1);
   });
 
+  it.each([{}, [null]])(
+    'reports that the answer is unavailable for a graded-group-set whose groups are %j',
+    async gradedGroups => {
+      const answerUnavailable = jest.fn();
+      await mountRenderer(
+        itemDataWithWidgets({
+          'dropdown 1': {
+            type: 'dropdown',
+            options: dropdownOptions(['Apple', 'Banana'], 'Banana'),
+          },
+          'graded-group-set 1': { type: 'graded-group-set', options: { gradedGroups } },
+        }),
+        { showCorrectAnswer: true },
+        { answerUnavailable },
+      );
+
+      expect(answerUnavailable).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole('combobox')).toBeInTheDocument();
+    },
+  );
+
   it('selects the correct choice of a dropdown inside a group', async () => {
     const answerUnavailable = jest.fn();
     const { instance } = await mountRenderer(
@@ -697,7 +718,7 @@ const RADIO_OPTIONS = {
 
 const MOLECULE_OPTIONS = { smiles: 'CCO', rotationAngle: 0 };
 
-const DEPRECATED_STANDIN = perseusTranslator.deprecatedStandin$();
+const UNSUPPORTED_WIDGET = perseusTranslator.unsupportedWidget$();
 
 const DECIMAL_TICKS_NUMBER_LINE = generateNumberLineOptions({
   range: [0, 1],
@@ -813,7 +834,7 @@ describe('legacy widget items', () => {
     const { container } = await mountRenderer(itemData(type, options));
 
     expect(container.querySelector(WIDGET_CONTAINER)).not.toBeEmptyDOMElement();
-    expect(screen.queryByText(DEPRECATED_STANDIN)).not.toBeInTheDocument();
+    expect(screen.queryByText(UNSUPPORTED_WIDGET)).not.toBeInTheDocument();
     expect(
       screen.queryByRole('img', { name: RENDERING_ERROR, hidden: true }),
     ).not.toBeInTheDocument();
@@ -825,7 +846,7 @@ describe('legacy widget items', () => {
       const { container } = await mountRenderer(itemDataWithGeneratedWidget(widget));
 
       expect(container.querySelector(WIDGET_CONTAINER)).not.toBeEmptyDOMElement();
-      expect(screen.queryByText(DEPRECATED_STANDIN)).not.toBeInTheDocument();
+      expect(screen.queryByText(UNSUPPORTED_WIDGET)).not.toBeInTheDocument();
       expect(
         screen.queryByRole('img', { name: RENDERING_ERROR, hidden: true }),
       ).not.toBeInTheDocument();
@@ -851,7 +872,9 @@ describe('legacy widget items', () => {
   ])('marks a %s widget as no longer available', async (type, options) => {
     const { container } = await mountRenderer(itemData(type, options));
 
-    expect(screen.queryByText(DEPRECATED_STANDIN)).toBeInTheDocument();
+    expect(
+      within(container.querySelector(WIDGET_CONTAINER)).getByText(UNSUPPORTED_WIDGET),
+    ).toBeInTheDocument();
     expect(container.querySelector('iframe')).toBeNull();
   });
 

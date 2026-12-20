@@ -35,13 +35,13 @@ export default createTranslator('PerseusInternalMessages', {
     context:
       "Refers to variables in algebra, and assumes that the variable name is always just one letter (like 'a' , 'b', etc.) ",
   },
-  invalidSelection: 'Make sure you select something for every row.',
+  invalidSelection: 'Select an answer for every row.',
   INVALID_CHOICE_SELECTION: 'Invalid choice selection',
   ERROR_TITLE: 'Oops!',
   ERROR_MESSAGE: "Sorry, I don't understand that!",
   hints: 'Hints',
   getAnotherHint: 'Get another hint',
-  deprecatedStandin:
+  unsupportedWidget:
     "Sorry, this part of the question is no longer available. 😅 Don't worry, you won't be graded on this part. Keep going!",
   keepTrying: 'Keep trying',
   tryAgain: 'Try again',
@@ -56,7 +56,7 @@ export default createTranslator('PerseusInternalMessages', {
   incorrectSelected: 'Incorrect (selected)',
   hideExplanation: 'Hide explanation',
   explain: 'Explain',
-  INVALID_MESSAGE_PREFIX: "We couldn't grade your answer.",
+  INVALID_MESSAGE_PREFIX: "We couldn't check your answer.",
   DEFAULT_INVALID_MESSAGE_1: 'It looks like you left something blank or ',
   DEFAULT_INVALID_MESSAGE_2: 'entered in an invalid answer.',
   integerExample: 'an integer (like $-3$ or $45$)',
@@ -106,6 +106,7 @@ export default createTranslator('PerseusInternalMessages', {
   chooseNumAnswers: 'Choose { numCorrect } answers:',
   chooseAllAnswers: 'Choose all answers that apply:',
   chooseOneAnswer: 'Choose 1 answer:',
+  required: 'Required',
   choiceCheckedCorrect: '(Choice { letter }, Checked, Correct)',
   choiceCorrect: '(Choice { letter }, Correct)',
   choiceCheckedIncorrect: '(Choice { letter }, Checked, Incorrect)',
@@ -1080,6 +1081,10 @@ export default createTranslator('PerseusInternalMessages', {
   navIntoNumerator: 'Navigate right into the numerator of a fraction',
   navOutOfNumeratorIntoDenominator: 'Navigate right out of the numerator and into the denominator',
   navOutOfDenominator: 'Navigate right out of the denominator of a fraction',
+  navOutOfSquareRoot: 'Navigate right out of a square root',
+  navOutOfRadicalIndexIntoRadicand:
+    'Navigate right out of the index and into the radicand of a radical',
+  navOutOfRadical: 'Navigate right out of a radical',
   delete: 'Delete',
   dismiss: {
     message: 'Dismiss',
