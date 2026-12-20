@@ -7,5 +7,4 @@
 # Exclude development files
 webpack.config.js
 babel.config.js
-compat.js
 .gitignore

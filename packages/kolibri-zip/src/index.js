@@ -21,7 +21,9 @@ const MIMETYPE_OVERRIDES = {
 function supportsDeflateRawStreams() {
   // Chromium 80–102 ship both streams without 'deflate-raw' (added in 103).
   try {
+    // eslint-disable-next-line compat/compat
     new CompressionStream('deflate-raw');
+    // eslint-disable-next-line compat/compat
     new DecompressionStream('deflate-raw');
     return true;
   } catch {

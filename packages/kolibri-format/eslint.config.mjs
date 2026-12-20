@@ -1,5 +1,8 @@
 import js from '@eslint/js';
+import cutoff from 'browserslist-config-kolibri/cutoff.js';
 import eslintConfigPrettier from 'eslint-config-prettier';
+import pluginCompat from 'eslint-plugin-compat';
+import pluginEsX from 'eslint-plugin-es-x';
 import pluginImportX from 'eslint-plugin-import-x';
 import pluginJest from 'eslint-plugin-jest';
 import pluginJestDom from 'eslint-plugin-jest-dom';
@@ -15,6 +18,11 @@ const OFF = 0;
 const ERROR = 2;
 const jsdocRecommended = jsdoc.configs['flat/recommended-error'];
 
+export const polyfills = [
+  // MDN marks Firefox < 60 partial: document.body exists on HTMLDocument only.
+  'document.body',
+];
+
 export default [
   js.configs.recommended,
   ...pluginVue.configs['flat/vue2-recommended'],
@@ -22,6 +30,9 @@ export default [
   pluginImportX.flatConfigs.warnings,
   pluginJestDom.configs['flat/recommended'],
   ...pluginVueA11y.configs['flat/recommended'],
+  pluginCompat.configs['flat/recommended'],
+  pluginEsX.configs[`flat/restrict-to-es${cutoff.ecmaVersion}`],
+  pluginEsX.configs['flat/no-new-in-esnext'],
   {
     rules: {
       // Kolibri design-system components that always render accessible text content
@@ -98,6 +109,9 @@ export default [
       },
     },
     settings: {
+      // Without it, es-x skips prototype methods on receivers whose type it cannot infer.
+      'es-x': { aggressive: true },
+      polyfills,
       'import-x/resolver': {
         node: {
           extensions: ['.js', '.json', '.vue'],
@@ -394,6 +408,20 @@ export default [
         { key: 'data-cy', message: 'Use data-testid instead of data-cy.' },
       ],
 
+      // Aggressive mode reports every call to these names, which Array.prototype and
+      // other objects' `resize()` share.
+      'es-x/no-iterator-prototype-every': [ERROR, { aggressive: false }],
+      'es-x/no-iterator-prototype-filter': [ERROR, { aggressive: false }],
+      'es-x/no-iterator-prototype-find': [ERROR, { aggressive: false }],
+      'es-x/no-iterator-prototype-flatmap': [ERROR, { aggressive: false }],
+      'es-x/no-iterator-prototype-foreach': [ERROR, { aggressive: false }],
+      'es-x/no-iterator-prototype-map': [ERROR, { aggressive: false }],
+      'es-x/no-iterator-prototype-reduce': [ERROR, { aggressive: false }],
+      'es-x/no-iterator-prototype-some': [ERROR, { aggressive: false }],
+      'es-x/no-resizable-and-growable-arraybuffers': [ERROR, { aggressive: false }],
+      // core-js-compat dates `es.array.with` and `es.typed-array.with` past the cutoff.
+      'es-x/no-array-prototype-with': ERROR,
+
       // jest rules
       'jest/consistent-test-it': [ERROR, { fn: 'it', withinDescribe: 'it' }],
       'jest/require-top-level-describe': ERROR,
@@ -413,6 +441,7 @@ export default [
     rules: {
       'kolibri/tests-no-hardcoded-strings': ERROR,
       'kolibri/tests-no-stubs': ERROR,
+      'compat/compat': OFF,
       // A spec often builds small helper components next to the one under test. The
       // one-component-per-file convention is for source files.
       'vue/one-component-per-file': OFF,
@@ -425,6 +454,15 @@ export default [
       globals: {
         ...globals.jest,
       },
+    },
+    rules: {
+      'compat/compat': OFF,
+    },
+  },
+  {
+    files: ['**/__tests__/**/*.*', '**/test/**/*.*'],
+    rules: {
+      'compat/compat': OFF,
     },
   },
   // Override: integration test files get jest + puppeteer globals
