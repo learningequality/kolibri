@@ -385,8 +385,8 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: smoke_test_screenshot
           path: ${{ runner.temp }}/smoke_test_screenshot.png
+          archive: false
           if-no-files-found: ignore
   test_whl_file:
     name: Test WHL file with uv-supported Python versions
