@@ -44,6 +44,7 @@ def generate_wsgi_application():
             (base_content_path, content_dir) for content_dir in content_dirs
         ]
         + [(settings.MEDIA_URL, settings.MEDIA_ROOT)],
+        sandbox_dynamic_locations=True,
     )
 
 
