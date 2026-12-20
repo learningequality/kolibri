@@ -1,7 +1,14 @@
 import { render, screen } from '@testing-library/vue';
+import escapeRegExp from 'lodash/escapeRegExp';
 import TaskResource from 'kolibri/apiResources/TaskResource';
 import { coreString, coreStrings } from 'kolibri/uiText/commonCoreStrings';
-import { syncFacilityTaskDisplayInfo, TaskStatuses } from 'kolibri-common/utils/syncTaskUtils';
+import {
+  syncFacilityTaskDisplayInfo,
+  SyncTaskStatuses,
+  TaskStatuses,
+  TaskTypes,
+} from 'kolibri-common/utils/syncTaskUtils';
+import { getTaskString } from 'kolibri-common/uiText/tasks';
 import { syncSchedule } from 'kolibri-common/utils/__tests__/syncSchedule';
 import { deviceStrings } from '../../commonDeviceStrings';
 import FacilitiesTasksPage from '../FacilitiesTasksPage';
@@ -48,6 +55,28 @@ describe('FacilitiesTasksPage', () => {
       expect(screen.queryByRole('button', { name: coreString(action) })).not.toBeInTheDocument();
     }
   });
+
+  it.each([
+    [TaskStatuses.FAILED, SyncTaskStatuses.PENDING, 'taskFailedStatus'],
+    [TaskStatuses.FAILED, SyncTaskStatuses.PULLING, 'taskFailedStatus'],
+    [TaskStatuses.CANCELED, SyncTaskStatuses.PENDING, 'taskCanceledStatus'],
+  ])(
+    'lists a one-off %s sync at sync_state %s with its status',
+    async (status, syncState, stringId) => {
+      await renderPage([
+        {
+          ...syncSchedule({ status, lastFinishedStatus: status, syncState }),
+          type: TaskTypes.SYNCPEERFULL,
+          repeat: 0,
+          clearable: true,
+        },
+      ]);
+
+      expect(screen.getByTestId('task-status')).toHaveTextContent(
+        new RegExp(`^${escapeRegExp(getTaskString(stringId))}$`),
+      );
+    },
+  );
 
   it('shows the no-tasks message when a schedule that has never run is the only task', async () => {
     await renderPage([syncSchedule()]);
