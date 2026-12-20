@@ -1,3 +1,4 @@
+from collections import defaultdict
 from random import sample
 from typing import ClassVar
 
@@ -82,6 +83,20 @@ class UserContentNodeFilter(ContentNodeFilter):
             completed_content_ids
         ).order_by()
 
+        # Match prerequisites through a subquery on the through table:
+        # filtering on has_prerequisite joins it, which returns a node
+        # once per prerequisite it has.
+        next_steps = Q(
+            pk__in=models.ContentNode.has_prerequisite.through.objects.filter(
+                to_contentnode__in=completed_content_nodes.values("id")
+            ).values("from_contentnode_id")
+        )
+        next_sibling_lfts = defaultdict(list)
+        for tree_id, rght in completed_content_nodes.values_list("tree_id", "rght"):
+            next_sibling_lfts[tree_id].append(rght + 1)
+        for tree_id, lfts in next_sibling_lfts.items():
+            next_steps |= Q(tree_id=tree_id, lft__in=lfts)
+
         # Filter to only show content that the user has not engaged in, so as not to be redundant with resume
         queryset = (
             queryset.exclude_by_content_ids(
@@ -90,24 +105,7 @@ class UserContentNodeFilter(ContentNodeFilter):
                 ),
                 validate=False,
             )
-            .filter(
-                # Match prerequisites through a subquery on the through table:
-                # filtering on has_prerequisite joins it, which returns a node
-                # once per prerequisite it has.
-                Q(
-                    pk__in=models.ContentNode.has_prerequisite.through.objects.filter(
-                        to_contentnode__in=completed_content_nodes.values("id")
-                    ).values("from_contentnode_id")
-                )
-                | Q(
-                    lft__in=[
-                        rght + 1
-                        for rght in completed_content_nodes.values_list(
-                            "rght", flat=True
-                        )
-                    ]
-                )
-            )
+            .filter(next_steps)
             .order_by()
         )
         if not (
