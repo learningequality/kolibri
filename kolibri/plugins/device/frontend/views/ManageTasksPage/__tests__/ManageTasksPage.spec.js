@@ -72,4 +72,53 @@ describe('ManageTasksPage', () => {
     expect(document.title).toBe([pageTitleStrings.appBarTitle$(), 'Kolibri'].join(' - '));
     expect(screen.queryAllByRole('heading', { level: 1 })).toHaveLength(1);
   });
+
+  describe('loader', () => {
+    beforeEach(() => {
+      jest.useFakeTimers();
+      pageLoading.value = false;
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('clears after 2 s when the store holds tasks at mount', async () => {
+      store.commit('manageContent/SET_TASK_LIST', [task('COMPLETED', 'Alpha')]);
+      render(ManageTasksPage, { store, ...router });
+      await nextTick();
+      expect(screen.getByRole('progressbar')).toBeInTheDocument();
+
+      jest.advanceTimersByTime(2000);
+      await nextTick();
+      expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+    });
+
+    it('clears and shows the empty message when the task list changes to empty', async () => {
+      store.commit('manageContent/SET_TASK_LIST', [task('COMPLETED', 'Alpha')]);
+      render(ManageTasksPage, { store, ...router });
+      await nextTick();
+
+      store.commit('manageContent/SET_TASK_LIST', []);
+      await nextTick();
+      expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+      expect(screen.getByTestId('empty-tasks-message')).toHaveTextContent(
+        deviceStrings.emptyTasksMessage$(),
+      );
+    });
+
+    it('shows the empty message after 2 s when the store holds no tasks at mount', async () => {
+      store.commit('manageContent/SET_TASK_LIST', []);
+      render(ManageTasksPage, { store, ...router });
+      await nextTick();
+      expect(screen.getByRole('progressbar')).toBeInTheDocument();
+
+      jest.advanceTimersByTime(2000);
+      await nextTick();
+      expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+      expect(screen.getByTestId('empty-tasks-message')).toHaveTextContent(
+        deviceStrings.emptyTasksMessage$(),
+      );
+    });
+  });
 });
