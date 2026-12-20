@@ -8,6 +8,7 @@ from django.utils.text import compress_string
 
 from kolibri.core.content.models import LocalFile
 from kolibri.core.content.utils.channels import get_mounted_drive_by_id
+from kolibri.core.content.utils.channels import register_key_as_cached
 from kolibri.core.content.utils.paths import get_content_storage_dir_path
 from kolibri.core.content.utils.paths import get_file_checksums_url
 from kolibri.core.discovery.models import NetworkLocation
@@ -87,6 +88,7 @@ def get_available_checksums_from_remote(channel_id, peer_id):
                     )
                 )
                 process_cache.set(CACHE_KEY, checksums, 3600)
+                register_key_as_cached(CACHE_KEY, channel_id)
             except (ValueError, TypeError):
                 # Bad JSON parsing will throw ValueError
                 # If the result of the json.loads is not iterable, a TypeError will be thrown
@@ -186,6 +188,7 @@ def get_available_checksums_from_disk(channel_id, drive_id):
         ).intersection(disk_checksums)
 
         process_cache.set(PER_DISK_PER_CHANNEL_CACHE_KEY, checksums, 3600)
+        register_key_as_cached(PER_DISK_PER_CHANNEL_CACHE_KEY, channel_id)
     else:
         checksums = process_cache.get(PER_DISK_PER_CHANNEL_CACHE_KEY)
 

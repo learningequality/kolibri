@@ -8,7 +8,10 @@ from unittest.mock import patch
 
 from django.test import TransactionTestCase
 
+from kolibri.core.content.models import ContentNode
+from kolibri.core.content.models import File
 from kolibri.core.content.models import LocalFile
+from kolibri.core.content.utils.channels import clear_channel_stats
 from kolibri.core.content.utils.file_availability import (
     get_available_checksums_from_disk,
 )
@@ -21,6 +24,14 @@ from kolibri.core.utils.cache import process_cache
 test_channel_id = "6199dde695db4ee4ab392222d5af1e5c"
 file_id_1 = "6bdfea4a01830fdd4a585181c0b8068c"
 file_id_2 = "e00699f859624e0f875ac6fe1e13d648"
+
+
+def add_local_file_to_channel(local_file_id):
+    File.objects.create(
+        id=uuid.uuid4().hex,
+        local_file=LocalFile.objects.create(id=local_file_id),
+        contentnode=ContentNode.objects.filter(channel_id=test_channel_id).first(),
+    )
 
 
 class LocalFileByDisk(TransactionTestCase):
@@ -114,6 +125,26 @@ class LocalFileByDisk(TransactionTestCase):
         )
         self.assertEqual(checksums, set())
 
+    @patch("kolibri.core.content.utils.file_availability.get_mounted_drive_by_id")
+    def test_clear_channel_stats_recomputes_channel_checksums(self, drive_mock):
+        DriveData = namedtuple("DriveData", ["id", "datafolder"])
+        drive_mock.return_value = DriveData(
+            id=self.mock_drive_id, datafolder=self.mock_home_dir
+        )
+        new_file_id = uuid.uuid4().hex
+        self.createmock_content_file1()
+        self.createmock_content_file(new_file_id)
+        self.assertEqual(
+            get_available_checksums_from_disk(test_channel_id, self.mock_drive_id),
+            {file_id_1},
+        )
+        add_local_file_to_channel(new_file_id)
+        clear_channel_stats(test_channel_id)
+        self.assertEqual(
+            get_available_checksums_from_disk(test_channel_id, self.mock_drive_id),
+            {file_id_1, new_file_id},
+        )
+
     def tearDown(self):
         shutil.rmtree(self.mock_home_dir)
         super().tearDown()
@@ -190,3 +221,19 @@ class LocalFileRemote(TransactionTestCase):
             test_channel_id, self.location.id
         )
         self.assertIsNone(checksums)
+
+    @patch("kolibri.core.content.utils.file_availability.NetworkClient")
+    def test_clear_channel_stats_asks_peer_again(self, networkclient_mock):
+        network_client = networkclient_mock.build_for_address.return_value
+        network_client.base_url = "test"
+        network_client.post.return_value.status_code = 200
+        network_client.post.return_value.content = str(2**64 - 1)
+        get_available_checksums_from_remote(test_channel_id, self.location.id)
+        new_file_id = uuid.uuid4().hex
+        add_local_file_to_channel(new_file_id)
+        clear_channel_stats(test_channel_id)
+        checksums = get_available_checksums_from_remote(
+            test_channel_id, self.location.id
+        )
+        self.assertIn(new_file_id, checksums)
+        self.assertEqual(network_client.post.call_count, 2)

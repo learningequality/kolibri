@@ -6,6 +6,7 @@ import sqlite3
 from django.core.cache import cache
 
 from kolibri.core.discovery.utils.filesystem import enumerate_mounted_disk_partitions
+from kolibri.core.utils.cache import process_cache
 from kolibri.utils.uuids import is_valid_uuid
 
 from .paths import get_content_database_dir_path
@@ -14,6 +15,31 @@ from .source_db import SourceDB
 logger = logging.getLogger(__name__)
 
 CHANNEL_UPDATE_STATS_CACHE_KEY = "CHANNEL_UPDATE_STATS_{}"
+
+CHANNEL_STATS_CACHED_KEYS = "CHANNEL_STATS_CACHED_KEYS_{channel_id}"
+
+
+# Used for tracking which keys are cached for which channel
+# we can then clear these when necessary
+def register_key_as_cached(key, channel_id):
+    cached_keys = process_cache.get(
+        CHANNEL_STATS_CACHED_KEYS.format(channel_id=channel_id), set()
+    )
+    cached_keys.add(key)
+    process_cache.set(
+        CHANNEL_STATS_CACHED_KEYS.format(channel_id=channel_id), cached_keys, None
+    )
+
+
+def clear_channel_stats(channel_id):
+    cached_keys = process_cache.get(
+        CHANNEL_STATS_CACHED_KEYS.format(channel_id=channel_id), set()
+    )
+    for key in cached_keys:
+        process_cache.delete(key)
+    process_cache.set(
+        CHANNEL_STATS_CACHED_KEYS.format(channel_id=channel_id), set(), None
+    )
 
 
 def get_channel_ids_for_content_dirs(content_dirs):
