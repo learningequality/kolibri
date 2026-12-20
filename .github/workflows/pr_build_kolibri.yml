@@ -230,7 +230,7 @@ jobs:
     name: macOS DMG smoke test
     needs: dmg
     runs-on: macos-15
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7.0.1
       - name: Download macOS DMG

@@ -236,7 +236,40 @@ def first_language_tag(accept_language):
     return accept_language.split(",")[0].split(";")[0].strip()
 
 
-def check_page(page, command_line):
+# "On my own" and English are the wizard's pre-selected answers.
+SETUP_WIZARD_STEPS = (
+    "How are you using Kolibri?",
+    "Please select the default language for Kolibri",
+    "Welcome to Kolibri!",
+)
+
+
+def complete_setup_wizard(page, display_language):
+    check(
+        display_language.lower().startswith("en"),
+        f"The setup wizard is matched by its English text, but the Windows "
+        f"display language is {display_language}",
+    )
+    for step in SETUP_WIZARD_STEPS:
+        page.get_by_text(step).wait_for(timeout=STARTUP_TIMEOUT * 1000)
+        page.get_by_role("button", name="Continue").click()
+        logger.info("Clicked Continue: %s", step)
+    page.get_by_text(SETUP_WIZARD_STEPS[-1]).wait_for(state="hidden")
+    page.get_by_role(
+        "heading", name=re.compile(r"^(Your library|No resources available)$")
+    ).first.wait_for()
+    logger.info("Setup complete, landed on: %s", page.url)
+
+
+def capture_desktop():
+    try:
+        ImageGrab.grab().save(SCREENSHOT_PATH)
+        logger.info("Desktop capture saved to %s", SCREENSHOT_PATH)
+    except Exception:
+        logger.exception("Desktop capture failed")
+
+
+def check_page(page, command_line, display_language):
     page.wait_for_url(is_kolibri_url, timeout=STARTUP_TIMEOUT * 1000)
     page.wait_for_function("document.readyState === 'complete'")
     logger.info("Page URL: %s", page.url)
@@ -248,7 +281,6 @@ def check_page(page, command_line):
     check(bridge_type == "function", "window.kolibriBridge.postMessage is missing")
     check("kolibriBridge" in print_source, "window.print is not the bridge override")
 
-    display_language = windows_display_language()
     expected = display_language.lower()
     navigator_language = page.evaluate("navigator.language")
     logger.info("Windows display language: %s", display_language)
@@ -271,7 +303,6 @@ def check_page(page, command_line):
         first_language_tag(accept_language).lower() == expected,
         f"accept-language {accept_language!r} does not start with {display_language!r}",
     )
-
 
 
 def watch_print_previews(browser):
@@ -349,7 +380,10 @@ def run_smoke_test():
         with sync_playwright() as p:
             browser = p.chromium.connect_over_cdp(cdp_url)
             page = wait_until(lambda: first_page(browser), "WebView2 opened no page")
-            check_page(page, command_line)
+            display_language = windows_display_language()
+            check_page(page, command_line, display_language)
+            complete_setup_wizard(page, display_language)
+            capture_desktop()
             check_print_preview(page, watch_print_previews(browser))
         ui_log = read_ui_log_since(log_sizes)
         errors = [
@@ -359,16 +393,12 @@ def run_smoke_test():
         ]
         check(not errors, "UI log has errors:\n" + "\n".join(errors))
     except Exception:
+        capture_desktop()
         logger.info("=== UI log since restart ===\n%s", read_ui_log_since(log_sizes))
         log_devtools_state(cdp_url)
         raise
     finally:
         disable_debugging_port()
-        try:
-            ImageGrab.grab().save(SCREENSHOT_PATH)
-            logger.info("Desktop capture saved to %s", SCREENSHOT_PATH)
-        except Exception:
-            logger.exception("Desktop capture failed")
 
 
 if __name__ == "__main__":
