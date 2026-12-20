@@ -7,6 +7,7 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from le_utils.constants import content_kinds
 from le_utils.constants import modalities
+from le_utils.constants.labels import learning_activities
 
 from kolibri.core.auth.models import Classroom
 from kolibri.core.auth.models import Facility
@@ -209,6 +210,7 @@ class ClassroomNotificationsTestCase(APITestCase):
             "course_session_id",
             "title",
             "kind",
+            "learning_activities",
             "lesson_title",
             "test_type",
         }
@@ -333,7 +335,7 @@ class ClassroomNotificationsTestCase(APITestCase):
         self.assertEqual(notification.classroom_id, self.classroom.id)
 
 
-def _make_node(title, kind, parent=None, modality=None):
+def _make_node(title, kind, parent=None, modality=None, learning_activities=None):
     return ContentNode.objects.create(
         id=uuid.uuid4().hex,
         content_id=uuid.uuid4().hex,
@@ -341,6 +343,7 @@ def _make_node(title, kind, parent=None, modality=None):
         title=title,
         kind=kind,
         modality=modality,
+        learning_activities=learning_activities,
         available=True,
         parent=parent,
     )
@@ -349,7 +352,13 @@ def _make_node(title, kind, parent=None, modality=None):
 class CourseNotificationFieldsTestCase(APITestCase):
     databases = "__all__"
 
-    course_fields = ("title", "kind", "lesson_title", "test_type")
+    course_fields = (
+        "title",
+        "kind",
+        "learning_activities",
+        "lesson_title",
+        "test_type",
+    )
     list_name = "kolibri:kolibri.plugins.coach:notifications-list"
 
     @classmethod
@@ -382,7 +391,10 @@ class CourseNotificationFieldsTestCase(APITestCase):
             "Adding Fractions", content_kinds.TOPIC, parent=cls.unit_node
         )
         cls.resource_node = _make_node(
-            "Fractions Video", content_kinds.VIDEO, parent=cls.lesson_node
+            "Fractions Video",
+            content_kinds.VIDEO,
+            parent=cls.lesson_node,
+            learning_activities=f"{learning_activities.READ},{learning_activities.WATCH}",
         )
 
         cls.session = cls._make_session()
@@ -453,6 +465,24 @@ class CourseNotificationFieldsTestCase(APITestCase):
             self._get_only_result(),
             title=self.resource_node.title,
             kind=self.resource_node.kind,
+            learning_activities=[learning_activities.READ, learning_activities.WATCH],
+            lesson_title=self.lesson_node.title,
+        )
+
+    def test_course_resource_notification_without_activities_is_empty_list(self):
+        resource_node = _make_node(
+            "Fractions Reading", content_kinds.DOCUMENT, parent=self.lesson_node
+        )
+        self._notify(
+            NotificationObjectType.Resource,
+            contentnode_id=resource_node.id,
+            lesson_id=self.lesson_node.id,
+        )
+        self._assert_course_fields(
+            self._get_only_result(),
+            title=resource_node.title,
+            kind=resource_node.kind,
+            learning_activities=[],
             lesson_title=self.lesson_node.title,
         )
 
@@ -462,6 +492,7 @@ class CourseNotificationFieldsTestCase(APITestCase):
             self._get_only_result(),
             title=self.lesson_node.title,
             kind=self.lesson_node.kind,
+            learning_activities=[],
             lesson_title=self.lesson_node.title,
         )
 
@@ -474,6 +505,7 @@ class CourseNotificationFieldsTestCase(APITestCase):
             self._get_only_result(),
             title=self.unit_node.title,
             kind=self.unit_node.kind,
+            learning_activities=[],
             test_type=TestType.Pre,
         )
 

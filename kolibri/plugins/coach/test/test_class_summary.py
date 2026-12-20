@@ -6,6 +6,7 @@ from django.db.utils import OperationalError
 from django.urls import reverse
 from django.utils import timezone
 from le_utils.constants import content_kinds
+from le_utils.constants.labels import learning_activities
 
 from kolibri.core.auth.models import Classroom
 from kolibri.core.auth.models import Facility
@@ -133,6 +134,31 @@ class ClassSummaryTestCase(EvaluationMixin, APITestCase):
         self.assertNotIn(last_node.id, node_ids)
         self.assertIn(fake_data["contentnode_id"], node_ids)
         self.assertTrue(lesson["missing_resource"])
+
+    def test_content_learning_activities_are_lists(self):
+        with_activities, without_activities = self.content_nodes[:2]
+        ContentNode.objects.filter(id=with_activities.id).update(
+            learning_activities=f"{learning_activities.READ},{learning_activities.WATCH}"
+        )
+        ContentNode.objects.filter(id=without_activities.id).update(
+            learning_activities=None
+        )
+
+        self.client.login(
+            username=self.facility_admin.username, password=DUMMY_PASSWORD
+        )
+        response = self.client.get(
+            reverse(self.detail_name, kwargs={"pk": self.classroom.id})
+        )
+        activities = {
+            node["node_id"]: node["learning_activities"]
+            for node in response.data["content"]
+        }
+        self.assertEqual(
+            activities[with_activities.id],
+            [learning_activities.READ, learning_activities.WATCH],
+        )
+        self.assertEqual(activities[without_activities.id], [])
 
     def test_anon_user_cannot_access_detail(self):
         response = self.client.get(

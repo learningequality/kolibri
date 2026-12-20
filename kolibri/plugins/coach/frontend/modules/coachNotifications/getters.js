@@ -24,27 +24,32 @@ export function allNotifications(state, getters, rootState, rootGetters) {
 
   function getResource(notification) {
     const contentnode_id = notification.contentnode_id;
-    // ActivityList builds its resource-kind filter from every resource.type, and a Quiz
-    // or Lesson row's title/kind is its unit or lesson node, not a resource.
+    // ActivityList builds its activity filter from every resource.learning_activities, and a
+    // Quiz or Lesson row's title/kind/learning_activities are its unit or lesson node's, not a
+    // resource's.
     if (notification.course_session_id && notification.object === RESOURCE) {
       return {
         name: notification.title || '',
         type: notification.kind || '',
+        learning_activities: notification.learning_activities || [],
         id: contentnode_id,
         content_id: '',
       };
     }
-    if (classSummary.contentNodes[contentnode_id]) {
+    const node = classSummary.contentNodes[contentnode_id];
+    if (node) {
       return {
-        name: classSummary.contentNodes[contentnode_id].title,
-        type: classSummary.contentNodes[contentnode_id].kind,
+        name: node.title,
+        type: node.kind,
+        learning_activities: node.learning_activities,
         id: contentnode_id,
-        content_id: classSummary.contentNodes[contentnode_id].content_id,
+        content_id: node.content_id,
       };
     }
     return {
       name: '',
       type: '',
+      learning_activities: [],
       id: contentnode_id,
       content_id: '',
     };

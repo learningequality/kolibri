@@ -94,8 +94,8 @@
                           class="resource-name"
                           :style="windowIsSmall ? { paddingInlineEnd: '24px' } : {}"
                         >
-                          <ContentIcon
-                            :kind="resource.kind"
+                          <LearningActivityIcon
+                            :kind="resource.learning_activities || []"
                             class="resource-icon"
                           />
                           {{ resource.title }}
@@ -217,6 +217,7 @@
   import { enhancedQuizManagementStrings } from 'kolibri-common/strings/enhancedQuizManagementStrings';
   import usePageTitle from 'kolibri/composables/usePageTitle';
   import ContentIcon from 'kolibri-common/components/labels/ContentIcon';
+  import LearningActivityIcon from 'kolibri-common/components/ResourceDisplayAndSearch/LearningActivityIcon.vue';
   import AccordionContainer from 'kolibri-common/components/accordion/AccordionContainer';
   import AccordionItem from 'kolibri-common/components/accordion/AccordionItem';
   import store from '../../store';
@@ -251,6 +252,7 @@
       AccordionItem,
       CoachAppBarPage,
       ContentIcon,
+      LearningActivityIcon,
       SparklineBar,
       StatusSummary,
     },
