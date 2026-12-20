@@ -6,6 +6,7 @@ from uuid import UUID
 from uuid import uuid4
 
 import pytest
+from django.contrib.auth import authenticate
 from django.contrib.auth.hashers import make_password
 from django.core.management import call_command
 from django.test import override_settings
@@ -162,7 +163,7 @@ class ImportTestCase(TestCase):
 
         with open_csv_for_reading(local_filepath=self.filename) as source:
             reader = csv.DictReader(source, strict=True)
-            per_line_errors, classes, users, roles = b.csv_values_validation(
+            per_line_errors, classes, users, roles, _ = b.csv_values_validation(
                 reader, header_translation, self.facility
             )
 
@@ -231,7 +232,7 @@ class ImportTestCase(TestCase):
 
         with open_csv_for_reading(local_filepath=new_filename) as source:
             reader = csv.DictReader(source, strict=True)
-            per_line_errors, _classes, _users, _roles = b.csv_values_validation(
+            per_line_errors, _classes, _users, _roles, _ = b.csv_values_validation(
                 reader, header_translation, self.facility
             )
         assert len(per_line_errors) == 1
@@ -685,33 +686,17 @@ class ImportTestCase(TestCase):
         self.assertEqual(imported_user.username, "testuser")
         self.assertTrue(imported_user.check_password("newpassword"))
 
-    def _import_row(self, username, uuid_cell, full_name, *args, **kwargs):
-        _, csv_filename = tempfile.mkstemp(suffix=".csv")
-        row = [uuid_cell, username, "*", full_name, "LEARNER", "", "", "", "", ""]
-        self.create_csv(csv_filename, [row])
-        call_command(
-            "bulkimportusers", csv_filename, *args, facility=self.facility.id, **kwargs
-        )
-
     def test_dashed_uuid_matches_existing_user_with_delete(self):
-        user = FacilityUser.objects.create(
-            username="bob",
-            full_name="Bob",
-            password=make_password("password"),
-            facility=self.facility,
-        )
+        user = self._create_bob()
 
-        self._import_row("bob", str(UUID(user.id)), "Robert", "--delete")
+        self._import_rows(
+            [self._learner_row(str(UUID(user.id)), "bob", "Robert")], "--delete"
+        )
 
         self.assertEqual(FacilityUser.objects.get(id=user.id).full_name, "Robert")
 
     def test_uuid_in_any_valid_form_updates_existing_user(self):
-        user = FacilityUser.objects.create(
-            username="bob",
-            full_name="Bob",
-            password=make_password("password"),
-            facility=self.facility,
-        )
+        user = self._create_bob()
         user_uuid = UUID(user.id)
         forms = {
             "uppercase": user_uuid.hex.upper(),
@@ -722,7 +707,7 @@ class ImportTestCase(TestCase):
             with self.subTest(form=form):
                 full_name = f"Bob {form}"
 
-                self._import_row("bob", uuid_cell, full_name)
+                self._import_rows([self._learner_row(uuid_cell, "bob", full_name)])
 
                 self.assertEqual(
                     FacilityUser.objects.get(id=user.id).full_name, full_name
@@ -743,11 +728,9 @@ class ImportTestCase(TestCase):
 
     def test_unknown_uuid_error_names_uuid(self):
         unknown_uuid = str(uuid4())
-        _, errorlines = tempfile.mkstemp(suffix=".txt")
 
-        self._import_row("bob", unknown_uuid, "Bob", errorlines=errorlines)
+        [error] = self._import_rows([self._learner_row(unknown_uuid, "bob", "Bob")])
 
-        error = ast.literal_eval(Path(errorlines).read_text(encoding="utf-8").strip())
         self.assertEqual(error["field"], "UUID")
         self.assertEqual(error["value"], unknown_uuid)
         self.assertIn(unknown_uuid, error["message"])
@@ -760,3 +743,397 @@ class ImportTestCase(TestCase):
             with self.assertRaises(BulkUserImportError):
                 manager.run()
             self.assertEqual(translation.get_language(), "en")
+
+    def _learner_row(self, uuid_cell, username, full_name, password="*"):
+        return [uuid_cell, username, password, full_name, "LEARNER", "", "", "", "", ""]
+
+    def _import_rows(self, rows, *args):
+        _, errorlines = tempfile.mkstemp(suffix=".txt")
+        _, csv_filename = tempfile.mkstemp(suffix=".csv")
+        self.create_csv(csv_filename, rows)
+        call_command(
+            "bulkimportusers",
+            csv_filename,
+            *args,
+            facility=self.facility.id,
+            errorlines=errorlines,
+        )
+        return [
+            ast.literal_eval(line)
+            for line in Path(errorlines).read_text(encoding="utf-8").splitlines()
+        ]
+
+    def _create_bob(self, **kwargs):
+        return FacilityUser.objects.create(
+            username="bob",
+            full_name="Bob",
+            password=make_password("password"),
+            facility=self.facility,
+            **kwargs,
+        )
+
+    def test_rename_to_unused_username_saves_it(self):
+        user = self._create_bob()
+
+        errors = self._import_rows(
+            [self._learner_row(user.id, "robert", user.full_name)]
+        )
+
+        self.assertEqual(errors, [])
+        user.refresh_from_db()
+        self.assertEqual(user.username, "robert")
+        self.assertEqual(
+            authenticate(
+                username="robert", password="password", facility=self.facility
+            ),
+            user,
+        )
+
+    def test_case_only_rename_saves_it(self):
+        user = self._create_bob()
+
+        errors = self._import_rows([self._learner_row(user.id, "Bob", user.full_name)])
+
+        self.assertEqual(errors, [])
+        user.refresh_from_db()
+        self.assertEqual(user.username, "Bob")
+
+    def test_rename_to_another_users_username_is_rejected(self):
+        user = self._create_bob()
+        FacilityUser.objects.create(username="ROBERT", facility=self.facility)
+        FacilityUser.objects.create(
+            username="robert", facility=self.facility, date_deleted=timezone.now()
+        )
+
+        errors = self._import_rows(
+            [self._learner_row(user.id, "robert", user.full_name)]
+        )
+
+        self.assertEqual(
+            [(e["field"], e["message"]) for e in errors],
+            [("USERNAME", "Username is duplicated")],
+        )
+        user.refresh_from_db()
+        self.assertEqual(user.username, "bob")
+
+    def test_case_only_rename_to_live_users_username_is_rejected(self):
+        user = self._create_bob()
+        FacilityUser.objects.create(username="BOB", facility=self.facility)
+
+        errors = self._import_rows([self._learner_row(user.id, "BOB", user.full_name)])
+
+        self.assertEqual(
+            [(e["field"], e["message"]) for e in errors],
+            [("USERNAME", "Username is duplicated")],
+        )
+        user.refresh_from_db()
+        self.assertEqual(user.username, "bob")
+
+    def test_normalized_rename_to_another_users_username_is_rejected(self):
+        user = self._create_bob()
+        FacilityUser.objects.create(username="robert", facility=self.facility)
+        requested_username = "\N{FULLWIDTH LATIN SMALL LETTER R}obert"
+
+        errors = self._import_rows(
+            [self._learner_row(user.id, requested_username, "Bob")]
+        )
+
+        self.assertEqual(
+            [(e["message"], e["value"]) for e in errors],
+            [("Username is duplicated", requested_username)],
+        )
+        user.refresh_from_db()
+        self.assertEqual(user.username, "bob")
+
+    def test_rename_to_soft_deleted_users_username_saves_it(self):
+        user = self._create_bob()
+        FacilityUser.objects.create(
+            username="Robert", facility=self.facility, date_deleted=timezone.now()
+        )
+
+        errors = self._import_rows(
+            [self._learner_row(user.id, "robert", user.full_name)]
+        )
+
+        self.assertEqual(errors, [])
+        user.refresh_from_db()
+        self.assertEqual(user.username, "robert")
+
+    def test_new_user_with_soft_deleted_users_username_is_created(self):
+        deleted = FacilityUser.objects.create(
+            username="Robert", facility=self.facility, date_deleted=timezone.now()
+        )
+
+        errors = self._import_rows(
+            [["", "robert", "password", "Robert", "LEARNER", "", "", "", "", ""]]
+        )
+
+        self.assertEqual(errors, [])
+        self.assertNotEqual(
+            FacilityUser.objects.get(username="robert", facility=self.facility).id,
+            deleted.id,
+        )
+
+    def test_restoring_user_whose_username_is_now_taken_is_rejected(self):
+        user = self._create_bob(date_deleted=timezone.now())
+        live_user = FacilityUser.objects.create(username="Bob", facility=self.facility)
+
+        errors = self._import_rows([self._learner_row(user.id, "bob", "Bobby")])
+
+        self.assertEqual(
+            [(e["field"], e["message"]) for e in errors],
+            [("USERNAME", "Username is duplicated")],
+        )
+        self.assertEqual(
+            FacilityUser.objects.get(username__iexact="bob", facility=self.facility),
+            live_user,
+        )
+        self.assertIsNotNone(FacilityUser.all_objects.get(id=user.id).date_deleted)
+
+    def test_restoring_user_past_soft_deleted_namesake_saves_it(self):
+        user = self._create_bob(date_deleted=timezone.now())
+        self._create_bob(date_deleted=timezone.now())
+
+        errors = self._import_rows([self._learner_row(user.id, "bob", "Bobby")])
+
+        self.assertEqual(errors, [])
+        user.refresh_from_db()
+        self.assertIsNone(user.date_deleted)
+
+    def test_rename_preserves_current_enrollment(self):
+        user = self._create_bob()
+        classroom = Classroom.objects.create(name="Bobs class", parent=self.facility)
+        classroom.add_member(user)
+        row = self._learner_row(user.id, "robert", user.full_name)
+        row[8] = classroom.name
+
+        errors = self._import_rows([row])
+
+        self.assertEqual(errors, [])
+        user.refresh_from_db()
+        self.assertEqual(user.username, "robert")
+        self.assertIn(user, classroom.get_members())
+
+    def test_rename_preserves_class_coach_assignment(self):
+        user = self._create_bob()
+        classroom = Classroom.objects.create(name="Bobs class", parent=self.facility)
+        classroom.add_coach(user)
+        row = self._learner_row(user.id, "robert", user.full_name)
+        row[4] = "CLASS_COACH"
+        row[9] = classroom.name
+
+        errors = self._import_rows([row])
+
+        self.assertEqual(errors, [])
+        user.refresh_from_db()
+        self.assertEqual(user.username, "robert")
+        self.assertIn(user, classroom.get_coaches())
+
+    def test_rejected_rename_with_delete_keeps_others_in_named_class(self):
+        user = self._create_bob()
+        FacilityUser.objects.create(username="dave", facility=self.facility)
+        admin = FacilityUser.objects.create(username="ann", facility=self.facility)
+        self.facility.add_admin(admin)
+        classroom = Classroom.objects.create(name="East", parent=self.facility)
+        classroom.add_member(user)
+        classroom.add_member(admin)
+        row = self._learner_row(user.id, "dave", user.full_name)
+        row[8] = classroom.name
+
+        errors = self._import_rows([row], "--delete")
+
+        self.assertEqual([e["message"] for e in errors], ["Username is duplicated"])
+        self.assertCountEqual(classroom.get_members(), [user, admin])
+
+    def test_rejected_rename_keeps_classes(self):
+        user = self._create_bob()
+        FacilityUser.objects.create(username="robert", facility=self.facility)
+        enrolled_class = Classroom.objects.create(
+            name="Bobs class", parent=self.facility
+        )
+        enrolled_class.add_member(user)
+        coached_class = Classroom.objects.create(
+            name="Bobs coached class", parent=self.facility
+        )
+        coached_class.add_coach(user)
+        row = self._learner_row(user.id, "robert", user.full_name)
+        row[4] = "CLASS_COACH"
+        row[8:] = [f"{enrolled_class.name},South", f"{coached_class.name},East"]
+
+        for args in ((), ("--delete",)):
+            with self.subTest(args=args):
+                errors = self._import_rows([row], *args)
+
+                self.assertEqual(
+                    [e["message"] for e in errors], ["Username is duplicated"]
+                )
+                self.assertIn(user, enrolled_class.get_members())
+                self.assertIn(user, coached_class.get_coaches())
+                self.assertFalse(
+                    Classroom.objects.filter(
+                        parent=self.facility, name__in=("South", "East")
+                    ).exists()
+                )
+
+    def test_repeated_uuid_is_a_row_error(self):
+        user = self._create_bob()
+        ann = FacilityUser.objects.create(
+            username="ann", facility=self.facility, password=user.password
+        )
+        north = Classroom.objects.create(name="North", parent=self.facility)
+        north.add_member(ann)
+        south = Classroom.objects.create(name="South", parent=self.facility)
+        south.add_member(user)
+        dashed_uuid = str(UUID(user.id))
+        errors = self._import_rows(
+            [
+                [user.id, "robert", "*", "Robert", "LEARNER", "", "", "", "North", ""],
+                [dashed_uuid, "bob2", "*", "Bob", "LEARNER", "", "", "", "New", ""],
+                [ann.id, "ann", "*", "Ann", "LEARNER", "", "", "", "South", ""],
+                ["", "carol", "passwd", "Carol", "LEARNER", "", "", "", "", ""],
+            ]
+        )
+
+        self.assertEqual(
+            [(e["row"], e["field"], e["message"], e["value"]) for e in errors],
+            [(2, "UUID", "Database ID is duplicated", dashed_uuid)],
+        )
+        user.refresh_from_db()
+        self.assertEqual(user.username, "robert")
+        self.assertEqual(user.full_name, "Robert")
+        self.assertTrue(FacilityUser.objects.filter(username="carol").exists())
+        self.assertCountEqual(north.get_members(), [user])
+        self.assertCountEqual(south.get_members(), [ann])
+        self.assertFalse(
+            Classroom.objects.filter(parent=self.facility, name="New").exists()
+        )
+
+    def test_repeated_uuid_after_invalid_row_keeps_user_and_enrollment_with_delete(
+        self,
+    ):
+        user = self._create_bob()
+        absent_user = FacilityUser.objects.create(
+            username="carol", facility=self.facility
+        )
+        classroom = Classroom.objects.create(name="North", parent=self.facility)
+        classroom.add_member(user)
+        repeat = self._learner_row(str(UUID(user.id)), "bobby", "Robert")
+        repeat[8] = classroom.name
+
+        errors = self._import_rows(
+            [self._learner_row(user.id, user.username, "B" * 126), repeat],
+            "--delete",
+        )
+
+        self.assertEqual(
+            [(e["row"], e["field"]) for e in errors], [(1, "FULL_NAME"), (2, "UUID")]
+        )
+        self.assertEqual(errors[1]["message"], "Database ID is duplicated")
+        user.refresh_from_db()
+        self.assertEqual(user.username, "bob")
+        self.assertEqual(user.full_name, "Bob")
+        self.assertCountEqual(classroom.get_members(), [user])
+        self.assertFalse(FacilityUser.all_objects.filter(id=absent_user.id).exists())
+
+    def test_invalid_csv_uuid_does_not_stop_import(self):
+        errors = self._import_rows(
+            [
+                self._learner_row("not-a-uuid", "bob", "Bob"),
+                self._learner_row("", "carol", "Carol", password="password"),
+            ]
+        )
+
+        self.assertEqual(
+            [(e["row"], e["field"], e["message"]) for e in errors],
+            [(1, "UUID", "Database ID is not valid")],
+        )
+        self.assertTrue(FacilityUser.objects.filter(username="carol").exists())
+
+    def test_delete_keeps_user_matched_by_rejected_uuidless_row(self):
+        bob = self._create_bob()
+        omitted = FacilityUser.objects.create(username="carol", facility=self.facility)
+        rejected = self._learner_row("", "bob", bob.full_name, password="password")
+
+        errors = self._import_rows([rejected], "--delete")
+
+        self.assertEqual(
+            [(e["row"], e["message"]) for e in errors],
+            [(1, "Username is duplicated")],
+        )
+        self.assertTrue(FacilityUser.objects.filter(pk=bob.pk).exists())
+        self.assertFalse(FacilityUser.all_objects.filter(pk=omitted.pk).exists())
+
+    def test_delete_keeps_user_matched_by_short_uuidless_row(self):
+        bob = self._create_bob()
+        omitted = FacilityUser.objects.create(username="dan", facility=self.facility)
+
+        errors = self._import_rows(
+            [
+                ["", "bob", "password", "Bob"],
+                self._learner_row("", "carol", "Carol", password="password"),
+            ],
+            "--delete",
+        )
+
+        self.assertEqual([e["row"] for e in errors], [1])
+        self.assertTrue(FacilityUser.objects.filter(pk=bob.pk).exists())
+        self.assertTrue(FacilityUser.objects.filter(username="carol").exists())
+        self.assertFalse(FacilityUser.all_objects.filter(pk=omitted.pk).exists())
+
+    def test_delete_keeps_user_matched_by_uuidless_row_missing_uuid_cell(self):
+        bob = self._create_bob()
+        _, csv_filename = tempfile.mkstemp(suffix=".csv")
+        header = list(labels.values())
+        header.append(header.pop(0))
+        with open_csv_for_writing(local_filepath=csv_filename) as f:
+            writer = csv.writer(f)
+            writer.writerow(header)
+            writer.writerow(["bob", "pw", "Bob", "LEARNER", "", "", "", "", ""])
+            writer.writerow(["carol", "pw", "C", "LEARNER", "", "", "", "", ""])
+
+        call_command(
+            "bulkimportusers", csv_filename, "--delete", facility=self.facility.id
+        )
+
+        self.assertTrue(FacilityUser.objects.filter(pk=bob.pk).exists())
+        self.assertTrue(FacilityUser.objects.filter(username="carol").exists())
+
+    def test_model_invalid_rename_does_not_save_or_change_enrollment(self):
+        user = self._create_bob()
+        north = Classroom.objects.create(name="North", parent=self.facility)
+        south = Classroom.objects.create(name="South", parent=self.facility)
+        north.add_member(user)
+        invalid_username = "r" * 31
+        rename = self._learner_row(user.id, invalid_username, "Bob")
+        rename[8] = south.name
+        carol = ["", "carol", "password", "Carol", "LEARNER", "", "", "", "South", ""]
+
+        errors = self._import_rows([rename, carol], "--delete")
+
+        self.assertEqual(
+            [(e["row"], e["field"], e["value"]) for e in errors],
+            [(1, "username", invalid_username)],
+        )
+        user.refresh_from_db()
+        self.assertEqual(user.username, "bob")
+        self.assertIn(user, north.get_members())
+        self.assertNotIn(user, south.get_members())
+        self.assertIn(
+            FacilityUser.objects.get(username="carol", facility=self.facility),
+            south.get_members(),
+        )
+
+    def test_model_invalid_rename_does_not_create_classes(self):
+        user = self._create_bob()
+        row = self._learner_row(user.id, "r" * 31, "Bob")
+        row[4] = "CLASS_COACH"
+        row[8:] = ["South", "East"]
+
+        errors = self._import_rows([row])
+
+        self.assertEqual([e["field"] for e in errors], ["username"])
+        self.assertFalse(
+            Classroom.objects.filter(
+                parent=self.facility, name__in=("South", "East")
+            ).exists()
+        )
