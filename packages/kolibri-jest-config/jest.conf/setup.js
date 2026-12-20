@@ -10,7 +10,6 @@ import * as AphroditeNoImportant from 'aphrodite/no-important';
 import failOnConsole from 'jest-fail-on-console';
 
 import Vue from 'vue';
-import VueMeta from 'vue-meta';
 import VueRouter from 'vue-router';
 import Vuex from 'vuex';
 import { ReadableStream, WritableStream, TransformStream } from 'web-streams-polyfill';
@@ -91,7 +90,6 @@ Vue.mixin({
   },
 });
 Vue.use(VueRouter);
-Vue.use(VueMeta);
 Vue.use(KThemePlugin);
 
 Vue.component('ContentViewer', {

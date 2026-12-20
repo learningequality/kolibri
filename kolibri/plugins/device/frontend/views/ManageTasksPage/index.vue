@@ -110,7 +110,7 @@
       const { windowIsLarge } = useKResponsiveWindow();
 
       // Title tracks tasks only after the task list first changes, which keeps
-      // the vue-meta title's behaviour (#15396)
+      // the title's behaviour from before #15396
       const tasksChanged = ref(false);
       watch(
         () => store.getters['manageContent/managedTasks'],
