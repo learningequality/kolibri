@@ -3335,6 +3335,17 @@ class FacilityDatasetAPITestCase(APITestCase):
         response = self.update_pin({})
         self.assertEqual(response.status_code, 400)
 
+    def test_facility_admin_can_set_and_change_pin_by_post(self):
+        self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
+
+        response = self.update_pin({"pin_code": "1234"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["extra_fields"]["pin_code"], "1234")
+
+        response = self.update_pin({"pin_code": "5678"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["extra_fields"]["pin_code"], "5678")
+
     def test_facility_admin_can_unset_pin(self):
         self.client.login(username=self.superuser.username, password=DUMMY_PASSWORD)
         response = self.update_pin({"pin_code": "5555"})

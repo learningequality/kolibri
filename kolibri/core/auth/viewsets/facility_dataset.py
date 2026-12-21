@@ -135,8 +135,15 @@ class FacilityDatasetSerializer(serializers.ModelSerializer):
             ) from e
 
 
+class FacilityDatasetPermissions(KolibriAuthPermissions):
+    def validator(self, request, view, datum):
+        if view.action == "update_pin":
+            return True
+        return super().validator(request, view, datum)
+
+
 class FacilityDatasetViewSet(ValuesViewset):
-    permission_classes = (KolibriAuthPermissions,)
+    permission_classes = (FacilityDatasetPermissions,)
     filter_backends = (
         KolibriAuthPermissionsFilter,
         DjangoFilterBackend,
