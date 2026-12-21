@@ -15,6 +15,66 @@ services:
       retries: 30
     volumes:
       - kolibri-pg:/var/lib/postgresql/data
-#    command: "postgres -c log_statement=all -c log_line_prefix='%t %d '"
+      #    command: "postgres -c log_statement=all -c log_line_prefix='%t %d '"
+  # Declared for agent-containers (https://github.com/learningequality/agent-containers#declaring-targets);
+  # docker-compose.override.yml adds what only `docker compose` uses.
+  web:
+    build: &dev-build
+      context: .
+      dockerfile: docker/dev/Dockerfile
+    image: ghcr.io/learningequality/kolibri/web:default
+    working_dir: /workspace
+    command: kolibri-dev-serve
+    environment:
+      KOLIBRI_RUN_MODE: agent-containers
+      KOLIBRI_DATA_PORTAL_SYNCING_BASE_URL: http://127.0.0.1:9
+      KOLIBRI_ZIP_CONTENT_PORT: "8001"
+    depends_on:
+      - lod
+    x-agent:
+      commands:
+        serve: kolibri-dev-serve
+        test: make test
+        test-jest: pnpm test-jest
+        lint: make lint-changed
+      hosts:
+        - pypi.org
+        - files.pythonhosted.org
+        - registry.npmjs.org
+        - github.com
+        - codeload.github.com
+        - go.dev
+        - dl.google.com
+        - proxy.golang.org
+        - sum.golang.org
+        - studio.learningequality.org
+      ports:
+        "8000": {env: KOLIBRI_DEV_PUBLIC_PORT}
+        "3000": {env: WEBPACK_DEV_SERVER_PORT}
+        "8001": {env: KOLIBRI_ZIP_CONTENT_ORIGIN}
+        "lod:8081": {env: KOLIBRI_LOD_PUBLIC_PORT}
+      state: /kolibri
+      cache: /cache
+      worktree_sidecars:
+        - lod
+      ready:
+        path: /
+        port: 8000
+        timeout: 1800
+  lod:
+    build: *dev-build
+    image: ghcr.io/learningequality/kolibri/web:default
+    working_dir: /workspace
+    command: python -m kolibri start --foreground --port=8081
+    environment:
+      KOLIBRI_DEV_ROLE: lod
+      KOLIBRI_HOME: /lod
+      DJANGO_SETTINGS_MODULE: kolibri.deployment.default.settings.dev
+      KOLIBRI_RUN_MODE: agent-containers
+      KOLIBRI_DATA_PORTAL_SYNCING_BASE_URL: http://127.0.0.1:9
+    volumes:
+      - lod-home:/lod
 volumes:
   kolibri-pg:
+    name: kolibri-pg
+  lod-home:

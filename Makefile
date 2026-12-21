@@ -11,7 +11,7 @@ export SETUPTOOLS_SCM_PRETEND_METADATA_FOR_KOLIBRI := {dirty=false}
 export SETUPTOOLS_SCM_IGNORE_VCS_ROOTS := $(CURDIR)
 
 # List most target names as 'PHONY' to prevent Make from thinking it will be creating a file of the same name
-.PHONY: help clean clean-assets clean-build clean-pyc clean-docs lint test test-all assets coverage docs release staticdeps staticdeps-cext strip-staticdeps setrequirements buildconfig pex i18n-extract-frontend i18n-extract-backend i18n-transfer-context i18n-extract i18n-django-compilemessages i18n-upload i18n-pretranslate i18n-pretranslate-approve-all i18n-download i18n-regenerate-fonts i18n-stats i18n-install-font i18n-download-translations i18n-download-glossary i18n-upload-glossary
+.PHONY: help clean clean-assets clean-build clean-pyc clean-docs lint lint-changed test test-all assets coverage docs release staticdeps staticdeps-cext strip-staticdeps setrequirements buildconfig pex i18n-extract-frontend i18n-extract-backend i18n-transfer-context i18n-extract i18n-django-compilemessages i18n-upload i18n-pretranslate i18n-pretranslate-approve-all i18n-download i18n-regenerate-fonts i18n-stats i18n-install-font i18n-download-translations i18n-download-glossary i18n-upload-glossary
 
 
 help:
@@ -40,6 +40,7 @@ help:
 	@echo "-----------"
 	@echo ""
 	@echo "lint: lint and format the codebase with prek hooks"
+	@echo "lint-changed: lint the files changed since the branch's base (BASE=<ref> overrides it)"
 	@echo "test: run tests quickly with the default Python"
 	@echo "test-all: run tests with the default Python (CI tests all versions)"
 	@echo "test-with-postgres: run tests quickly with a temporary postgresql backend"
@@ -101,6 +102,11 @@ clean-test-pypi:
 lint:
 	prek run --all-files
 
+lint-changed:
+	@ref=$${BASE:-$$(git rev-parse -q --verify upstream/develop || git rev-parse -q --verify origin/develop)}; \
+	files=$$( (git diff --name-only --diff-filter=d "$$(git merge-base HEAD "$$ref")"; git ls-files --others --exclude-standard) | sort -u); \
+	if [ -n "$$files" ]; then prek run --files $$files; else echo "No changed files to lint"; fi
+
 test:
 	uv run python -O -m pytest
 
@@ -123,16 +129,16 @@ test-morango-integ:
 	export KOLIBRI_DATABASE_HOST=127.0.0.1; \
 	export KOLIBRI_DATABASE_PORT=15432; \
 	set -ex; \
-	function _on_interrupt() { docker compose down; }; \
-	trap _on_interrupt SIGINT SIGTERM SIGKILL ERR; \
-	docker compose up --detach; \
+	function _down() { docker compose rm --stop --force postgres; docker volume rm kolibri-pg; }; \
+	trap _down SIGINT SIGTERM SIGKILL ERR; \
+	docker compose up --detach postgres; \
 	container_id=$$(docker compose ps -q postgres); \
 	until [ "$$(docker inspect --format='{{.State.Health.Status}}' $$container_id)" = "healthy" ]; do \
 		echo "$(date) - waiting for postgres (health=$$(docker inspect --format='{{.State.Health.Status}}' $$container_id))..."; \
 		sleep 1; \
 	done; \
 	$(MAKE) -e $(subst -with-postgres,,$@); \
-	docker compose down -v
+	_down
 
 start-foreground:
 	kolibri start --foreground
