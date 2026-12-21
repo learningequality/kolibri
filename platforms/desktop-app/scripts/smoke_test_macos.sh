@@ -65,6 +65,7 @@ echo "✓ App copied and DMG unmounted"
 # 3. Launch and verify process
 echo "[3/6] Launching Kolibri..."
 open "$APP_PATH"
+trap 'screencapture -x "${SCREENSHOT_PATH:-screenshot.png}" || true; pkill -f "Kolibri.app" || true' EXIT
 sleep 30
 
 if ! pgrep -f "Kolibri.app" > /dev/null; then
@@ -88,7 +89,6 @@ while [ ! -f "$KOLIBRI_LOG" ]; do
     if [ $ELAPSED -ge $TIMEOUT ]; then
         echo "ERROR: Log file not found at $KOLIBRI_LOG after ${TIMEOUT}s"
         find "$HOME" -name "kolibri-app.txt" 2>/dev/null || true
-        pkill -f "Kolibri.app" || true
         exit 1
     fi
 done
@@ -113,7 +113,6 @@ if [ -z "$PORT" ]; then
     echo "ERROR: Could not detect a valid server port from logs after ${PORT_TIMEOUT}s"
     echo "=== Log contents ==="
     cat "$KOLIBRI_LOG"
-    pkill -f "Kolibri.app" || true
     exit 1
 fi
 echo "✓ Detected port: $PORT"
@@ -137,7 +136,6 @@ if [ "$HTTP_CODE" != "200" ]; then
     echo "ERROR: API endpoint returned HTTP $HTTP_CODE (expected 200)"
     echo "=== Log contents ==="
     cat "$KOLIBRI_LOG"
-    pkill -f "Kolibri.app" || true
     exit 1
 fi
 
@@ -145,7 +143,6 @@ API_RESPONSE=$(curl -s "http://localhost:$PORT/api/public/info/" || echo "{}")
 if ! echo "$API_RESPONSE" | grep -q "kolibri_version"; then
     echo "ERROR: API response missing kolibri_version"
     echo "Response: $API_RESPONSE"
-    pkill -f "Kolibri.app" || true
     exit 1
 fi
 echo "✓ API responding correctly (HTTP $HTTP_CODE)"
