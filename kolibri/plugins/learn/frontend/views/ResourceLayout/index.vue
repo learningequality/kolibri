@@ -120,6 +120,7 @@
           h(
             'div',
             {
+              key: sidePanel.contentKey(),
               attrs: { 'data-testid': 'side-panel-content' },
               class: 'side-panel-content',
             },
@@ -133,6 +134,7 @@
             h(
               'div',
               {
+                key: sidePanelFooter.contentKey(),
                 attrs: { 'data-testid': 'side-panel-footer' },
                 class: 'side-panel-footer',
                 style: { backgroundColor: bgColor, borderTop: border },
@@ -268,7 +270,11 @@
           mainColumnChildren.push(
             h(
               'div',
-              { attrs: { 'data-testid': 'bottom-bar-area' }, class: 'bottom-bar-area' },
+              {
+                key: bottomBar.contentKey(),
+                attrs: { 'data-testid': 'bottom-bar-area' },
+                class: 'bottom-bar-area',
+              },
               bottomBar.getContent(),
             ),
           );

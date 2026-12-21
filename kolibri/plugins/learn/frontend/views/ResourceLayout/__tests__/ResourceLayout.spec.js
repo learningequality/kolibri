@@ -2141,4 +2141,139 @@ describe('ResourceLayout', () => {
       expect(unmountCount).toHaveBeenCalledTimes(0);
     });
   });
+
+  describe('claimant swap', () => {
+    it.each(['bottomBar', 'sidePanel', 'sidePanelFooter'])(
+      'registers %s refs on the new claimant',
+      async slot => {
+        const FIRST = 'First';
+        const SECOND = 'Second';
+        const SWAP = 'Swap';
+        const claimants = [];
+        const Claimant = {
+          name: 'Claimant',
+          components: { ResourceLayout },
+          props: ['label'],
+          mounted() {
+            claimants.push(this);
+          },
+          template: `
+            <ResourceLayout>
+              <template #${slot}><button ref="action">{{ label }}</button></template>
+              ${slot === 'sidePanelFooter' ? '<template #sidePanel><div /></template>' : ''}
+            </ResourceLayout>
+          `,
+        };
+
+        const Wrapper = {
+          name: 'Wrapper',
+          components: { ResourceLayout, Claimant },
+          data() {
+            return { first: true };
+          },
+          template: `
+            <div>
+              <ResourceLayout>
+                <Claimant v-if="first" key="first" label="${FIRST}" />
+                <Claimant v-else key="second" label="${SECOND}" />
+              </ResourceLayout>
+              <button @click="first = false">${SWAP}</button>
+            </div>
+          `,
+        };
+
+        render(Wrapper);
+        await screen.findByRole('button', { name: FIRST });
+
+        await fireEvent.click(screen.getByRole('button', { name: SWAP }));
+
+        const second = await screen.findByRole('button', { name: SECOND });
+        expect(claimants[1].$refs.action).toBe(second);
+      },
+    );
+
+    it('registers own bottomBar refs when the last claimant leaves', async () => {
+      const OWN = 'Own';
+      const CLAIMED = 'Claimed';
+      const HIDE = 'Hide';
+      const owners = [];
+      const Claimant = {
+        name: 'Claimant',
+        components: { ResourceLayout },
+        template: `
+          <ResourceLayout>
+            <template #bottomBar><button ref="action">${CLAIMED}</button></template>
+          </ResourceLayout>
+        `,
+      };
+
+      const Wrapper = {
+        name: 'Wrapper',
+        components: { ResourceLayout, Claimant },
+        data() {
+          return { show: true };
+        },
+        mounted() {
+          owners.push(this);
+        },
+        template: `
+          <div>
+            <ResourceLayout>
+              <template #bottomBar><button ref="action">${OWN}</button></template>
+              <Claimant v-if="show" />
+            </ResourceLayout>
+            <button @click="show = false">${HIDE}</button>
+          </div>
+        `,
+      };
+
+      render(Wrapper);
+      await screen.findByRole('button', { name: CLAIMED });
+
+      await fireEvent.click(screen.getByRole('button', { name: HIDE }));
+
+      const own = await screen.findByRole('button', { name: OWN });
+      expect(owners[0].$refs.action).toBe(own);
+    });
+
+    it('registers bottomBar refs on a focused claimant', async () => {
+      const FIRST = 'First';
+      const SECOND = 'Second';
+      const FOCUS_FIRST = `Focus ${FIRST}`;
+      const claimants = [];
+      const Claimant = {
+        name: 'Claimant',
+        components: { ResourceLayout },
+        props: ['label'],
+        mounted() {
+          claimants.push(this);
+        },
+        template: `
+          <ResourceLayout>
+            <template #bottomBar><button ref="action">{{ label }}</button></template>
+            <button>Focus {{ label }}</button>
+          </ResourceLayout>
+        `,
+      };
+
+      const Wrapper = {
+        name: 'Wrapper',
+        components: { ResourceLayout, Claimant },
+        template: `
+          <ResourceLayout>
+            <Claimant label="${FIRST}" />
+            <Claimant label="${SECOND}" />
+          </ResourceLayout>
+        `,
+      };
+
+      render(Wrapper);
+      await screen.findByRole('button', { name: SECOND });
+
+      await fireEvent.focusIn(screen.getByRole('button', { name: FOCUS_FIRST }));
+
+      const first = await screen.findByRole('button', { name: FIRST });
+      expect(claimants[0].$refs.action).toBe(first);
+    });
+  });
 });
