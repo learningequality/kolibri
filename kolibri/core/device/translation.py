@@ -56,6 +56,33 @@ def get_settings_language():
         return settings.LANGUAGE_CODE
 
 
+def get_language_from_session_or_device(request):
+    """
+    The language the user sees Kolibri in, for a request whose URL has no language
+    prefix. API requests need this, as no translation is activated for them.
+    """
+    if hasattr(request, "session"):
+        lang_code = request.session.get(LANGUAGE_SESSION_KEY)
+        if (
+            lang_code in get_languages()
+            and lang_code is not None
+            and check_for_language(lang_code)
+        ):
+            return lang_code
+
+    device_language = get_device_language()
+
+    if device_language is not None:
+        return device_language
+
+    headers_language = get_accept_headers_language(request)
+
+    if headers_language is not None:
+        return headers_language
+
+    return get_settings_language()
+
+
 def get_language_from_request_and_is_from_path(request):
     """
     Analyzes the request to find what language the user wants the system to
@@ -80,32 +107,11 @@ def get_language_from_request_and_is_from_path(request):
         # URL, so let the language code setting carry on from here.
         pass
 
-    supported_lang_codes = get_languages()
-
     lang_code = get_language_from_path(request.path_info)
-    if lang_code in supported_lang_codes and lang_code is not None:
+    if lang_code in get_languages() and lang_code is not None:
         return lang_code, True
 
-    if hasattr(request, "session"):
-        lang_code = request.session.get(LANGUAGE_SESSION_KEY)
-        if (
-            lang_code in supported_lang_codes
-            and lang_code is not None
-            and check_for_language(lang_code)
-        ):
-            return lang_code, False
-
-    device_language = get_device_language()
-
-    if device_language is not None:
-        return device_language, False
-
-    headers_language = get_accept_headers_language(request)
-
-    if headers_language is not None:
-        return headers_language, False
-
-    return get_settings_language(), False
+    return get_language_from_session_or_device(request), False
 
 
 def i18n_patterns(urls, prefix=None):
