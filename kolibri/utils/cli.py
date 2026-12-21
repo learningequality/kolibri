@@ -290,14 +290,17 @@ def stop():
     Stops the server unless it isn't running
     """
     try:
-        server.get_status()
-    except server.NotRunning as e:
-        if e.status_code == server.STATUS_STOPPED:
-            logger.info(
-                "Already stopped: %s", server.status_messages[server.STATUS_STOPPED]
-            )
-            sys.exit(0)
-    status = server.stop()
+        try:
+            server.get_status()
+        except server.NotRunning as e:
+            if e.status_code == server.STATUS_STOPPED:
+                raise
+        status = server.stop()
+    except server.NotRunning:
+        logger.info(
+            "Already stopped: %s", server.status_messages[server.STATUS_STOPPED]
+        )
+        sys.exit(0)
     if status == server.STATUS_STOPPED:
         if OPTIONS["Server"]["CHERRYPY_START"]:
             logger.info("Kolibri server has successfully been stopped.")

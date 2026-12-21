@@ -1,5 +1,6 @@
 import contextlib
 import logging
+import ntpath
 import os
 import re
 import signal
@@ -51,6 +52,7 @@ from kolibri.utils.port_election import describe_failure
 from kolibri.utils.server.hooks import KolibriProcessHook
 from kolibri.utils.system import become_daemon
 from kolibri.utils.system import pid_exists
+from kolibri.utils.system import process_command_line
 
 logger = logging.getLogger(__name__)
 
@@ -695,6 +697,17 @@ else:
     SIGKILL = signal.SIGKILL
 
 
+def _is_unrelated_process(pid):
+    try:
+        command_line = process_command_line(pid)
+    except OSError:
+        return False
+    return not any(
+        ntpath.basename(argument.strip('"')).lower().startswith("kolibri")
+        for argument in command_line.split()
+    )
+
+
 def stop():
     """
     Stops the kolibri server
@@ -709,9 +722,23 @@ def stop():
         f.write(STOP)
     wait_for_status(STATUS_STOPPED, timeout=10)
     if pid_exists(pid):
+        if _is_unrelated_process(pid):
+            logger.info(
+                "Process with pid %s is not Kolibri; removing stale PID file.", pid
+            )
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(PID_FILE)
+            raise NotRunning(STATUS_STOPPED)
         logger.debug("Process wth pid %s still exists; attempting a SIGKILL.", pid)
         try:
             os.kill(pid, SIGKILL)
+        except PermissionError:
+            logger.error(
+                "Not permitted to stop the Kolibri process with pid %s; "
+                "run `kolibri stop` as the user that started it.",
+                pid,
+            )
+            return STATUS_UNCLEAN_SHUTDOWN
         except SystemError as e:
             logger.debug(
                 "Received an error while trying to kill the Kolibri process: %s", e

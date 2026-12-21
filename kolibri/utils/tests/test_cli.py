@@ -5,11 +5,15 @@ Tests for `kolibri.utils.cli` module.
 import errno
 import logging
 import os
+import signal
 import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 from contextlib import closing
+from contextlib import contextmanager
+from contextlib import suppress
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -243,6 +247,90 @@ def test_kolibri_listen_port_env(monkeypatch):
             cli.stop.callback()
             assert excinfo.code == server.STATUS_STARTING_UP
         assert "successfully been stopped" in LOG_LOGGER[-1][1]
+
+
+@contextmanager
+def _pid_file_naming_a_process(*args):
+    with subprocess.Popen(
+        [sys.executable, "-c", "import time; print(flush=True); time.sleep(60)", *args],
+        stdout=subprocess.PIPE,
+    ) as process:
+        process.stdout.readline()
+        # A killed child stays a zombie, which os.kill(pid, 0) still finds, until reaped.
+        reaper = threading.Thread(target=process.wait)
+        reaper.start()
+        with open(server.PID_FILE, "w", encoding="utf-8") as f:
+            f.write(f"{process.pid}\n8765\n\n{server.STATUS_RUNNING}\n")
+        try:
+            yield process
+        finally:
+            process.kill()
+            reaper.join()
+            for path in (server.PID_FILE, server.PROCESS_CONTROL_FLAG):
+                with suppress(FileNotFoundError):
+                    os.remove(path)
+
+
+def _cli_messages(caplog):
+    return [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == cli.logger.name
+    ]
+
+
+def test_stop_leaves_an_unrelated_process_from_a_stale_pid_file_running(caplog):
+    with _pid_file_naming_a_process() as process, caplog.at_level(
+        logging.INFO, logger=cli.logger.name
+    ):
+        with pytest.raises(SystemExit) as excinfo:
+            cli.stop.callback()
+
+        assert excinfo.value.code == 0
+        assert process.poll() is None
+        assert not os.path.exists(server.PID_FILE)
+        assert _cli_messages(caplog) == ["Already stopped: Stopped"]
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="stop() sends CTRL_C_EVENT on Windows, which reaches only its own console",
+)
+def test_stop_kills_a_kolibri_process_that_ignores_the_stop_request(caplog):
+    with _pid_file_naming_a_process("kolibri") as process, caplog.at_level(
+        logging.INFO, logger=cli.logger.name
+    ):
+        with pytest.raises(SystemExit) as excinfo:
+            cli.stop.callback()
+
+        assert excinfo.value.code == 0
+        assert process.wait(timeout=5) == -signal.SIGKILL
+        assert _cli_messages(caplog) == [
+            "Kolibri server has successfully been stopped."
+        ]
+
+
+def test_stop_reports_a_kolibri_process_it_is_not_permitted_to_kill(caplog):
+    real_kill = os.kill
+
+    def kill(pid, sig):
+        if sig == server.SIGKILL:
+            raise PermissionError(errno.EPERM, os.strerror(errno.EPERM))
+        real_kill(pid, sig)
+
+    with _pid_file_naming_a_process("kolibri") as process, caplog.at_level(
+        logging.ERROR, logger=server.logger.name
+    ):
+        with patch.object(os, "kill", kill), pytest.raises(SystemExit) as excinfo:
+            cli.stop.callback()
+
+        assert excinfo.value.code == server.STATUS_UNCLEAN_SHUTDOWN
+        assert process.poll() is None
+        assert [
+            record.args
+            for record in caplog.records
+            if record.name == server.logger.name and record.levelno == logging.ERROR
+        ] == [(process.pid,)]
 
 
 def test_cli_usage():
