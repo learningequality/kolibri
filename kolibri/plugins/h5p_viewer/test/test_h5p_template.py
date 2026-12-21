@@ -109,7 +109,7 @@ class H5PTemplateTestCase(SimpleTestCase):
         Upstream H5P scopes core styles to html.h5p-iframe, as set by its own
         embed.php and by h5p.js on iframes it writes.
         """
-        with open(TEMPLATE) as f:
+        with open(TEMPLATE, encoding="utf-8") as f:
             self.assertRegex(f.read(), H5P_IFRAME_ROOT)
 
     def test_built_page_marks_the_page_as_an_h5p_iframe(self):
