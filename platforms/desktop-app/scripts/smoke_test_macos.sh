@@ -45,6 +45,10 @@ if [ -z "$EXECUTABLE" ]; then
     fail_mounted "Kolibri executable not found" "$MOUNT_POINT/Kolibri.app/Contents/MacOS"
 fi
 
+if ! "$(dirname "$0")/check_arm64_only.sh" "$MOUNT_POINT/Kolibri.app" "$EXECUTABLE"; then
+    fail_mounted "Kolibri.app contains binaries that are not arm64-only"
+fi
+
 APP_PACKAGE_DIR="$MOUNT_POINT/Kolibri.app/Contents/Resources/kolibri_app"
 if [ ! -f "$APP_PACKAGE_DIR/locales/es_419/LC_MESSAGES/wxapp.mo" ]; then
     fail_mounted "es_419 wxapp.mo not found in app bundle" "$APP_PACKAGE_DIR"

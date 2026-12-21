@@ -229,9 +229,7 @@ jobs:
   mac_smoke_test:
     name: macOS DMG smoke test
     needs: dmg
-    # The DMG is built on macos-15-intel; smoke-test the Intel binary on an Intel
-    # runner so a Rosetta shim on an arm64 runner can't mask a broken build.
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7.0.1
