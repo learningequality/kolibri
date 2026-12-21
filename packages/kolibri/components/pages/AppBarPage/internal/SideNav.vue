@@ -5,7 +5,7 @@
     class="side-nav-wrapper"
     role="presentation"
     tabindex="0"
-    @keyup.esc="toggleNav"
+    @keyup.esc="toggleNavReturningFocus"
   >
     <transition :name="showAppNavView ? 'bottom-nav' : 'side-nav'">
       <div
@@ -51,7 +51,7 @@
                   ref="closeButton"
                   icon="close"
                   class="side-nav-header-icon"
-                  @click="toggleNav"
+                  @click="toggleNavReturningFocus"
                 />
               </div>
               <!-- display user details -->
@@ -213,7 +213,7 @@
               class="side-nav-header-icon"
               :ariaLabel="$tr('closeNav')"
               size="large"
-              @click="toggleNav"
+              @click="toggleNavReturningFocus"
             />
             <span
               class="side-nav-header-name"
@@ -235,6 +235,7 @@
       v-show="navShown && !showAppNavView"
       :transitions="true"
       class="side-nav-backdrop"
+      data-testid="side-nav-backdrop"
       @click="toggleNav"
     />
 
@@ -494,6 +495,13 @@
       },
       toggleNav() {
         this.$emit('toggleSideNav');
+      },
+      toggleNavReturningFocus() {
+        const wasShown = this.navShown;
+        this.toggleNav();
+        if (wasShown) {
+          this.$emit('shouldFocusMenuButton');
+        }
       },
       handleShowLanguageModal() {
         this.languageModalShown = true;
