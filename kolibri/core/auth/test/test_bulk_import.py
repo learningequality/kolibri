@@ -1,7 +1,7 @@
 import ast
 import csv
 import tempfile
-from io import StringIO
+from pathlib import Path
 from uuid import UUID
 from uuid import uuid4
 
@@ -239,14 +239,14 @@ class ImportTestCase(TestCase):
             per_line_errors[0]["message"]
             == "The password field is required. To leave the password unchanged in existing users, insert an asterisk (*)"
         )
-        out_log = StringIO()
+        _, out_log = tempfile.mkstemp(suffix=".txt")
         call_command(
             "bulkimportusers",
             new_filename,
             facility=self.facility.id,
             errorlines=out_log,
         )
-        result = out_log.getvalue().split("\n")
+        result = Path(out_log).read_text(encoding="utf-8").split("\n")
         # validation when checking db content should trigger an error for '*'  password for a non-existing user:
         assert "'value': '*'" in result[1]
         assert "new_coach" in result[1]
@@ -636,14 +636,14 @@ class ImportTestCase(TestCase):
         self.create_csv(new_filename, rows[1:])  # remove header
         number_of_rows = len(rows) - 1  # exclude header
         # import exported csv
-        out_log = StringIO()
+        _, out_log = tempfile.mkstemp(suffix=".txt")
         call_command(
             "bulkimportusers",
             new_filename,
             facility=self.facility.id,
             errorlines=out_log,
         )
-        result = out_log.getvalue().strip().split("\n")
+        result = Path(out_log).read_text(encoding="utf-8").strip().split("\n")
 
         assert len(result) == number_of_rows
 
@@ -743,11 +743,11 @@ class ImportTestCase(TestCase):
 
     def test_unknown_uuid_error_names_uuid(self):
         unknown_uuid = str(uuid4())
-        errorlines = StringIO()
+        _, errorlines = tempfile.mkstemp(suffix=".txt")
 
         self._import_row("bob", unknown_uuid, "Bob", errorlines=errorlines)
 
-        error = ast.literal_eval(errorlines.getvalue().strip())
+        error = ast.literal_eval(Path(errorlines).read_text(encoding="utf-8").strip())
         self.assertEqual(error["field"], "UUID")
         self.assertEqual(error["value"], unknown_uuid)
         self.assertIn(unknown_uuid, error["message"])
