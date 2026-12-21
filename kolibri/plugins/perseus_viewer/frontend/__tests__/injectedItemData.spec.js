@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/vue
 import useContentViewer, { useContentViewerMock } from 'kolibri/composables/useContentViewer';
 import { init } from '@khanacademy/perseus';
 import { getContentLangDir } from 'kolibri/utils/i18n';
+import numericKeypadStrings from 'kolibri-common/strings/numericKeypadStrings';
 import perseusFixtures from '../../../qti_viewer/frontend/components/__fixtures__/perseus';
 import sandboxFixtures from '../../../../../integration_testing/viewer_sandbox/frontend/__fixtures__/perseus';
 import perseusTranslator from '../translator';
@@ -114,6 +115,20 @@ function numericInput(value) {
   };
 }
 
+function expression(value) {
+  return {
+    type: 'expression',
+    graded: true,
+    version: { major: 2, minor: 0 },
+    options: {
+      answerForms: [{ value, form: false, simplify: false, considered: 'correct', key: '0' }],
+      times: false,
+      buttonSets: ['basic'],
+      functions: [],
+    },
+  };
+}
+
 const OUTSIDE_ID = 'numeric-input 1';
 const NESTED_ID = 'numeric-input 2';
 const EXPLANATION_PROMPT = 'Show explanation';
@@ -156,10 +171,9 @@ const NESTED_FIELD_ITEMS = {
   },
 };
 
-async function typeKey(field, digit) {
-  const key = { key: digit, code: `Digit${digit}` };
-  await fireEvent.keyDown(field, key);
-  await fireEvent.keyUp(field, key);
+async function typeKey(field, key, code = `Digit${key}`) {
+  await fireEvent.keyDown(field, { key, code });
+  await fireEvent.keyUp(field, { key, code });
 }
 
 async function mountNestedFieldItem(name) {
@@ -658,6 +672,59 @@ describe('PerseusRendererIndex with fixture items', () => {
     four.focus();
     await fireEvent.click(four);
     expect(outsideValue()).toBe('1234');
+  });
+
+  it('saves a typed ٪, − and π as clicking their keypad keys saves them', async () => {
+    const item = widgetItem({
+      'numeric-input 1': numericInput(1),
+      'numeric-input 2': numericInput(2),
+    });
+    const { api, container } = await mountRenderer({
+      perseusItemString: JSON.stringify(item),
+      packageFiles: {},
+      sourceId: 'numeric-input',
+    });
+    await waitFor(() => expect(api().checkAnswer()).not.toBeNull(), { timeout: 5000 });
+    const [typed, clicked] = container.querySelectorAll('.keypad-input');
+    const currentValue = id => api().checkAnswer().answerState.userInput[id].currentValue;
+
+    typed.focus();
+    await typeKey(typed, '5');
+    await typeKey(typed, '٪', 'Digit5');
+    expect(currentValue('numeric-input 1')).toBe('5\\%');
+
+    await typeKey(typed, 'Backspace', 'Backspace');
+    await typeKey(typed, 'Backspace', 'Backspace');
+    await typeKey(typed, '−', 'Minus');
+    await typeKey(typed, 'π', 'KeyP');
+    clicked.focus();
+    const { negative$, pi$ } = numericKeypadStrings;
+    await fireEvent.click(screen.getByRole('button', { name: negative$() }));
+    await fireEvent.click(screen.getByRole('button', { name: pi$() }));
+    expect(currentValue('numeric-input 1')).not.toBe('');
+    expect(currentValue('numeric-input 1')).toBe(currentValue('numeric-input 2'));
+  });
+
+  // perseus-core 28.2.0 lists `de` in `localesThatUseColon`.
+  it('saves a typed : as clicking the divide key saves it on content whose divide key shows :', async () => {
+    const item = widgetItem({
+      'expression 1': expression('6:2'),
+      'expression 2': expression('6:2'),
+    });
+    const { api, container } = await mountRenderer(
+      { perseusItemString: JSON.stringify(item), packageFiles: {}, sourceId: 'expression' },
+      { lang: { id: 'de' } },
+    );
+    await waitFor(() => expect(api().checkAnswer()).not.toBeNull(), { timeout: 5000 });
+    const [typed, clicked] = container.querySelectorAll('.keypad-input');
+    const userInput = () => api().checkAnswer().answerState.userInput;
+
+    typed.focus();
+    await typeKey(typed, ':', 'Period');
+    clicked.focus();
+    await fireEvent.click(screen.getByRole('button', { name: numericKeypadStrings.divide$() }));
+    expect(userInput()['expression 1']).not.toBe('');
+    expect(userInput()['expression 1']).toEqual(userInput()['expression 2']);
   });
 
   it.each(['explanation', 'graded-group hint'])(
