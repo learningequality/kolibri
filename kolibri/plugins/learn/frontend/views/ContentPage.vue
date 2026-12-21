@@ -101,7 +101,6 @@
   import { mapState } from 'vuex';
   import { computed, ref } from 'vue';
   import { handleApiError } from 'kolibri/utils/appError';
-  import ContentNodeResource from 'kolibri-common/apiResources/ContentNodeResource';
   import useKResponsiveWindow from 'kolibri-design-system/lib/composables/useKResponsiveWindow';
   import router from 'kolibri/router';
   import Modalities from 'kolibri-constants/Modalities';
@@ -109,6 +108,7 @@
   import useSnackbar from 'kolibri/composables/useSnackbar';
   import usePageTitle from 'kolibri/composables/usePageTitle';
   import { validateObject } from 'kolibri/utils/objectSpecs';
+  import ContentNodeResource from 'kolibri-common/apiResources/ContentNodeResource';
   import { setContentNodeProgress } from '../composables/useContentNodeProgress';
   import useProgressTracking from '../composables/useProgressTracking';
   import useContentLink from '../composables/useContentLink';
@@ -313,17 +313,9 @@
             this.handleApiError({ error });
           });
       },
-      navigateTo(message) {
-        const id = message.nodeId;
-        return ContentNodeResource.retrieve(id)
-          .then(contentNode => {
-            router.push(
-              this.genContentLinkKeepCurrentBackLink(contentNode.id, contentNode.is_leaf),
-            );
-          })
-          .catch(error => {
-            this.handleApiError({ error });
-          });
+      navigateTo({ contentNode }) {
+        ContentNodeResource.cacheData(contentNode);
+        router.push(this.genContentLinkKeepCurrentBackLink(contentNode.id, contentNode.is_leaf));
       },
       onFinished() {
         if (this.errored) {
