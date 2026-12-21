@@ -28,7 +28,7 @@
     "eslint-plugin-jest-dom": "^5.5.0",
     "eslint-plugin-jsdoc": "^62.9.0",
     "eslint-plugin-kolibri": "workspace:*",
-    "eslint-plugin-n": "^17.24.0",
+    "eslint-plugin-n": "^18.6.0",
     "eslint-plugin-small-import": "^1.0.0",
     "eslint-plugin-vue": "^9.33.0",
     "eslint-plugin-vuejs-accessibility": "^2.5.0",
