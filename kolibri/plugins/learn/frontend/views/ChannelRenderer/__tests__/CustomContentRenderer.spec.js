@@ -95,7 +95,9 @@ describe('CustomContentRenderer', () => {
     renderComponent();
 
     expect(screen.getByTitle(contentFrameTitle$())).toBeInTheDocument();
-    expect(Sandbox).toHaveBeenCalled();
+    expect(Sandbox).toHaveBeenCalledWith(
+      expect.objectContaining({ targetOrigin: 'http://localhost:8001' }),
+    );
     expect(Sandbox.mock.results[0].value.initialize).toHaveBeenCalledWith(
       {},
       {},

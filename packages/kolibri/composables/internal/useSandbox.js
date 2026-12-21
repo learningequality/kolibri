@@ -182,7 +182,7 @@ export default function useSandbox(
     }
     const startUrl = buildContentUrl();
 
-    sandbox = new Sandbox({ iframe, now });
+    sandbox = new Sandbox({ iframe, now, targetOrigin: urls.zipContentOrigin() });
 
     sandbox.onStateUpdate(data => {
       emit('updateContentState', data);

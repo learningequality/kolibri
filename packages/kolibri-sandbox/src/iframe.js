@@ -1,6 +1,7 @@
 import Sandbox from './iframeClient';
 
-const sandbox = new Sandbox();
+const parentOrigin = new URL(window.location.href).searchParams.get('origin');
+const sandbox = new Sandbox({ parentOrigin });
 window.sandbox = sandbox;
 // For backwards compatibility - some code expects 'hashi'
 window.hashi = sandbox;

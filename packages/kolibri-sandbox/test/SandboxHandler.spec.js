@@ -264,7 +264,10 @@ describe('SandboxHandler', () => {
 
       handler[method](...args);
 
-      expect(host.postMessage).toHaveBeenCalledWith({ nameSpace, event, data }, '*');
+      expect(host.postMessage).toHaveBeenCalledWith(
+        { nameSpace, event, data },
+        window.location.origin,
+      );
     });
   });
 });

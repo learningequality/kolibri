@@ -1,9 +1,10 @@
 import Sandbox from '../src/mainClient';
 import { events, nameSpace } from '../src/base';
 
-// The client only hears its own iframe, and jsdom's postMessage leaves source null.
-function fromIframe(data) {
-  window.dispatchEvent(new MessageEvent('message', { data, source: window }));
+// The client only hears its own iframe, and jsdom's postMessage leaves source null
+// and origin empty.
+function fromIframe(data, origin = window.location.origin) {
+  window.dispatchEvent(new MessageEvent('message', { data, source: window, origin }));
 }
 
 function shimStateFromIframe(data) {
@@ -184,13 +185,16 @@ describe('Sandbox mainClient', () => {
 
       expect(posted).toHaveBeenCalledWith(
         { nameSpace, event: events.RETARGET, data: 'http://start.url/new' },
-        '*',
+        window.location.origin,
       );
     });
     it('closeFile posts CLOSE_FILE to the iframe', () => {
       sandbox.closeFile();
 
-      expect(posted).toHaveBeenCalledWith({ nameSpace, event: events.CLOSE_FILE }, '*');
+      expect(posted).toHaveBeenCalledWith(
+        { nameSpace, event: events.CLOSE_FILE },
+        window.location.origin,
+      );
     });
   });
 
@@ -405,6 +409,7 @@ describe('Sandbox mainClient', () => {
         new MessageEvent('message', {
           data: { nameSpace, event: events.HANDLER_REQUESTED, data },
           source: window,
+          origin: window.location.origin,
           ports: [port2],
         }),
       );
@@ -452,6 +457,41 @@ describe('Sandbox mainClient', () => {
       await new Promise(resolve => setTimeout(resolve, 0));
 
       expect(sandbox.getProgress()).toBeNull();
+    });
+  });
+
+  describe('origin filtering', () => {
+    it('should post to the configured targetOrigin and ignore messages from other origins', () => {
+      const targetOrigin = 'http://zipcontent.test:8001';
+      const posted = jest.spyOn(window, 'postMessage').mockImplementation(() => {});
+      const iframeProxy = new Proxy(iframe, {
+        get(obj, prop) {
+          return prop === 'contentWindow' ? window : obj[prop];
+        },
+      });
+      const targeted = new Sandbox({ iframe: iframeProxy, now: () => 1234, targetOrigin });
+      const onError = jest.fn();
+      targeted.on(events.ERROR, onError);
+
+      try {
+        targeted.retarget('http://zipcontent.test:8001/content');
+        expect(posted).toHaveBeenCalledWith(
+          { nameSpace, event: events.RETARGET, data: 'http://zipcontent.test:8001/content' },
+          targetOrigin,
+        );
+
+        fromIframe(
+          { nameSpace, event: events.ERROR, data: { message: 'spoofed' } },
+          'http://evil.test',
+        );
+        expect(onError).not.toHaveBeenCalled();
+
+        fromIframe({ nameSpace, event: events.ERROR, data: { message: 'real' } }, targetOrigin);
+        expect(onError).toHaveBeenCalledWith({ message: 'real' });
+      } finally {
+        posted.mockRestore();
+        targeted.destroy();
+      }
     });
   });
 });

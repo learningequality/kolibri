@@ -78,6 +78,41 @@ describe('Mediator', () => {
         expect(callback).not.toHaveBeenCalled();
       });
     });
+    describe('when restricted to allowed origins', () => {
+      const message = origin => ({ origin, data: { event: 'e', nameSpace: 'n', data: 1 } });
+      let restricted;
+      let callback;
+      beforeEach(() => {
+        restricted = new Mediator(
+          {},
+          {
+            targetOrigin: 'http://sandbox.test',
+            allowedOrigins: ['http://sandbox.test', 'http://kolibri.test'],
+          },
+        );
+        callback = jest.fn();
+        restricted.registerMessageHandler({ event: 'e', nameSpace: 'n', callback });
+      });
+      afterEach(() => {
+        restricted.destroy();
+      });
+
+      it('should handle a message from an allowed origin', () => {
+        restricted.handleMessage(message('http://sandbox.test'));
+        restricted.handleMessage(message('http://kolibri.test'));
+        expect(callback).toHaveBeenCalledTimes(2);
+        expect(callback).toHaveBeenCalledWith(1);
+      });
+      it('should ignore a message from any other origin', () => {
+        restricted.handleMessage(message('http://evil.test'));
+        expect(callback).not.toHaveBeenCalled();
+      });
+      it('should ignore a message with an empty or missing origin', () => {
+        restricted.handleMessage(message(''));
+        restricted.handleMessage(message(undefined));
+        expect(callback).not.toHaveBeenCalled();
+      });
+    });
   });
   describe('dispatch method', () => {
     it('should run the matching callbacks without posting to any window', () => {
@@ -109,20 +144,35 @@ describe('Mediator', () => {
 
     it('sendLocalMessage should post the message to the local window only', () => {
       withRemote.sendLocalMessage(message);
-      expect(posted).toHaveBeenCalledWith(message, '*');
+      expect(posted).toHaveBeenCalledWith(message, window.location.origin);
       expect(remote.postMessage).not.toHaveBeenCalled();
     });
     it('sendMessage should post the message to the remote only', () => {
       withRemote.sendMessage(message);
-      expect(remote.postMessage).toHaveBeenCalledWith(message, '*');
+      expect(remote.postMessage).toHaveBeenCalledWith(message, window.location.origin);
       expect(posted).not.toHaveBeenCalled();
+    });
+    it('should post to the configured targetOrigin instead of wildcard', () => {
+      const targeted = new Mediator(remote, { targetOrigin: 'http://sandbox.test' });
+      targeted.sendMessage(message);
+      expect(remote.postMessage).toHaveBeenCalledWith(message, 'http://sandbox.test');
+      targeted.sendLocalMessage(message);
+      expect(posted).toHaveBeenCalledWith(message, window.location.origin);
+      targeted.request(message);
+      expect(remote.postMessage).toHaveBeenLastCalledWith(message, 'http://sandbox.test', [
+        expect.any(MessagePort),
+      ]);
+      remote.postMessage.mock.calls[1][2][0].close();
+      targeted.destroy();
     });
     describe('request method', () => {
       const replyPort = () => remote.postMessage.mock.calls[0][2][0];
 
       it('should post the request to the remote with a port to answer on', () => {
         withRemote.request(message);
-        expect(remote.postMessage).toHaveBeenCalledWith(message, '*', [expect.any(MessagePort)]);
+        expect(remote.postMessage).toHaveBeenCalledWith(message, window.location.origin, [
+          expect.any(MessagePort),
+        ]);
         replyPort().close();
       });
       it('should resolve with the result answered on the port', async () => {

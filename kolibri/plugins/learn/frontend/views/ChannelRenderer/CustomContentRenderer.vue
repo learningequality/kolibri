@@ -113,7 +113,11 @@
         this.errorMessage = this.$tr('viewerNotAvailable');
         return;
       }
-      this.sandbox = new Sandbox({ iframe: this.$refs.iframe, now });
+      this.sandbox = new Sandbox({
+        iframe: this.$refs.iframe,
+        now,
+        targetOrigin: urls.zipContentOrigin(),
+      });
       let channelLoaded = false;
       this.sandbox.on(events.LOADING, isLoading => {
         channelLoaded = channelLoaded || !isLoading;

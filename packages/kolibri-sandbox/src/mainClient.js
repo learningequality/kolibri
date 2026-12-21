@@ -9,6 +9,18 @@ import { events, nameSpace } from './base';
  * data, and allow the iframe to setup its own environment and start running
  * a contained HTML5 app.
  */
+function resolveOrigin(url) {
+  if (!url) {
+    return null;
+  }
+  try {
+    const { origin } = new URL(url, window.location.href);
+    return origin !== 'null' ? origin : null;
+  } catch {
+    return null;
+  }
+}
+
 export default class MainClient {
   /**
    * Wrap an iframe hosting a SandboxEnvironment.
@@ -17,8 +29,9 @@ export default class MainClient {
    * @param {Function} options.now - Required. Returns the current time; inject the
    * server-corrected clock (kolibri/utils/serverClock) so shim-written timestamps
    * stay consistent across clock-skewed devices.
+   * @param {string} [options.targetOrigin] - Origin of the sandbox iframe.
    */
-  constructor({ iframe, now } = {}) {
+  constructor({ iframe, now, targetOrigin } = {}) {
     // Checked here rather than at call time: `now()` is only invoked inside a mediator
     // callback, which swallows the TypeError, so the handshake would hang silently.
     if (typeof now !== 'function') {
@@ -26,7 +39,12 @@ export default class MainClient {
     }
     this.events = events;
     this.iframe = iframe;
-    this.mediator = new Mediator(iframe.contentWindow, { source: iframe.contentWindow });
+    const origin = targetOrigin || resolveOrigin(iframe?.src) || window.location.origin;
+    this.mediator = new Mediator(iframe.contentWindow, {
+      source: iframe.contentWindow,
+      targetOrigin: origin,
+      allowedOrigins: [origin],
+    });
     this.now = now;
     this._shimData = {};
     this._startUrl = null;
