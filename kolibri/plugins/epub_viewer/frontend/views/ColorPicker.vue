@@ -123,12 +123,12 @@
 
     .alwan__selector {
       /*! rtl:ignore */
-      direction: ltr;
-
-      /*! rtl:ignore */
       background:
         linear-gradient(to bottom, transparent, #000000),
         linear-gradient(to right, #ffffff, hsl(var(--h, 0), 100%, 50%));
+
+      /*! rtl:ignore */
+      direction: ltr;
     }
 
     .alwan__cursor {
