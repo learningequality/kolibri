@@ -47,7 +47,7 @@
 <script>
 
   import { computed, nextTick, ref } from 'vue';
-  import { useEventListener, useResizeObserver } from '@vueuse/core';
+  import useElementResize from '../../composables/useElementResize';
   import Lightbox from './Lightbox.vue';
 
   // Below this the 44px chip would cover most of the image.
@@ -116,11 +116,8 @@
       }
 
       // Rendered size is viewport-dependent through the 80vh cap, and
-      // container-dependent besides. Both auto-dispose on unmount; the observer
-      // catches a container narrowed without a window resize, the listener
-      // covers the browserslist targets that predate ResizeObserver.
-      useResizeObserver(imgRef, updateExpandAvailability);
-      useEventListener(window, 'resize', updateExpandAvailability);
+      // container-dependent besides, so watch both the image and the window.
+      useElementResize(imgRef, updateExpandAvailability);
 
       return {
         canExpand,
