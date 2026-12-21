@@ -890,10 +890,13 @@
           .then(shouldReload => {
             if (shouldReload) {
               if (this.snackbarIsVisible) {
-                const unwatch = watch(this.snackbarIsVisible, () => {
-                  unwatch && unwatch();
-                  window.location.reload();
-                });
+                const unwatch = watch(
+                  () => this.snackbarIsVisible,
+                  () => {
+                    unwatch();
+                    window.location.reload();
+                  },
+                );
               } else {
                 window.location.reload();
               }

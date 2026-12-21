@@ -9,6 +9,7 @@ import { coreStrings } from 'kolibri/uiText/commonCoreStrings';
 import client from 'kolibri/client';
 import urls from 'kolibri/urls';
 import useUser, { useUserMock } from 'kolibri/composables/useUser'; // eslint-disable-line import-x/named
+import useSnackbar from 'kolibri/composables/useSnackbar';
 import { httpPortStrings } from 'kolibri-common/strings/httpPortStrings';
 import DeviceSettingsPage, { pageTitleStrings } from '../index.vue';
 import usePlugins, {
@@ -350,6 +351,36 @@ describe('DeviceSettingsPage', () => {
           allowLearnerUnassignedResourceAccess: true,
         }),
       );
+    });
+
+    describe('after a successful save', () => {
+      // jsdom cannot reload; it reports location.reload() as this console error instead.
+      const reloadAttempt = expect.objectContaining({
+        message: 'Not implemented: navigation (except hash changes)',
+      });
+      let consoleError;
+
+      beforeEach(() => {
+        consoleError = jest.spyOn(console, 'error').mockImplementation(() => {});
+      });
+
+      afterEach(() => {
+        useSnackbar().clearSnackbar();
+        consoleError.mockRestore();
+      });
+
+      it('reloads the page once the success snackbar closes', async () => {
+        await makeWrapper();
+        const { learnPage, saveButton } = getButtons();
+        await fireEvent.click(learnPage);
+        await fireEvent.click(saveButton);
+        await global.flushPromises();
+        expect(consoleError).not.toHaveBeenCalledWith(reloadAttempt);
+
+        useSnackbar().clearSnackbar();
+        await global.flushPromises();
+        expect(consoleError).toHaveBeenCalledWith(reloadAttempt);
+      });
     });
 
     // NOTE: See screenshot in #7247 for how radio button selection should map to settings
