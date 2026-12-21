@@ -421,6 +421,8 @@ export default [
       'es-x/no-resizable-and-growable-arraybuffers': [ERROR, { aggressive: false }],
       // core-js-compat dates `es.array.with` and `es.typed-array.with` past the cutoff.
       'es-x/no-array-prototype-with': ERROR,
+      // ES2018, but Safari ships lookbehind only from 16.4, past the cutoff; Babel cannot transpile it.
+      'es-x/no-regexp-lookbehind-assertions': ERROR,
 
       // jest rules
       'jest/consistent-test-it': [ERROR, { fn: 'it', withinDescribe: 'it' }],

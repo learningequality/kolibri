@@ -172,6 +172,7 @@ describe('eslint.config.mjs', () => {
       ['xs.union(f)', 'es-x/no-set-prototype-union'],
       ['Uint8Array.fromBase64(f)', 'es-x/no-uint8array-frombase64'],
       ['xs.with(0, f)', 'es-x/no-array-prototype-with'],
+      ['/(?<!a)b/.test(f)', 'es-x/no-regexp-lookbehind-assertions'],
       [UNSUPPORTED_API, 'compat/compat'],
     ];
     const ACCEPTED = ['xs.map(f).filter(f).find(f)', 'r.resize()'];
