@@ -49,8 +49,8 @@ catalogs:
       specifier: ^3.6.5
       version: 3.6.5
     vuex:
-      specifier: ^3.6.2
-      version: 3.6.2
+      specifier: ^4.1.0
+      version: 4.1.0
     web-streams-polyfill:
       specifier: ^4.2.0
       version: 4.2.0
@@ -325,7 +325,7 @@ importers:
         version: 3.6.5(vue@2.7.16)
       vuex:
         specifier: 'catalog:'
-        version: 3.6.2(vue@2.7.16)
+        version: 4.1.0(vue@2.7.16)
     devDependencies:
       '@testing-library/jest-dom':
         specifier: 'catalog:'
@@ -374,7 +374,7 @@ importers:
         version: 3.6.5(vue@2.7.16)
       vuex:
         specifier: 'catalog:'
-        version: 3.6.2(vue@2.7.16)
+        version: 4.1.0(vue@2.7.16)
       xstate:
         specifier: 'catalog:'
         version: 4.38.3
@@ -499,7 +499,7 @@ importers:
         version: 3.6.5(vue@2.7.16)
       vuex:
         specifier: 'catalog:'
-        version: 3.6.2(vue@2.7.16)
+        version: 4.1.0(vue@2.7.16)
     devDependencies:
       '@testing-library/jest-dom':
         specifier: 'catalog:'
@@ -679,7 +679,7 @@ importers:
         version: 3.6.5(vue@2.7.16)
       vuex:
         specifier: 'catalog:'
-        version: 3.6.2(vue@2.7.16)
+        version: 4.1.0(vue@2.7.16)
     devDependencies:
       '@testing-library/user-event':
         specifier: 'catalog:'
@@ -1109,7 +1109,7 @@ importers:
         version: 2.7.16
       vuex:
         specifier: 'catalog:'
-        version: 3.6.2(vue@2.7.16)
+        version: 4.1.0(vue@2.7.16)
       xstate:
         specifier: 'catalog:'
         version: 4.38.3
@@ -1222,7 +1222,7 @@ importers:
         version: 3.6.5(vue@2.7.16)
       vuex:
         specifier: 'catalog:'
-        version: 3.6.2(vue@2.7.16)
+        version: 4.1.0(vue@2.7.16)
       xstate:
         specifier: 'catalog:'
         version: 4.38.3
@@ -1528,7 +1528,7 @@ importers:
         version: 3.6.5(vue@2.7.16)
       vuex:
         specifier: 'catalog:'
-        version: 3.6.2(vue@2.7.16)
+        version: 4.1.0(vue@2.7.16)
       xstate:
         specifier: 'catalog:'
         version: 4.38.3
@@ -1821,7 +1821,7 @@ importers:
         version: 3.6.5(vue@2.7.16)
       vuex:
         specifier: 'catalog:'
-        version: 3.6.2(vue@2.7.16)
+        version: 4.1.0(vue@2.7.16)
       web-streams-polyfill:
         specifier: 'catalog:'
         version: 4.2.0
@@ -4483,6 +4483,9 @@ packages:
 
   '@vue/component-compiler-utils@3.3.0':
     resolution: {integrity: sha512-97sfH2mYNU+2PzGrmK2haqffDpVASuib9/w2/noxiFi31Z54hW+q3izKQXXQZSNhtiUpAI36uSuYepeBe4wpHQ==}
+
+  '@vue/devtools-api@6.6.4':
+    resolution: {integrity: sha512-sGhTPMuXqZ1rVOk32RylztWkfXTRhuS7vgAKv0zjqk8gbsHkJ7xfFf+jbySxt7tWObEJwyKaHMikV/WGDiQm8g==}
 
   '@vue/test-utils@1.3.6':
     resolution: {integrity: sha512-udMmmF1ts3zwxUJEIAj5ziioR900reDrt6C9H3XpWPsLBx2lpHKoA4BTdd9HNIYbkGltWw+JjWJ+5O6QBwiyEw==}
@@ -10125,10 +10128,10 @@ packages:
     resolution: {integrity: sha512-4gCtFXaAA3zYZdTp5s4Hl2sozuySsgz4jy1EnpBHNfpMa9dK1ZCG7viqBPCwXtmgc8nHqUsAu3G4gtmXkkY3Sw==}
     deprecated: Vue 2 has reached EOL and is no longer actively maintained. See https://v2.vuejs.org/eol/ for more details.
 
-  vuex@3.6.2:
-    resolution: {integrity: sha512-ETW44IqCgBpVomy520DT5jf8n0zoCac+sxWnn+hMe/CzaSejb/eVw2YToiXYX+Ex/AuHHia28vWTq4goAexFbw==}
+  vuex@4.1.0:
+    resolution: {integrity: sha512-hmV6UerDrPcgbSy9ORAtNXDr9M4wlNP4pEFKye4ujJF8oqgFFuxDCdOLS3eNoRTtq5O3hoBDh9Doj1bQMYHRbQ==}
     peerDependencies:
-      vue: ^2.0.0
+      vue: ^3.2.0
 
   w3c-xmlserializer@5.0.0:
     resolution: {integrity: sha512-o8qghlI8NZHU1lLPrpi2+Uq7abh4GGPpYANlalzWxyWteJOCsr/P+oPBA49TOLu5FTZO4d3F9MnWJfiMo4BkmA==}
@@ -13708,6 +13711,8 @@ snapshots:
       - walrus
       - whiskers
 
+  '@vue/devtools-api@6.6.4': {}
+
   '@vue/test-utils@1.3.6(vue-template-compiler@2.7.16)(vue@2.7.16)':
     dependencies:
       dom-event-types: 1.1.0
@@ -14276,7 +14281,7 @@ snapshots:
       '@babel/core': 8.1.7
       find-up: 5.0.0
     optionalDependencies:
-      webpack: 5.109.2(postcss@8.5.23)(webpack-cli@7.0.2)
+      webpack: 5.109.2
 
   babel-plugin-istanbul@7.0.1:
     dependencies:
@@ -20332,8 +20337,9 @@ snapshots:
       '@vue/compiler-sfc': 2.7.16
       csstype: 3.2.3
 
-  vuex@3.6.2(vue@2.7.16):
+  vuex@4.1.0(vue@2.7.16):
     dependencies:
+      '@vue/devtools-api': 6.6.4
       vue: 2.7.16
 
   w3c-xmlserializer@5.0.0:
