@@ -23,6 +23,7 @@ from kolibri.core.auth.models import FacilityUser
 from kolibri.core.auth.models import Membership
 from kolibri.core.tasks.utils import JobProgressMixin
 from kolibri.core.utils.csv import open_csv_for_reading
+from kolibri.core.utils.csv import unsanitize
 
 logger = logging.getLogger(__name__)
 
@@ -319,6 +320,7 @@ class Validator:
         Validate `data` and return an iterator over errors found.
         """
         for index, row in enumerate(data):
+            row = {key: unsanitize(value) for key, value in row.items()}
             error_flag = False
             username = self.get_username(row)
             if not username:

@@ -153,6 +153,50 @@ class ImportTestCase(TestCase):
             assert len(classroom.get_members()) == CLASSROOMS
             assert len(classroom.get_coaches()) == 1
 
+    def test_export_then_import_keeps_values_starting_with_special_characters(self):
+        values = ["=A", "+A", "-A", "@A", "|A", "%A", "'A", "-Bob-", "a|b", "|a|b"]
+        FacilityUser.all_objects.all().delete()
+        Classroom.objects.all().delete()
+        for index, value in enumerate(values):
+            user = FacilityUser.objects.create(
+                username=f"roundtrip{index}",
+                full_name=value,
+                id_number=value.upper(),
+                facility=self.facility,
+            )
+            user.set_password("password")
+            user.save()
+            classroom = Classroom.objects.create(name=value, parent=self.facility)
+            classroom.add_member(user)
+        _, export_filename = tempfile.mkstemp(suffix=".csv")
+        call_command(
+            "bulkexportusers",
+            output_file=export_filename,
+            overwrite=True,
+            facility=self.facility.id,
+        )
+        FacilityUser.all_objects.all().delete()
+        Classroom.objects.all().delete()
+        # Blank the UUID and replace the masked password so users are created again
+        rows = []
+        with open_csv_for_reading(local_filepath=export_filename) as source:
+            for row in list(csv.reader(source, strict=True))[1:]:
+                row[0] = None
+                row[2] = "temp_password"
+                rows.append(row)
+        _, import_filename = tempfile.mkstemp(suffix=".csv")
+        self.create_csv(import_filename, rows)
+
+        call_command("bulkimportusers", import_filename, facility=self.facility.id)
+
+        users = FacilityUser.objects.filter(facility=self.facility)
+        assert sorted(users.values_list("full_name", flat=True)) == sorted(values)
+        assert sorted(users.values_list("id_number", flat=True)) == sorted(
+            value.upper() for value in values
+        )
+        classrooms = Classroom.objects.filter(parent_id=self.facility)
+        assert sorted(classrooms.values_list("name", flat=True)) == sorted(values)
+
     def test_dryrun_from_export_csv(self):
         with open_csv_for_reading(local_filepath=self.filename) as source:
             header = next(csv.reader(source, strict=True))
