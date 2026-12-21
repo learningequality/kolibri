@@ -1,7 +1,41 @@
+import subprocess
+import sys
+
+import pytest
+
 from kolibri.utils.system import get_fd_limit
+from kolibri.utils.system import process_command_line
 
 
 def test_get_fd_limit():
     limit = get_fd_limit()
     assert limit is not None
     assert limit > 0
+
+
+def test_process_command_line_includes_the_arguments_of_another_process():
+    with subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            "import time; print(flush=True); time.sleep(60)",
+            "command-line-marker",
+        ],
+        stdout=subprocess.PIPE,
+    ) as process:
+        try:
+            process.stdout.readline()
+            assert "command-line-marker" in process_command_line(process.pid)
+        finally:
+            process.kill()
+
+
+def test_process_command_line_of_an_exited_process_raises_oserror():
+    process = subprocess.Popen([sys.executable, "-c", "pass"])
+    process.wait()
+    pid = process.pid
+    # On Windows, the handle Popen holds keeps an exited process queryable.
+    del process
+
+    with pytest.raises(OSError):
+        process_command_line(pid)

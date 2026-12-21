@@ -18,6 +18,7 @@ import errno
 import logging
 import os
 import shutil
+import subprocess
 import sys
 
 from django.db import connections
@@ -50,6 +51,76 @@ def _windows_pid_exists(pid):
         kernel32.CloseHandle(process)
         return True
     return False
+
+
+def _procfs_process_command_line(pid):
+    with open(f"/proc/{pid}/cmdline", "rb") as f:
+        return f.read().replace(b"\0", b" ").decode("utf-8", "replace")
+
+
+def _ps_process_command_line(pid):
+    result = subprocess.run(
+        ["ps", "-p", str(pid), "-o", "command="],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        universal_newlines=True,
+    )
+    if result.returncode != 0:
+        raise ProcessLookupError(errno.ESRCH, os.strerror(errno.ESRCH), pid)
+    return result.stdout
+
+
+class _UNICODE_STRING(ctypes.Structure):
+    _fields_ = [
+        ("Length", ctypes.c_ushort),
+        ("MaximumLength", ctypes.c_ushort),
+        ("Buffer", ctypes.c_void_p),
+    ]
+
+
+def _windows_process_command_line(pid):
+    PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+    # Windows 8.1+; older versions return STATUS_INVALID_INFO_CLASS.
+    PROCESS_COMMAND_LINE_INFORMATION = 60
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.argtypes = (ctypes.c_ulong, ctypes.c_long, ctypes.c_ulong)
+    kernel32.OpenProcess.restype = ctypes.c_void_p
+    kernel32.CloseHandle.argtypes = (ctypes.c_void_p,)
+    ntdll = ctypes.WinDLL("ntdll")
+    ntdll.NtQueryInformationProcess.argtypes = (
+        ctypes.c_void_p,
+        ctypes.c_int,
+        ctypes.c_void_p,
+        ctypes.c_ulong,
+        ctypes.POINTER(ctypes.c_ulong),
+    )
+    ntdll.NtQueryInformationProcess.restype = ctypes.c_long
+
+    handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    if not handle:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        size = ctypes.c_ulong()
+        ntdll.NtQueryInformationProcess(
+            handle, PROCESS_COMMAND_LINE_INFORMATION, None, 0, ctypes.byref(size)
+        )
+        buffer = ctypes.create_string_buffer(size.value)
+        status = ntdll.NtQueryInformationProcess(
+            handle,
+            PROCESS_COMMAND_LINE_INFORMATION,
+            buffer,
+            size,
+            ctypes.byref(size),
+        )
+        if status != 0:
+            raise OSError(
+                f"NtQueryInformationProcess returned {status & 0xFFFFFFFF:#x}"
+            )
+        command_line = _UNICODE_STRING.from_buffer(buffer)
+        return ctypes.wstring_at(command_line.Buffer, command_line.Length // 2)
+    finally:
+        kernel32.CloseHandle(handle)
 
 
 buffering = 1  # No unbuffered text I/O on Python 3 (#20815).
@@ -172,9 +243,15 @@ def _windows_get_fd_limit():
 # Utility functions
 if os.name == "posix":
     pid_exists = _posix_pid_exists
+    process_command_line = (
+        _procfs_process_command_line
+        if os.path.isdir("/proc/self")
+        else _ps_process_command_line
+    )
     get_fd_limit = _posix_get_fd_limit
     _become_daemon_function = _posix_become_daemon
 else:
     pid_exists = _windows_pid_exists
+    process_command_line = _windows_process_command_line
     get_fd_limit = _windows_get_fd_limit
     _become_daemon_function = _windows_become_daemon
