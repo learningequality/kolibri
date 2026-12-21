@@ -346,14 +346,13 @@ Complete Example
               adhoc_assignments,
               learner_ids="collection__membership__user_id",
           )
-          adhoc_map = {
-              a["lesson"]: a
-              for a in adhoc_assignments.values("lesson", "learner_ids")
-          }
+          learner_ids_map = {}
+          for a in adhoc_assignments.values("lesson", "learner_ids"):
+              learner_ids_map.setdefault(a["lesson"], set()).update(a["learner_ids"])
 
           for item in items:
               item["classroom"] = classroom_map.get(item["collection"], [None])[0]
-              item["learner_ids"] = adhoc_map.get(item["id"], {}).get("learner_ids", [])
+              item["learner_ids"] = list(learner_ids_map.get(item["id"], ()))
 
           return items
 

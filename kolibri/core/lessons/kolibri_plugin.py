@@ -1,9 +1,11 @@
 from typing import ClassVar
 
 from kolibri.core.auth.hooks import FacilityDataSyncHook
+from kolibri.core.auth.sync_operations import AdHocGroupMergeOperation
 from kolibri.core.auth.sync_operations import KolibriSingleUserSyncOperation
 from kolibri.plugins.hooks import register_hook
 
+from .models import LessonAssignment
 from .single_user_assignment_utils import (
     update_assignments_from_individual_syncable_lessons,
 )
@@ -33,4 +35,7 @@ class SingleUserLessonCleanupOperation(KolibriSingleUserSyncOperation):
 @register_hook
 class LessonsSyncHook(FacilityDataSyncHook):
     serializing_operations: ClassVar[list] = [SingleUserLessonSerializeOperation()]
-    cleanup_operations: ClassVar[list] = [SingleUserLessonCleanupOperation()]
+    cleanup_operations: ClassVar[list] = [
+        SingleUserLessonCleanupOperation(),
+        AdHocGroupMergeOperation(LessonAssignment, "lesson"),
+    ]
