@@ -2105,5 +2105,40 @@ describe('ResourceLayout', () => {
       expect(mountCount).toHaveBeenCalledTimes(0);
       expect(unmountCount).toHaveBeenCalledTimes(0);
     });
+
+    it('does not remount the default slot when a nested side panel adds the top bar', async () => {
+      const mountCount = jest.fn();
+      const unmountCount = jest.fn();
+
+      const TrackedComponent = {
+        name: 'TrackedComponent',
+        setup() {
+          onMounted(() => mountCount());
+          onUnmounted(() => unmountCount());
+          return () => h('div', { attrs: { 'data-testid': 'tracked' } }, 'tracked');
+        },
+      };
+
+      const Wrapper = {
+        name: 'Wrapper',
+        components: { ResourceLayout, TrackedComponent },
+        template: `
+          <ResourceLayout>
+            <TrackedComponent />
+            <ResourceLayout>
+              <template #sidePanel><div>Nested Side Panel</div></template>
+            </ResourceLayout>
+          </ResourceLayout>
+        `,
+      };
+
+      render(Wrapper);
+
+      await waitFor(() => {
+        expect(screen.getByTestId('top-bar')).toBeInTheDocument();
+      });
+      expect(mountCount).toHaveBeenCalledTimes(1);
+      expect(unmountCount).toHaveBeenCalledTimes(0);
+    });
   });
 });

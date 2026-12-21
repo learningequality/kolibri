@@ -237,18 +237,22 @@
             toolbarActions.push(toggleButton(toggleSidePanel, 'menu', openSidePanelLabel$()));
           }
 
-          topBar = h('div', { attrs: { 'data-testid': 'top-bar' }, class: 'top-bar' }, [
-            h(
-              'KToolbar',
-              {
-                props: { removeNavIcon: true, raised: false },
-                scopedSlots: {
-                  actions: () => toolbarActions,
+          topBar = h(
+            'div',
+            { key: 'top-bar', attrs: { 'data-testid': 'top-bar' }, class: 'top-bar' },
+            [
+              h(
+                'KToolbar',
+                {
+                  props: { removeNavIcon: true, raised: false },
+                  scopedSlots: {
+                    actions: () => toolbarActions,
+                  },
                 },
-              },
-              slots.topBar ? slots.topBar() : [],
-            ),
-          ]);
+                slots.topBar ? slots.topBar() : [],
+              ),
+            ],
+          );
         }
 
         // === MAIN COLUMN: content + bottom bar ===
@@ -270,7 +274,11 @@
           );
         }
 
-        const mainColumn = h('div', { class: 'main-column' }, mainColumnChildren);
+        const mainColumn = h(
+          'div',
+          { key: 'main-column', class: 'main-column' },
+          mainColumnChildren,
+        );
 
         // === ASSEMBLE LAYOUT ===
         // Always use the same VNode tree structure so that toggling the side
