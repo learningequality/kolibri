@@ -81,12 +81,12 @@ Define a DRF serializer as the single source of truth for the API shape. The vie
 
 .. code-block:: python
 
-  from rest_framework import serializers
   from kolibri.core.api import ValuesViewset
   from kolibri.core.auth.permissions import KolibriAuthPermissions
+  from kolibri.core.serializers import KolibriModelSerializer
   from .models import Lesson
 
-  class LessonSerializer(serializers.ModelSerializer):
+  class LessonSerializer(KolibriModelSerializer):
       class Meta:
           model = Lesson
           fields = ("id", "title", "description", "is_active", "created_by", "date_created")
@@ -101,7 +101,9 @@ From this, the viewset automatically derives:
 - **values tuple**: ``("id", "title", "description", "is_active", "created_by", "date_created")``
 - **field transformations**: Each field's ``to_representation()`` method handles type coercion where needed
 
-The model should define a default ``ordering`` in its ``Meta``, or the viewset's ``queryset`` should set an explicit ``order_by()`` — response ordering (and pagination) is nondeterministic otherwise.
+The model should define a default ``ordering`` in its ``Meta``, or the viewset's ``queryset`` should set an explicit ``order_by()`` — response ordering (and pagination) is nondeterministic otherwise. A queryset that aggregates (``annotate()`` with ``Count``, ``Sum``, etc.) needs the explicit ``order_by()``: Django leaves ``Meta.ordering`` out of any ``GROUP BY`` query.
+
+Subclass ``KolibriModelSerializer``, not DRF's ``ModelSerializer``: only it maps ``DateTimeTzField`` (here ``date_created``) to a serializer field.
 
 How Derivation Works
 ~~~~~~~~~~~~~~~~~~~~

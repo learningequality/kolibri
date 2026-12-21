@@ -13,7 +13,7 @@ uv sync --group dev --all-packages    # Python deps + venv (all workspace member
 pnpm install                          # Node deps
 prek install                          # Required — commits fail without this
 export KOLIBRI_RUN_MODE=dev
-kolibri configure setup               # Database migrations and updates
+kolibri configure setup --settings=kolibri.deployment.default.settings.dev  # Database migrations and updates, under the settings pnpm devserver serves
 ```
 
 Dev server:
@@ -76,11 +76,11 @@ Use `Resource` from `kolibri/apiResource`. Define in `apiResources.js`. Never us
 ### ⚠️ Backend APIs: Use ValuesViewset with Serializer Derivation
 Use `ValuesViewset` (or `ReadOnlyValuesViewset`) from `kolibri.core.api` for new API endpoints — not `ModelViewSet`, `ViewSet`, or `GenericViewSet`. Define a DRF serializer as the source of truth; the viewset derives the `values()` query automatically:
 ```python
-from rest_framework import serializers
 from kolibri.core.api import ReadOnlyValuesViewset
+from kolibri.core.serializers import KolibriModelSerializer
 
 
-class MySerializer(serializers.ModelSerializer):
+class MySerializer(KolibriModelSerializer):
     class Meta:
         model = MyModel
         fields = ("id", "title", "description")
@@ -91,7 +91,9 @@ class MyViewSet(ReadOnlyValuesViewset):
     queryset = MyModel.objects.all()
 ```
 
-The model should define a default `ordering` in its `Meta`, or the viewset's `queryset` should set an explicit `order_by()` — response ordering (and pagination) is nondeterministic otherwise.
+Subclass `KolibriModelSerializer`, not DRF's `ModelSerializer`: only it maps `DateTimeTzField` to a serializer field.
+
+The model should define a default `ordering` in its `Meta`, or the viewset's `queryset` should set an explicit `order_by()` — response ordering (and pagination) is nondeterministic otherwise. A queryset that aggregates (`annotate()` with `Count`, `Sum`, etc.) needs the explicit `order_by()`: Django leaves `Meta.ordering` out of any `GROUP BY` query.
 
 Viewset permissions use `KolibriAuthPermissions` from `kolibri.core.auth.permissions`, which delegates object-level checks to the model's declarative permissions (e.g. `RoleBasedPermissions`). It only works for models that participate in Kolibri's auth/permissions system — models without those declarations need a different permission class.
 
@@ -107,7 +109,7 @@ See `docs/backend_architecture/api_patterns.rst`.
     it('renders', () => {
       const TITLE = 'Hello';
       render(MyComponent, { props: { title: TITLE } });
-      expect(screen.getByRole('heading', { name: TITLE })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(TITLE);
     });
   });
   ```
@@ -139,7 +141,7 @@ kolibri/
 
 ## Key Conventions
 
-**Python:** F-strings preferred. One import per line. `DateTimeTzField` for timestamps (not Django's `DateTimeField`). `UUIDField` from morango for syncable models. Descriptive migration names (no `_auto_`). All imports at file top — inline imports are only permitted to prevent circular imports.
+**Python:** F-strings preferred. One import per line. `DateTimeTzField` for timestamps (not Django's `DateTimeField`). `UUIDField` from morango for syncable models. Descriptive migration names (no `_auto_`). All imports at file top — inline imports are only permitted to prevent circular imports, or to keep an optional extra optional: `django.contrib.postgres` needs psycopg2 (the `postgres` extra), so import it inline or under `try/except ImportError`.
 
 **Vue:** PascalCase filenames. Component `name` must match filename. Use `computed()` for derived values.
 
@@ -153,7 +155,7 @@ kolibri/
 pytest kolibri/path/to/test/                          # Python (directory)
 pytest kolibri/core/auth/test/ -k test_login          # Python (filter by name)
 pnpm test-jest path/to/file.spec.js                   # Frontend (single file)
-pnpm test-jest --testPathPattern learn                # Frontend (filter by pattern)
+pnpm test-jest --testPathPatterns learn               # Frontend (filter by pattern)
 prek run                                              # Lint (staged files)
 prek run --from-ref upstream/develop --to-ref HEAD    # Lint (whole branch, committed)
 prek run --files path/to/File.vue                     # Lint (specific file)
@@ -166,7 +168,7 @@ Lint the diff, not the tree.
 - CI runs it on a disposable runner (`.github/workflows/pre-commit.yml`) — not a reason to run it locally.
 - On a diff with no frontend files, the scoped forms print `(no files to check)Skipped` — a pass, not a gap.
 
-Do NOT use `npx jest` or invoke Jest directly — always use `pnpm test-jest`. Always use `prek` as the single entry point for linting — do not invoke ESLint or other linters directly.
+Do NOT use `npx jest` or invoke Jest directly — always use `pnpm test-jest`. Always use `prek` as the single entry point for linting — do not invoke ESLint or other linters directly. The one exception: prek's `lint-frontend` hook skips frontend files under `python_packages/`, so lint `python_packages/<pkg>` with `pnpm --filter <pkg> run lint-frontend`.
 
 ## Docs Reference
 
