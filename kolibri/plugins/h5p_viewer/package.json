@@ -35,7 +35,7 @@
     "jszip": "^3.10.1",
     "mini-css-extract-plugin": "^2.9.4",
     "postcss-loader": "^8.2.1",
-    "postcss-nested": "7.0.2",
+    "postcss-nested": "9.0.1",
     "purgecss": "^6.0.0",
     "terser-webpack-plugin": "^5.3.14",
     "webpack": "^5.109.2",
