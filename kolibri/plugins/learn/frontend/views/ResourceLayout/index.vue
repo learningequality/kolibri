@@ -120,6 +120,7 @@
           h(
             'div',
             {
+              key: sidePanel.contentKey(),
               attrs: { 'data-testid': 'side-panel-content' },
               class: 'side-panel-content',
             },
@@ -133,6 +134,7 @@
             h(
               'div',
               {
+                key: sidePanelFooter.contentKey(),
                 attrs: { 'data-testid': 'side-panel-footer' },
                 class: 'side-panel-footer',
                 style: { backgroundColor: bgColor, borderTop: border },
@@ -237,18 +239,22 @@
             toolbarActions.push(toggleButton(toggleSidePanel, 'menu', openSidePanelLabel$()));
           }
 
-          topBar = h('div', { attrs: { 'data-testid': 'top-bar' }, class: 'top-bar' }, [
-            h(
-              'KToolbar',
-              {
-                props: { removeNavIcon: true, raised: false },
-                scopedSlots: {
-                  actions: () => toolbarActions,
+          topBar = h(
+            'div',
+            { key: 'top-bar', attrs: { 'data-testid': 'top-bar' }, class: 'top-bar' },
+            [
+              h(
+                'KToolbar',
+                {
+                  props: { removeNavIcon: true, raised: false },
+                  scopedSlots: {
+                    actions: () => toolbarActions,
+                  },
                 },
-              },
-              slots.topBar ? slots.topBar() : [],
-            ),
-          ]);
+                slots.topBar ? slots.topBar() : [],
+              ),
+            ],
+          );
         }
 
         // === MAIN COLUMN: content + bottom bar ===
@@ -264,13 +270,21 @@
           mainColumnChildren.push(
             h(
               'div',
-              { attrs: { 'data-testid': 'bottom-bar-area' }, class: 'bottom-bar-area' },
+              {
+                key: bottomBar.contentKey(),
+                attrs: { 'data-testid': 'bottom-bar-area' },
+                class: 'bottom-bar-area',
+              },
               bottomBar.getContent(),
             ),
           );
         }
 
-        const mainColumn = h('div', { class: 'main-column' }, mainColumnChildren);
+        const mainColumn = h(
+          'div',
+          { key: 'main-column', class: 'main-column' },
+          mainColumnChildren,
+        );
 
         // === ASSEMBLE LAYOUT ===
         // Always use the same VNode tree structure so that toggling the side
