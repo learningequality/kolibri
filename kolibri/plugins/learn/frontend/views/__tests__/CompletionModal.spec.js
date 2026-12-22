@@ -1,7 +1,16 @@
 import { createLocalVue, mount } from '@vue/test-utils';
+import { render, screen } from '@testing-library/vue';
+import flushPromises from 'flush-promises';
 import VueRouter from 'vue-router';
+import ContentNodeResource from 'kolibri-common/apiResources/ContentNodeResource';
+import { crossComponentTranslator } from 'kolibri/utils/i18n';
+import { PageNames } from '../../constants';
+/* eslint-disable import-x/named */
+import useContentLink, { useContentLinkMock } from '../../composables/useContentLink';
+import useDeviceSettings, { useDeviceSettingsMock } from '../../composables/useDeviceSettings';
+/* eslint-enable import-x/named */
 
-import CompletionModal from '../CompletionModal';
+import CompletionModal, { logging } from '../CompletionModal';
 
 jest.mock('../../composables/useContentLink');
 jest.mock('../../composables/useDeviceSettings');
@@ -213,6 +222,148 @@ describe('CompletionModal', () => {
       expect(recommendedResources.at(0).element.tagName).toBe('A');
       expect(recommendedResources.at(1).text()).toContain('The second recommended resource');
       expect(recommendedResources.at(1).element.tagName).toBe('A');
+    });
+  });
+
+  describe('next resource in the folder', () => {
+    const modalStrings = crossComponentTranslator(CompletionModal);
+    const contentNode = {
+      id: 'current',
+      parent: 'folder',
+      ancestors: [{ id: 'root' }, { id: 'folder' }],
+    };
+
+    function leaf(id) {
+      return { id, title: id, is_leaf: true, learning_activities: [] };
+    }
+
+    function folder(id, results, more = null) {
+      return { id, title: id, is_leaf: false, children: { results, more } };
+    }
+
+    function mockTrees(trees) {
+      ContentNodeResource.fetchTree.mockImplementation(({ id, params }) =>
+        Promise.resolve(trees[params.next__gt ? `${id} ${params.next__gt}` : id]),
+      );
+    }
+
+    async function renderModal() {
+      const router = new VueRouter({
+        routes: [{ path: '/c/:id', name: PageNames.TOPICS_CONTENT }],
+      });
+      await router
+        .replace({
+          name: PageNames.TOPICS_CONTENT,
+          params: { id: 'current' },
+          query: { base_languages: 'es' },
+        })
+        .catch(() => {});
+      render(CompletionModal, { router, props: { contentNode, isUserLoggedIn: true } });
+      await flushPromises();
+    }
+
+    function moveOnLink() {
+      return screen.queryByRole('link', { name: modalStrings.$tr('moveOnButtonLabel') });
+    }
+
+    function stayButton() {
+      return screen.queryByRole('button', { name: modalStrings.$tr('stayButtonLabel') });
+    }
+
+    beforeEach(() => {
+      useDeviceSettings.mockImplementation(() =>
+        useDeviceSettingsMock({ canAccessUnassignedContent: true }),
+      );
+      useContentLink.mockImplementation(() =>
+        useContentLinkMock({
+          genContentLinkKeepCurrentBackLink: id => ({
+            name: PageNames.TOPICS_CONTENT,
+            params: { id },
+          }),
+        }),
+      );
+      ContentNodeResource.fetchRecommendationsFor.mockResolvedValue([]);
+      ContentNodeResource.fetchTree.mockReset();
+    });
+
+    afterEach(() => {
+      useDeviceSettings.mockImplementation(() => useDeviceSettingsMock());
+      useContentLink.mockImplementation(() => useContentLinkMock());
+      ContentNodeResource.fetchTree.mockReset();
+    });
+
+    it('moves on to the next resource of the tree in the language of the route', async () => {
+      ContentNodeResource.fetchTree.mockResolvedValue(
+        folder('root', [folder('folder', [leaf('first'), leaf('current'), leaf('next')])]),
+      );
+      await renderModal();
+      expect(ContentNodeResource.fetchTree).toHaveBeenCalledWith({
+        id: 'root',
+        params: expect.objectContaining({ base_languages: 'es' }),
+      });
+      expect(moveOnLink()).toHaveAttribute('href', '#/c/next');
+    });
+
+    it.each([
+      [
+        'the resource is missing from its folder',
+        () => Promise.resolve(folder('root', [folder('folder', [leaf('first')])])),
+      ],
+      [
+        'its folder is missing from the tree',
+        () => Promise.resolve(folder('root', [folder('other', [leaf('first')])])),
+      ],
+      [
+        'the tree is not found',
+        () => Promise.reject(Object.assign(new Error('404'), { response: { status: 404 } })),
+      ],
+    ])('offers only to stay when %s', async (_, fetchTree) => {
+      ContentNodeResource.fetchTree.mockImplementation(fetchTree);
+      await renderModal();
+      expect(stayButton()).toBeInTheDocument();
+      expect(moveOnLink()).not.toBeInTheDocument();
+    });
+
+    it.each([
+      [
+        'its folder',
+        {
+          root: folder('root', [folder('other', [])], { id: 'root', params: { next__gt: 1 } }),
+          'root 1': folder('root', [folder('folder', [leaf('current'), leaf('next')])]),
+        },
+      ],
+      [
+        'the resource',
+        {
+          root: folder('root', [
+            folder('folder', [leaf('first')], { id: 'folder', params: { next__gt: 1 } }),
+          ]),
+          'folder 1': folder('folder', [leaf('current'), leaf('next')]),
+        },
+      ],
+      [
+        'the next resource',
+        {
+          root: folder('root', [
+            folder('folder', [leaf('current')], { id: 'folder', params: { next__gt: 1 } }),
+          ]),
+          'folder 1': folder('folder', [leaf('next')]),
+        },
+      ],
+    ])('moves on to the next resource when %s is on a later page', async (_, trees) => {
+      mockTrees(trees);
+      await renderModal();
+      expect(moveOnLink()).toHaveAttribute('href', '#/c/next');
+    });
+
+    it('offers to stay, and logs the error, when the tree request fails', async () => {
+      const logError = jest.spyOn(logging, 'error').mockImplementation(() => {});
+      const error = new Error('Network error');
+      ContentNodeResource.fetchTree.mockRejectedValue(error);
+      await renderModal();
+      expect(stayButton()).toBeInTheDocument();
+      expect(logError).toHaveBeenCalledWith(expect.any(String), error);
+      logError.mockRestore();
     });
   });
 });
