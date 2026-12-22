@@ -156,7 +156,7 @@
 
   import { get, set } from '@vueuse/core';
   import lodashGet from 'lodash/get';
-  import { getCurrentInstance, ref, watch } from 'vue';
+  import { getCurrentInstance, onBeforeUnmount, ref, watch } from 'vue';
   import Modalities from 'kolibri-constants/Modalities';
 
   import AuthMessage from 'kolibri/components/AuthMessage';
@@ -167,7 +167,6 @@
   import AddDeviceForm from 'kolibri-common/components/syncComponentSet/SelectDeviceModalGroup/AddDeviceForm';
   import { ContentNodeKinds, ContentErrorConstants } from 'kolibri/constants';
   import { crossComponentTranslator } from 'kolibri/utils/i18n';
-  import samePageCheckGenerator from 'kolibri-common/utils/samePageCheckGenerator';
   import BookmarksResource from 'kolibri-common/apiResources/BookmarksResource';
   import AppError from 'kolibri/components/error/AppError';
   import GlobalSnackbar from 'kolibri/components/GlobalSnackbar';
@@ -233,43 +232,45 @@
       const moreResourcesContentAvailable = ref(null);
       const moreResourcesContentLoading = ref(false);
 
+      let contentRequestId = 0;
+      onBeforeUnmount(() => {
+        contentRequestId++;
+      });
+
       function _loadTopicsContent(shouldResolve, baseurl) {
         const id = props.id;
         return Promise.all([
           ContentNodeResource.retrieve(id, { params: { baseurl } }),
           fetchChannels({ baseurl }),
-        ]).then(
-          ([fetchedContent]) => {
-            if (shouldResolve()) {
-              const currentChannel = get(channelsMap)[fetchedContent.channel_id];
-              if (!currentChannel) {
-                router.replace({ name: PageNames.CONTENT_UNAVAILABLE });
-                return;
-              }
-              set(channel, currentChannel);
-              set(content, fetchedContent);
-              set(loading, false);
-              clearError();
+        ]).then(([fetchedContent]) => {
+          if (shouldResolve()) {
+            const currentChannel = get(channelsMap)[fetchedContent.channel_id];
+            if (!currentChannel) {
+              router.replace({ name: PageNames.CONTENT_UNAVAILABLE });
+              return;
             }
-          },
-          error => {
-            if (shouldResolve()) {
-              handleApiError({ error, reloadOnReconnect: true });
-            }
-          },
-        );
+            set(channel, currentChannel);
+            set(content, fetchedContent);
+            set(loading, false);
+            clearError();
+          }
+        });
       }
 
       function showTopicsContent() {
+        const requestId = ++contentRequestId;
+        const shouldResolve = () => requestId === contentRequestId;
         const deviceId = props.deviceId;
         set(loading, true);
         store.commit('SET_PAGE_NAME', PageNames.TOPICS_CONTENT);
         set(channel, null);
         set(content, null);
-        const shouldResolve = samePageCheckGenerator();
         let promise;
         if (deviceId) {
           promise = setCurrentDevice(deviceId).then(device => {
+            if (!shouldResolve()) {
+              return;
+            }
             const baseurl = device.base_url;
             if (get(canAddDownloads)) {
               pollUserDownloadRequests({ contentnode_id: props.id });
@@ -288,7 +289,7 @@
               router.replace({ name: PageNames.LIBRARY });
               return;
             }
-            handleApiError({ error, reloadOnReconnect: true });
+            handleApiError({ error, reloadOnReconnect: true, shouldThrow: false });
           }
         });
       }
@@ -318,7 +319,7 @@
           });
       }
 
-      watch(() => props.id, showTopicsContent);
+      watch([() => props.id, () => props.deviceId], showTopicsContent);
       showTopicsContent();
 
       return {

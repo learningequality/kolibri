@@ -29,7 +29,6 @@ jest.mock('vue-router/composables', () => ({
   useRoute: jest.fn(() => ({ params: {}, query: {}, name: null })),
   useRouter: jest.fn(() => ({ push: jest.fn(), currentRoute: {} })),
 }));
-jest.mock('kolibri-common/utils/samePageCheckGenerator', () => jest.fn(() => () => true));
 
 const CONTENT_ID = 'content-id';
 const CHANNEL_ID = 'channel-id';
