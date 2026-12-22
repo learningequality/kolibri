@@ -20,7 +20,6 @@ import time
 import traceback as _traceback
 from functools import partial
 from ipaddress import ip_address
-from pathlib import PureWindowsPath
 from subprocess import CalledProcessError
 from subprocess import check_output
 
@@ -52,7 +51,12 @@ from kolibri.utils.port_election import describe_failure
 from kolibri.utils.server.hooks import KolibriProcessHook
 from kolibri.utils.system import become_daemon
 from kolibri.utils.system import pid_exists
-from kolibri.utils.system import process_arguments
+
+try:
+    import kolibri.utils.pskolibri as psutil
+except NotImplementedError:
+    # This module can't work on this OS
+    psutil = None
 
 logger = logging.getLogger(__name__)
 
@@ -697,35 +701,23 @@ else:
     SIGKILL = signal.SIGKILL
 
 
-PYTHON_OPTIONS_WITH_VALUE = {"-W", "-X", "--check-hash-based-pycs"}
-
-
-def _is_unrelated_process(pid):
-    try:
-        arguments = iter(process_arguments(pid))
-    except OSError:
-        return False
-    for argument in arguments:
-        path = PureWindowsPath(argument)
-        program = path.name.lower()
-        # A PEX re-executes itself as `python <PEX_ROOT>/unzipped_pexes/<hash>`.
-        if program.startswith("kolibri") or "unzipped_pexes" in path.parts:
-            return False
-        if argument in PYTHON_OPTIONS_WITH_VALUE:
-            next(arguments, None)
-        elif not (program.startswith("python") or argument.startswith("-")):
-            return True
-    return True
-
-
 def remove_stale_pid_file():
     """
-    :return: True if the PID file named a process that is not Kolibri, and was removed
+    :return: True if the PID file was older than the process it named, and was removed
     """
     pid, _, _, _ = _read_pid_file(PID_FILE)
-    if not pid or not _is_unrelated_process(pid):
+    if psutil is None or not pid or not pid_exists(pid):
         return False
-    logger.info("Process with pid %s is not Kolibri; removing stale PID file.", pid)
+    try:
+        created = psutil.Process(pid).create_time()
+        written = os.path.getmtime(PID_FILE)
+    except (psutil.NoSuchProcess, psutil.common.AccessDenied, OSError):
+        return False
+    if created <= written:
+        return False
+    logger.info(
+        "Process with pid %s is newer than the PID file; removing stale PID file.", pid
+    )
     with contextlib.suppress(FileNotFoundError):
         os.remove(PID_FILE)
     return True

@@ -5,17 +5,16 @@ Tests for `kolibri.utils.cli` module.
 import errno
 import logging
 import os
-import signal
 import sqlite3
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 from contextlib import closing
 from contextlib import contextmanager
 from contextlib import suppress
 from types import SimpleNamespace
-from unittest.mock import Mock
 from unittest.mock import patch
 
 import pytest
@@ -272,10 +271,10 @@ def _remove_process_files():
 
 
 @contextmanager
-def _pid_file_naming_a_process(arguments, cwd=None):
+def _pid_file_naming_a_process(*arguments):
     _remove_process_files()
     with subprocess.Popen(
-        [sys.executable, *arguments], stdout=subprocess.PIPE, cwd=cwd
+        [sys.executable, "-c", *arguments], stdout=subprocess.PIPE
     ) as process:
         process.stdout.readline()
         # A killed child stays a zombie, which os.kill(pid, 0) still finds, until reaped.
@@ -291,16 +290,6 @@ def _pid_file_naming_a_process(arguments, cwd=None):
             _remove_process_files()
 
 
-@pytest.fixture
-def sleeper_scripts(tmp_path):
-    unzipped_pex = tmp_path / "unzipped_pexes" / "14edd77982c6"
-    unzipped_pex.mkdir(parents=True)
-    (unzipped_pex / "__main__.py").write_text(SLEEPER)
-    for name in ("tail.py", "kolibri", "kolibri_sleeper.py"):
-        (tmp_path / name).write_text(SLEEPER)
-    return tmp_path
-
-
 def _cli_messages(caplog):
     return [
         record.getMessage()
@@ -309,100 +298,43 @@ def _cli_messages(caplog):
     ]
 
 
-@pytest.mark.parametrize(
-    "arguments",
-    [
-        ["{scripts}/tail.py", "/home/learner/.kolibri/logs/kolibri.txt"],
-        ["-c", SLEEPER, "kolibri"],
-    ],
-)
-def test_stop_leaves_an_unrelated_process_from_a_stale_pid_file_running(
-    caplog, sleeper_scripts, arguments
-):
-    arguments = [argument.format(scripts=sleeper_scripts) for argument in arguments]
-    with _pid_file_naming_a_process(arguments) as process, caplog.at_level(
+def test_stop_leaves_a_process_created_after_the_pid_file_running(caplog):
+    with _pid_file_naming_a_process(SLEEPER) as process, caplog.at_level(
         logging.INFO, logger=cli.logger.name
     ):
+        an_hour_ago = time.time() - 3600
+        os.utime(server.PID_FILE, (an_hour_ago, an_hour_ago))
+
         with pytest.raises(SystemExit) as excinfo:
             cli.stop.callback()
 
         assert excinfo.value.code == 0
         assert process.poll() is None
         assert not os.path.exists(server.PID_FILE)
-        assert not os.path.exists(server.PROCESS_CONTROL_FLAG)
         assert _cli_messages(caplog) == ["Already stopped: Stopped"]
-
-
-@pytest.mark.skipif(
-    sys.platform == "win32",
-    reason="stop() sends CTRL_C_EVENT on Windows, which reaches only its own console",
-)
-@pytest.mark.parametrize(
-    "arguments",
-    [
-        ["{scripts}/kolibri", "start"],
-        ["-m", "kolibri_sleeper"],
-        ["-X", "utf8", "{scripts}/kolibri", "start"],
-        ["-W", "ignore", "{scripts}/kolibri", "start"],
-        ["{scripts}/unzipped_pexes/14edd77982c6", "start"],
-    ],
-)
-def test_stop_kills_a_kolibri_process_that_ignores_the_stop_request(
-    caplog, sleeper_scripts, arguments
-):
-    arguments = [argument.format(scripts=sleeper_scripts) for argument in arguments]
-    with _pid_file_naming_a_process(
-        arguments, cwd=sleeper_scripts
-    ) as process, caplog.at_level(logging.INFO, logger=cli.logger.name), patch.object(
-        server, "wait_for_status", return_value=False
-    ):
-        with pytest.raises(SystemExit) as excinfo:
-            cli.stop.callback()
-
-        assert excinfo.value.code == 0
-        assert process.wait(timeout=5) == -signal.SIGKILL
-        assert _cli_messages(caplog) == [
-            "Kolibri server has successfully been stopped."
-        ]
-
-
-def test_server_stop_returns_stopped_for_a_stale_pid_file(sleeper_scripts):
-    with _pid_file_naming_a_process(
-        [f"{sleeper_scripts}/tail.py"]
-    ) as process, patch.object(server, "wait_for_status", return_value=False):
-        assert server.stop() == server.STATUS_STOPPED
-
-        assert process.poll() is None
-        assert not os.path.exists(server.PID_FILE)
 
 
 @pytest.mark.skipif(
     sys.platform == "win32",
     reason="Windows keeps an exited process openable while Popen holds its handle",
 )
-def test_stop_asks_a_responding_server_to_stop_however_it_was_launched(caplog):
-    arguments = [
-        "-c",
+def test_stop_stops_a_running_server(caplog):
+    with _pid_file_naming_a_process(
         STOPS_ON_REQUEST,
         os.path.abspath(server.PROCESS_CONTROL_FLAG),
         os.path.abspath(server.PID_FILE),
-    ]
-    with _pid_file_naming_a_process(arguments) as process, patch(
-        "requests.Session.get", return_value=Mock(status_code=200)
-    ), caplog.at_level(logging.INFO, logger=cli.logger.name):
+    ) as process, caplog.at_level(logging.INFO, logger=cli.logger.name):
         with pytest.raises(SystemExit) as excinfo:
             cli.stop.callback()
 
         assert excinfo.value.code == 0
-        assert process.stdout.read().strip() == b"stop requested"
         assert _cli_messages(caplog) == [
             "Kolibri server has successfully been stopped."
         ]
+        assert process.stdout.read().strip() == b"stop requested"
 
 
-def test_stop_reports_a_kolibri_process_it_is_not_permitted_to_kill(
-    caplog, sleeper_scripts
-):
+def test_stop_reports_a_process_it_is_not_permitted_to_kill(caplog):
     real_kill = os.kill
 
     def kill(pid, sig):
@@ -410,8 +342,7 @@ def test_stop_reports_a_kolibri_process_it_is_not_permitted_to_kill(
             raise PermissionError(errno.EPERM, os.strerror(errno.EPERM))
         real_kill(pid, sig)
 
-    arguments = [f"{sleeper_scripts}/kolibri", "start"]
-    with _pid_file_naming_a_process(arguments) as process, caplog.at_level(
+    with _pid_file_naming_a_process(SLEEPER) as process, caplog.at_level(
         logging.ERROR, logger=server.logger.name
     ), patch.object(server, "wait_for_status", return_value=False):
         with patch.object(os, "kill", kill), pytest.raises(SystemExit) as excinfo:

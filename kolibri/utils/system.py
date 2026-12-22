@@ -52,117 +52,6 @@ def _windows_pid_exists(pid):
     return False
 
 
-def _procfs_process_arguments(pid):
-    with open(f"/proc/{pid}/cmdline", "rb") as f:
-        arguments = f.read().decode("utf-8", "replace")
-    return arguments.split("\0")[:-1]
-
-
-def _darwin_process_arguments(pid):
-    CTL_KERN = 1
-    KERN_ARGMAX = 8
-    KERN_PROCARGS2 = 49
-
-    libc = ctypes.CDLL(None, use_errno=True)
-    libc.sysctl.argtypes = (
-        ctypes.POINTER(ctypes.c_int),
-        ctypes.c_uint,
-        ctypes.c_void_p,
-        ctypes.POINTER(ctypes.c_size_t),
-        ctypes.c_void_p,
-        ctypes.c_size_t,
-    )
-
-    def sysctl(*name, size):
-        mib = (ctypes.c_int * len(name))(*name)
-        buffer = ctypes.create_string_buffer(size)
-        length = ctypes.c_size_t(size)
-        if libc.sysctl(mib, len(name), buffer, ctypes.byref(length), None, 0) != 0:
-            error = ctypes.get_errno()
-            raise OSError(error, os.strerror(error))
-        return buffer.raw[: length.value]
-
-    argmax = int.from_bytes(
-        sysctl(CTL_KERN, KERN_ARGMAX, size=ctypes.sizeof(ctypes.c_int)), sys.byteorder
-    )
-    # KERN_PROCARGS2 returns argc as an int, the executable path, NUL padding,
-    # then the NUL-terminated arguments followed by the environment.
-    data = sysctl(CTL_KERN, KERN_PROCARGS2, pid, size=argmax)
-    argc = int.from_bytes(data[: ctypes.sizeof(ctypes.c_int)], sys.byteorder)
-    _, _, arguments = data[ctypes.sizeof(ctypes.c_int) :].partition(b"\0")
-    arguments = arguments.lstrip(b"\0").split(b"\0")[:argc]
-    return [argument.decode("utf-8", "replace") for argument in arguments]
-
-
-class _UNICODE_STRING(ctypes.Structure):
-    _fields_ = [
-        ("Length", ctypes.c_ushort),
-        ("MaximumLength", ctypes.c_ushort),
-        ("Buffer", ctypes.c_void_p),
-    ]
-
-
-def _windows_process_arguments(pid):
-    PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
-    # Windows 8.1+; older versions return STATUS_INVALID_INFO_CLASS.
-    PROCESS_COMMAND_LINE_INFORMATION = 60
-
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    kernel32.OpenProcess.argtypes = (ctypes.c_ulong, ctypes.c_long, ctypes.c_ulong)
-    kernel32.OpenProcess.restype = ctypes.c_void_p
-    kernel32.CloseHandle.argtypes = (ctypes.c_void_p,)
-    kernel32.LocalFree.argtypes = (ctypes.c_void_p,)
-    ntdll = ctypes.WinDLL("ntdll")
-    ntdll.NtQueryInformationProcess.argtypes = (
-        ctypes.c_void_p,
-        ctypes.c_int,
-        ctypes.c_void_p,
-        ctypes.c_ulong,
-        ctypes.POINTER(ctypes.c_ulong),
-    )
-    ntdll.NtQueryInformationProcess.restype = ctypes.c_long
-    shell32 = ctypes.WinDLL("shell32", use_last_error=True)
-    shell32.CommandLineToArgvW.argtypes = (
-        ctypes.c_wchar_p,
-        ctypes.POINTER(ctypes.c_int),
-    )
-    shell32.CommandLineToArgvW.restype = ctypes.POINTER(ctypes.c_wchar_p)
-
-    handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
-    if not handle:
-        raise ctypes.WinError(ctypes.get_last_error())
-    try:
-        size = ctypes.c_ulong()
-        ntdll.NtQueryInformationProcess(
-            handle, PROCESS_COMMAND_LINE_INFORMATION, None, 0, ctypes.byref(size)
-        )
-        buffer = ctypes.create_string_buffer(size.value)
-        status = ntdll.NtQueryInformationProcess(
-            handle,
-            PROCESS_COMMAND_LINE_INFORMATION,
-            buffer,
-            size,
-            ctypes.byref(size),
-        )
-        if status != 0:
-            raise OSError(
-                f"NtQueryInformationProcess returned {status & 0xFFFFFFFF:#x}"
-            )
-        command_line = _UNICODE_STRING.from_buffer(buffer)
-        command_line = ctypes.wstring_at(command_line.Buffer, command_line.Length // 2)
-    finally:
-        kernel32.CloseHandle(handle)
-
-    argc = ctypes.c_int()
-    argv = shell32.CommandLineToArgvW(command_line, ctypes.byref(argc))
-    if not argv:
-        raise ctypes.WinError(ctypes.get_last_error())
-    try:
-        return argv[: argc.value]
-    finally:
-        kernel32.LocalFree(argv)
-
-
 buffering = 1  # No unbuffered text I/O on Python 3 (#20815).
 
 
@@ -283,15 +172,9 @@ def _windows_get_fd_limit():
 # Utility functions
 if os.name == "posix":
     pid_exists = _posix_pid_exists
-    process_arguments = (
-        _darwin_process_arguments
-        if sys.platform == "darwin"
-        else _procfs_process_arguments
-    )
     get_fd_limit = _posix_get_fd_limit
     _become_daemon_function = _posix_become_daemon
 else:
     pid_exists = _windows_pid_exists
-    process_arguments = _windows_process_arguments
     get_fd_limit = _windows_get_fd_limit
     _become_daemon_function = _windows_become_daemon
