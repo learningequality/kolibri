@@ -135,7 +135,7 @@ class ClassroomViewSet(ValuesViewset):
         # order_by("user") gives deterministic coach ordering within each classroom.
         classroom_role_rows = list(
             Role.objects.filter(
-                collection_id__in=classroom_ids,
+                collection_id__inline_in=classroom_ids,
             )
             .filter(FacilityUser.get_is_active_q())
             .order_by("user")
@@ -160,7 +160,7 @@ class ClassroomViewSet(ValuesViewset):
         facility_roles = {
             obj.pop("user"): obj
             for obj in Role.objects.filter(
-                user_id__in=coach_user_ids,
+                user_id__inline_in=coach_user_ids,
                 collection__kind=collection_kinds.FACILITY,
             ).values("user", "kind", "collection", "id")
         }

@@ -133,10 +133,11 @@ class FacilityUserFilter(FilterSet):
         Filter users related to any of the collections in the provided value. Related through
         memberships, facility, or roles.
         """
+        collection_ids = [collection.id for collection in value if collection]
         return queryset.filter(
-            _user_has(Membership, collection__in=value)
-            | Q(facility__in=value)
-            | _user_has(Role, collection__in=value)
+            _user_has(Membership, collection_id__inline_in=collection_ids)
+            | Q(facility_id__inline_in=collection_ids)
+            | _user_has(Role, collection_id__inline_in=collection_ids)
         )
 
     def filter_user_type(self, queryset, name, value):

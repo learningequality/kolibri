@@ -25,6 +25,7 @@ from morango.models import Store
 from morango.models import SyncSession
 from morango.models import TransferSession
 from morango.sync.controller import MorangoProfileController
+from parameterized import parameterized
 from rest_framework import status
 from rest_framework.test import APIClient
 
@@ -63,6 +64,8 @@ from .helpers import KolibriAPITestCase as APITestCase
 from .helpers import KolibriAPITransactionTestCase as APITransactionTestCase
 from .helpers import provision_device
 from .helpers import setup_device
+
+VARIABLE_LIMIT = 40
 
 
 class FacilityFactory(ModelFactory):
@@ -110,6 +113,13 @@ class FacilityUserFactory(ModelFactory):
         user.set_password(password)
         user.save()
         return user
+
+
+def create_users_past_variable_limit(facility):
+    return [
+        models.FacilityUser.objects.create(username=f"limit{i}", facility=facility)
+        for i in range(VARIABLE_LIMIT + 1)
+    ]
 
 
 class LearnerGroupAPITestCase(APITestCase):
@@ -445,6 +455,51 @@ class ClassroomAPITestCase(APITestCase):
         )
         # Should return all classrooms
         self.assertEqual(len(response.data), len(self.classrooms))
+
+    def test_list_more_classrooms_than_variable_limit(self):
+        self.login_superuser()
+        classrooms = self.classrooms + [
+            ClassroomFactory.create(parent=self.facility)
+            for _ in range(VARIABLE_LIMIT + 1 - len(self.classrooms))
+        ]
+        coach = FacilityUserFactory.create(facility=self.facility)
+        classrooms[0].add_coach(coach)
+
+        lower_sqlite_variable_limit(self, VARIABLE_LIMIT)
+        response = self.client.get(
+            reverse("kolibri:core:classroom-list"), {"parent": self.facility.id}
+        )
+
+        self.assertEqual(
+            {
+                classroom["id"]: [c["id"] for c in classroom["coaches"]]
+                for classroom in response.data
+            },
+            {
+                **{classroom.id: [] for classroom in classrooms},
+                classrooms[0].id: [coach.id],
+            },
+        )
+
+    def test_list_classroom_with_more_coaches_than_variable_limit(self):
+        self.login_superuser()
+        coaches = create_users_past_variable_limit(self.facility)
+        for coach in coaches:
+            self.classrooms[0].add_coach(coach)
+
+        lower_sqlite_variable_limit(self, VARIABLE_LIMIT)
+        response = self.client.get(
+            reverse("kolibri:core:classroom-list"), {"parent": self.facility.id}
+        )
+
+        listed = next(c for c in response.data if c["id"] == self.classrooms[0].id)
+        self.assertCountEqual(
+            [
+                (coach["id"], [role["kind"] for role in coach["roles"]])
+                for coach in listed["coaches"]
+            ],
+            [(coach.id, [role_kinds.ASSIGNABLE_COACH]) for coach in coaches],
+        )
 
     def test_soft_deleted_coach_excluded_from_classroom(self):
         self.login_superuser()
@@ -1935,6 +1990,38 @@ class FacilityUserFilterTestCase(APITestCase):
         )
         ids = [user["id"] for user in response.data]
         self.assertEqual(ids.count(self.user_1.id), 1)
+
+    def test_user_related_to_in_filter_ignores_blank_items(self):
+        classroom = ClassroomFactory.create(parent=self.facility_1)
+        classroom.add_member(self.user_1)
+
+        for value, expected in ((f"{classroom.id},", [self.user_1.id]), (",", [])):
+            with self.subTest(value=value):
+                response = self.client.get(
+                    reverse("kolibri:core:facilityuser-list"),
+                    {"related_to__in": value},
+                )
+                self.assertEqual([user["id"] for user in response.data], expected)
+
+    def test_user_related_to_in_filter_with_more_collections_than_variable_limit(self):
+        classrooms = [
+            ClassroomFactory.create(parent=self.facility_1)
+            for _ in range(VARIABLE_LIMIT)
+        ]
+        classrooms[0].add_member(self.user_1)
+        classrooms[1].add_coach(self.admin_1)
+        collection_ids = [c.id for c in [*classrooms, self.facility_2]]
+
+        lower_sqlite_variable_limit(self, VARIABLE_LIMIT)
+        response = self.client.get(
+            reverse("kolibri:core:facilityuser-list"),
+            {"related_to__in": ",".join(collection_ids)},
+        )
+
+        self.assertCountEqual(
+            [user["id"] for user in response.data],
+            [self.user_1.id, self.admin_1.id, self.user_2.id, self.admin_2.id],
+        )
 
     def test_user_type_in_filter_returns_each_matching_user_once(self):
         for _ in range(2):
@@ -3474,6 +3561,76 @@ class MembershipAPITestCase(APITestCase):
         max_per_item_overhead = 10
         self.assertLessEqual(actual_diff, max_per_item_overhead * extra_items)
 
+    @parameterized.expand([("user_ids", "user_id"), ("by_ids", "id")])
+    def test_list_and_bulk_delete_more_memberships_than_variable_limit(
+        self, param, attr
+    ):
+        self.login_superuser()
+        memberships = [
+            self.classroom.add_member(user)
+            for user in create_users_past_variable_limit(self.facility)
+        ]
+        ids = ",".join(getattr(membership, attr) for membership in memberships)
+        url = reverse("kolibri:core:membership-list") + f"?{param}={ids}"
+        remaining = models.Membership.objects.count() - len(memberships)
+
+        lower_sqlite_variable_limit(self, VARIABLE_LIMIT)
+        response = self.client.get(url)
+        self.assertCountEqual(
+            [item["id"] for item in response.data],
+            [membership.id for membership in memberships],
+        )
+
+        response = self.client.delete(url)
+        self.assertEqual(response.status_code, 204)
+        self.assertEqual(models.Membership.objects.count(), remaining)
+        for membership in memberships:
+            self.assertFalse(
+                models.Membership.objects.filter(id=membership.id).exists()
+            )
+
+    @patch("kolibri.core.auth.viewsets.membership._get_batch_size", return_value=3)
+    def test_bulk_create_more_class_memberships_than_variable_limit(self, _):
+        self.login_superuser()
+        classroom = ClassroomFactory.create(parent=self.facility)
+        users = create_users_past_variable_limit(self.facility)
+
+        lower_sqlite_variable_limit(self, VARIABLE_LIMIT)
+        response = self.client.post(
+            reverse("kolibri:core:membership-list"),
+            [{"user": user.id, "collection": classroom.id} for user in users],
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201)
+        self.assertCountEqual(
+            classroom.membership_set.values_list("user_id", flat=True),
+            [user.id for user in users],
+        )
+
+    @patch("kolibri.core.auth.viewsets.membership._get_batch_size", return_value=3)
+    def test_bulk_create_group_memberships_past_variable_limit(self, _):
+        self.login_superuser()
+        data = []
+        for user in create_users_past_variable_limit(self.facility):
+            classroom = ClassroomFactory.create(parent=self.facility)
+            classroom.add_member(user)
+            group = LearnerGroupFactory.create(parent=classroom)
+            data.append({"user": user.id, "collection": group.id})
+
+        lower_sqlite_variable_limit(self, VARIABLE_LIMIT)
+        response = self.client.post(
+            reverse("kolibri:core:membership-list"), data, format="json"
+        )
+
+        self.assertEqual(response.status_code, 201)
+        for item in data:
+            self.assertTrue(
+                models.Membership.objects.filter(
+                    user_id=item["user"], collection_id=item["collection"]
+                ).exists()
+            )
+
     def test_prepare_for_bulk_create_sets_morango_fields(self):
         membership = models.Membership(user=self.bulk_user1, collection=self.classroom)
         _prepare_for_bulk_create(membership)
@@ -4587,6 +4744,62 @@ class RoleAPITestCase(APITestCase):
                 user=self.user2, collection=self.facility, kind=role_kinds.ADMIN
             ).exists()
         )
+
+    @parameterized.expand([("user_ids", "user_id"), ("by_ids", "id")])
+    def test_list_and_bulk_delete_more_roles_than_variable_limit(self, param, attr):
+        roles = [
+            self.facility.add_coach(user)
+            for user in create_users_past_variable_limit(self.facility)
+        ]
+        ids = ",".join(getattr(role, attr) for role in roles)
+        url = reverse("kolibri:core:role-list") + f"?{param}={ids}"
+        remaining = models.Role.objects.count() - len(roles)
+
+        lower_sqlite_variable_limit(self, VARIABLE_LIMIT)
+        response = self.client.get(url)
+        self.assertCountEqual(
+            [item["id"] for item in response.data], [role.id for role in roles]
+        )
+
+        response = self.client.delete(url)
+        self.assertEqual(response.status_code, 204)
+        self.assertEqual(models.Role.objects.count(), remaining)
+        for role in roles:
+            self.assertFalse(models.Role.objects.filter(id=role.id).exists())
+
+    @patch("kolibri.core.auth.viewsets.role._get_batch_size", return_value=3)
+    def test_bulk_create_more_class_coaches_than_variable_limit(self, _):
+        users = create_users_past_variable_limit(self.facility)
+        for i, user in enumerate(users):
+            models.FacilityUser.objects.filter(id=user.id).update(
+                picture_password=f"1.2.{i}"
+            )
+
+        lower_sqlite_variable_limit(self, VARIABLE_LIMIT)
+        response = self.client.post(
+            reverse("kolibri:core:role-list"),
+            [
+                {
+                    "user": user.id,
+                    "collection": self.classroom.id,
+                    "kind": role_kinds.COACH,
+                }
+                for user in users
+            ],
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201)
+        for user in users:
+            user.refresh_from_db()
+            self.assertIsNone(user.picture_password)
+            self.assertCountEqual(
+                user.roles.values_list("collection_id", "kind"),
+                [
+                    (self.classroom.id, role_kinds.COACH),
+                    (self.facility.id, role_kinds.ASSIGNABLE_COACH),
+                ],
+            )
 
     def test_prepare_for_bulk_create_sets_morango_fields(self):
         role = models.Role(
