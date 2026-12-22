@@ -38,10 +38,12 @@ WORKDIR /workspace
 
 # The worktree mount hides /workspace, so only the pnpm store and the venv's third-party packages
 # are kept; the entrypoint installs the workspace packages from them.
+# Podman fills a new volume from the image's directory and chowns only the top of it, so
+# node_modules has to be empty and writable here.
 RUN --mount=type=bind,source=package.json,target=package.json \
   --mount=type=bind,source=pnpm-lock.yaml,target=pnpm-lock.yaml \
   --mount=type=bind,source=pnpm-workspace.yaml,target=pnpm-workspace.yaml \
-  pnpm fetch && share-with-any-uid /opt
+  pnpm fetch && rm -rf node_modules && mkdir -m 777 node_modules && share-with-any-uid /opt
 
 RUN --mount=type=bind,source=pyproject.toml,target=pyproject.toml \
   --mount=type=bind,source=uv.lock,target=uv.lock \
