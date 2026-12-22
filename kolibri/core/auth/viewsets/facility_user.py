@@ -121,7 +121,7 @@ class FacilityUserFilter(FilterSet):
     birth_year_gte = CharFilter(method="filter_birth_year_gte")
     birth_year_lte = CharFilter(method="filter_birth_year_lte")
 
-    by_ids = UUIDInFilter(field_name="id")
+    by_ids = UUIDInFilter(field_name="id", lookup_expr="inline_in")
 
     def filter_member_of(self, queryset, name, value):
         return queryset.filter(
@@ -543,7 +543,7 @@ class DeletedFacilityUserViewSet(
         users.update(date_deleted=None)
         for learner in (
             FacilityUser.objects.filter(
-                id__in=restored_ids,
+                id__inline_in=restored_ids,
                 picture_password__isnull=True,
                 roles__isnull=True,
             )

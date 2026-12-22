@@ -44,8 +44,10 @@ from kolibri.core.discovery.utils.network.errors import NetworkLocationConnectio
 from kolibri.core.discovery.utils.network.errors import NetworkLocationResponseFailure
 from kolibri.core.discovery.utils.network.errors import NetworkLocationResponseTimeout
 from kolibri.core.tasks.job import Job
+from kolibri.core.test.helpers import lower_sqlite_variable_limit
 from kolibri.core.test.model_factory import ModelFactory
 from kolibri.core.test.model_factory import sequence
+from kolibri.deployment.default.sqlite_db_names import SESSIONS
 from kolibri.utils.time_utils import local_now
 
 from .. import models
@@ -1404,6 +1406,30 @@ class UserDeleteTestCase(APITestCase):
                 ).exists()
             )
             self.assertFalse(models.FacilityUser.objects.filter(id=user.id).exists())
+
+    def test_bulk_delete_of_more_users_than_variable_limit_ends_their_sessions(
+        self, mock_cleanup_task
+    ):
+        users = [FacilityUserFactory.create(facility=self.facility) for _ in range(13)]
+        user_ids = [user.id for user in users]
+        models.Session.objects.create(
+            session_key="trashed_user_session",
+            session_data="test_data",
+            expire_date=timezone.now() + timedelta(days=1),
+            user_id=users[0].id,
+        )
+
+        lower_sqlite_variable_limit(self, 10)
+        lower_sqlite_variable_limit(self, 10, using=SESSIONS)
+        response = self.client.delete(
+            reverse("kolibri:core:facilityuser-list") + "?by_ids=" + ",".join(user_ids)
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+        for user in users:
+            user.refresh_from_db()
+            self.assertIsNotNone(user.date_deleted)
+        self.assertFalse(models.Session.objects.filter(user_id=users[0].id).exists())
 
     def test_bulk_delete_excludes_superuser(self, mock_cleanup_task):
         users = [FacilityUserFactory.create(facility=self.facility) for _ in range(2)]
@@ -4865,6 +4891,32 @@ class RestorePicturePasswordTestCase(APITestCase):
         sequences = [learner.picture_password for learner in restored]
         self.assertNotIn(None, sequences)
         self.assertEqual(len(sequences), len(set(sequences)))
+
+    def test_restoring_more_learners_than_variable_limit_gives_each_a_sequence(
+        self, mock_cleanup_task
+    ):
+        learners = [
+            FacilityUserFactory.create(facility=self.facility) for _ in range(11)
+        ]
+        for learner in learners:
+            self._soft_delete(learner)
+            models.FacilityUser.all_objects.filter(pk=learner.pk).update(
+                picture_password=None
+            )
+        ids = ",".join(learner.id for learner in learners)
+
+        lower_sqlite_variable_limit(self, 10)
+        response = self.client.post(
+            reverse("kolibri:core:deletedfacilityuser-restore") + f"?by_ids={ids}"
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+        for learner in learners:
+            learner.refresh_from_db()
+            self.assertIsNone(learner.date_deleted)
+        sequences = {learner.picture_password for learner in learners}
+        self.assertNotIn(None, sequences)
+        self.assertEqual(len(learners), len(sequences))
 
     def test_restored_learner_keeps_their_own_picture_password(self, mock_cleanup_task):
         learner = FacilityUserFactory.create(facility=self.facility)

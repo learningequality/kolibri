@@ -277,5 +277,5 @@ class SessionStore(DBStore):
     @classmethod
     def delete_all_sessions(cls, user_ids):
         store = cls()
-        sessions = store.get_model_class().objects.filter(user_id__in=user_ids)
+        sessions = store.get_model_class().objects.filter(user_id__inline_in=user_ids)
         sessions.delete()
