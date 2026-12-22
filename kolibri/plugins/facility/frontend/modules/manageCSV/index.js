@@ -8,10 +8,12 @@ function defaultState() {
     summaryTaskId: '',
     summaryDateCreated: null,
     summaryLogRequest: null,
+    summaryLogError: null,
     sessionLogStatus: CSVGenerationStatuses.NO_LOGS_CREATED,
     sessionTaskId: '',
     sessionDateCreated: null,
     sessionLogRequest: null,
+    sessionLogError: null,
     firstLogDate: null,
     facilities: [],
     facilityTaskId: '',
@@ -78,10 +80,12 @@ export default {
     START_SUMMARY_CSV_EXPORT(state, payload) {
       state.summaryLogStatus = CSVGenerationStatuses.GENERATING;
       state.summaryTaskId = payload.id;
+      state.summaryLogError = null;
     },
     START_SESSION_CSV_EXPORT(state, payload) {
       state.sessionLogStatus = CSVGenerationStatuses.GENERATING;
       state.sessionTaskId = payload.id;
+      state.sessionLogError = null;
     },
     SET_FINISHED_SUMMARY_CSV_CREATION(state, payload) {
       state.summaryLogStatus = CSVGenerationStatuses.AVAILABLE;
@@ -92,6 +96,20 @@ export default {
       state.sessionLogStatus = CSVGenerationStatuses.AVAILABLE;
       state.sessionTaskId = '';
       state.sessionDateCreated = payload;
+    },
+    SET_FAILED_SUMMARY_CSV_CREATION(state, error) {
+      state.summaryLogStatus = state.summaryDateCreated
+        ? CSVGenerationStatuses.AVAILABLE
+        : CSVGenerationStatuses.NO_LOGS_CREATED;
+      state.summaryTaskId = '';
+      state.summaryLogError = error;
+    },
+    SET_FAILED_SESSION_CSV_CREATION(state, error) {
+      state.sessionLogStatus = state.sessionDateCreated
+        ? CSVGenerationStatuses.AVAILABLE
+        : CSVGenerationStatuses.NO_LOGS_CREATED;
+      state.sessionTaskId = '';
+      state.sessionLogError = error;
     },
     /*State for sync tasks*/
     SET_REGISTERED(state, facility) {

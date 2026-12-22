@@ -31,7 +31,7 @@ function getCSVLogRequest(store, logType, facility) {
     });
 }
 
-function startCSVExport(store, type, dateRange, creating, commitStart) {
+function startCSVExport(store, type, dateRange, creating, commitStart, commitFailed) {
   if (creating) {
     return;
   }
@@ -42,29 +42,38 @@ function startCSVExport(store, type, dateRange, creating, commitStart) {
     locale: currentLanguage,
     type,
   };
-  return TaskResource.startTask(params).then(task => {
-    store.commit(commitStart, task);
-    return task.id;
-  });
+  return TaskResource.startTask(params)
+    .then(task => {
+      store.commit(commitStart, task);
+      return task.id;
+    })
+    .catch(error => {
+      logging.error('Could not start the log CSV export: ', error);
+      store.commit(commitFailed, '');
+    });
 }
 
 function startSummaryCSVExport(store, dateRange) {
+  store.commit('SET_STATE', { summaryLogError: null });
   return startCSVExport(
     store,
     TaskTypes.EXPORTSUMMARYLOGCSV,
     dateRange,
     store.getters.inSummaryCSVCreation,
     'START_SUMMARY_CSV_EXPORT',
+    'SET_FAILED_SUMMARY_CSV_CREATION',
   );
 }
 
 function startSessionCSVExport(store, dateRange) {
+  store.commit('SET_STATE', { sessionLogError: null });
   return startCSVExport(
     store,
     TaskTypes.EXPORTSESSIONLOGCSV,
     dateRange,
     store.getters.inSessionCSVCreation,
     'START_SESSION_CSV_EXPORT',
+    'SET_FAILED_SESSION_CSV_CREATION',
   );
 }
 
@@ -91,7 +100,15 @@ function getExportedCSVsInfo(store) {
   });
 }
 
-function checkTaskStatus(store, newTasks, taskType, taskId, commitStart, commitFinish) {
+function checkTaskStatus(
+  store,
+  newTasks,
+  taskType,
+  taskId,
+  commitStart,
+  commitFinish,
+  commitFailed,
+) {
   const myNewTasks = newTasks.filter(task => {
     return task.facility_id === store.rootGetters.activeFacilityId;
   });
@@ -109,11 +126,8 @@ function checkTaskStatus(store, newTasks, taskType, taskId, commitStart, commitF
         store.commit(commitFinish, new Date());
         getExportedCSVsInfo(store);
       }
-    } else if (task.type === TaskTypes.EXPORTUSERSTOCSV && task.status === TaskStatuses.FAILED) {
-      store.commit(
-        'SET_FAILED_EXPORT_USERS',
-        (task.extra_metadata?.overall_error || []).join('\n'),
-      );
+    } else if (task.status === TaskStatuses.FAILED) {
+      store.commit(commitFailed, (task.extra_metadata?.overall_error || []).join('\n'));
     } else {
       return;
     }
@@ -137,6 +151,7 @@ function startExportUsers(store) {
     return;
   }
   store.commit('SET_EXPORT_USERS_STARTING', true);
+  store.commit('SET_STATE', { exportUsersError: null, exportUsersCompleted: false });
   return TaskResource.startTask({
     type: TaskTypes.EXPORTUSERSTOCSV,
     facility: store.rootGetters.activeFacilityId,
@@ -165,6 +180,7 @@ function refreshTaskList(store) {
         store.getters.sessionTaskId,
         'START_SESSION_CSV_EXPORT',
         'SET_FINISHED_SESSION_CSV_CREATION',
+        'SET_FAILED_SESSION_CSV_CREATION',
       );
       checkTaskStatus(
         store,
@@ -173,6 +189,7 @@ function refreshTaskList(store) {
         store.getters.summaryTaskId,
         'START_SUMMARY_CSV_EXPORT',
         'SET_FINISHED_SUMMARY_CSV_CREATION',
+        'SET_FAILED_SUMMARY_CSV_CREATION',
       );
       checkTaskStatus(
         store,
@@ -181,6 +198,7 @@ function refreshTaskList(store) {
         store.state.exportUsersTaskId,
         'START_EXPORT_USERS',
         'SET_FINISH_EXPORT_USERS',
+        'SET_FAILED_EXPORT_USERS',
       );
     })
     .catch(error => {

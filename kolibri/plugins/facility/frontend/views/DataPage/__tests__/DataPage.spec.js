@@ -17,10 +17,15 @@ jest.mock('kolibri/client');
 jest.mock('kolibri/urls');
 
 const { documentTitle$ } = pageTitleStrings;
-const { pageHeading$, download$, generateLogButtonText$, submitText$ } = createTranslator(
-  DataPage.name,
-  DataPage.$trs,
-);
+const {
+  pageHeading$,
+  download$,
+  generateLogButtonText$,
+  submitText$,
+  startDateLegendText$,
+  endDateLegendText$,
+  logExportFailed$,
+} = createTranslator(DataPage.name, DataPage.$trs);
 const {
   sectionTitle$,
   generateCSV$,
@@ -44,6 +49,11 @@ const listTasks = jest.fn();
 const fileInfo = jest.fn();
 const taskUrl = '/kolibri:core:task_list';
 
+const logExports = {
+  session: { ...queuedExport, id: 'session', type: TaskTypes.EXPORTSESSIONLOGCSV },
+  summary: { ...queuedExport, id: 'summary', type: TaskTypes.EXPORTSUMMARYLOGCSV },
+};
+
 function pollWithTasks(...tasks) {
   listTasks.mockResolvedValueOnce({ data: tasks });
 }
@@ -57,6 +67,34 @@ async function renderPage(store) {
   });
   await router.push({ name: PageNames.DATA_EXPORT_PAGE });
   return render(DataPage, { store, router });
+}
+
+function holdNextStart() {
+  let rejectStart;
+  postTask.mockReturnValueOnce(
+    new Promise((_, reject) => {
+      rejectStart = reject;
+    }),
+  );
+  return rejectStart;
+}
+
+function logControls(logType) {
+  return within(screen.getByTestId(`${logType}-log-status`).parentElement);
+}
+
+async function generateLog(user, logType) {
+  await user.click(logControls(logType).getByRole('button', { name: generateLogButtonText$() }));
+  for (const [label, date] of [
+    [startDateLegendText$(), '2025-01-02'],
+    [endDateLegendText$(), '2025-01-03'],
+  ]) {
+    const input = screen.getByLabelText(label, { selector: 'input' });
+    await user.clear(input);
+    await user.type(input, date);
+    await jest.advanceTimersByTimeAsync(750);
+  }
+  await user.click(screen.getByRole('button', { name: submitText$() }));
 }
 
 async function renderWithFakeTimers(store) {
@@ -246,5 +284,95 @@ describe('DataPage', () => {
     expect(clearTask).toHaveBeenCalledWith('/kolibri:core:task_clear/summary');
     expect(summaryControls.queryByRole('progressbar')).not.toBeInTheDocument();
     expect(summaryControls.getByRole('button', { name: download$() })).toBeEnabled();
+  });
+
+  it.each(['session', 'summary'])(
+    'announces a failed start of the %s log export and offers Generate log again',
+    async logType => {
+      const user = await renderWithFakeTimers(store);
+      postTask.mockRejectedValueOnce({ response: { status: 503 } });
+      await generateLog(user, logType);
+      await jest.advanceTimersByTimeAsync(0);
+      const status = screen.getByTestId(`${logType}-log-status`);
+      expect(status).toHaveAttribute('aria-live', 'polite');
+      expect(status).toHaveTextContent(logExportFailed$());
+      const otherType = logType === 'session' ? 'summary' : 'session';
+      expect(screen.getByTestId(`${otherType}-log-status`)).toBeEmptyDOMElement();
+
+      postTask.mockResolvedValueOnce({ data: logExports[logType] });
+      await generateLog(user, logType);
+      expect(await logControls(logType).findByRole('progressbar')).toBeInTheDocument();
+      expect(status).toBeEmptyDOMElement();
+    },
+  );
+
+  it.each([
+    ['without an earlier export', false],
+    ['after an earlier successful export', true],
+  ])('announces a second consecutive failed user export start %s', async (_, exportedBefore) => {
+    const user = await renderWithFakeTimers(store);
+    const status = screen.getByTestId('user-export-status');
+    const generate = screen.getByRole('button', { name: generateCSV$() });
+    if (exportedBefore) {
+      await user.click(generate);
+      pollWithTasks({
+        ...queuedExport,
+        status: TaskStatuses.COMPLETED,
+        extra_metadata: { filename: 'users.csv' },
+      });
+      await jest.advanceTimersByTimeAsync(1000);
+      expect(status).toHaveTextContent(csvReady$());
+    }
+    postTask.mockRejectedValueOnce({ response: { status: 503 } });
+    await user.click(generate);
+    await jest.advanceTimersByTimeAsync(0);
+    expect(status).toHaveTextContent(csvExportFailed$());
+
+    const rejectRetry = holdNextStart();
+    await user.click(generate);
+    expect(status).toBeEmptyDOMElement();
+    rejectRetry({ response: { status: 503 } });
+    await jest.advanceTimersByTimeAsync(0);
+    expect(status).toHaveTextContent(csvExportFailed$());
+  });
+
+  it('announces failed session and summary log tasks and offers Generate log again', async () => {
+    fileInfo.mockResolvedValueOnce({ data: { summary: '2025-01-01T00:00:00Z' } });
+    const user = await renderWithFakeTimers(store);
+    postTask
+      .mockResolvedValueOnce({ data: logExports.session })
+      .mockResolvedValueOnce({ data: logExports.summary });
+    await generateLog(user, 'session');
+    await generateLog(user, 'summary');
+    for (const logType of ['session', 'summary']) {
+      expect(await logControls(logType).findByRole('progressbar')).toBeInTheDocument();
+    }
+
+    const message = 'Error trying to write csv file';
+    pollWithTasks(
+      {
+        ...logExports.session,
+        status: TaskStatuses.FAILED,
+        extra_metadata: { overall_error: [message] },
+      },
+      { ...logExports.summary, status: TaskStatuses.FAILED, extra_metadata: {} },
+    );
+    await jest.advanceTimersByTimeAsync(1000);
+
+    expect(screen.getByTestId('session-log-status')).toHaveTextContent(message);
+    expect(screen.getByTestId('summary-log-status')).toHaveTextContent(logExportFailed$());
+    for (const logType of ['session', 'summary']) {
+      const controls = logControls(logType);
+      expect(controls.queryByRole('progressbar')).not.toBeInTheDocument();
+      expect(controls.getByRole('button', { name: generateLogButtonText$() })).toBeEnabled();
+    }
+    expect(
+      logControls('session').queryByRole('button', { name: download$() }),
+    ).not.toBeInTheDocument();
+    expect(logControls('summary').getByRole('button', { name: download$() })).toBeEnabled();
+    expect(clearTask.mock.calls).toEqual([
+      ['/kolibri:core:task_clear/session'],
+      ['/kolibri:core:task_clear/summary'],
+    ]);
   });
 });
