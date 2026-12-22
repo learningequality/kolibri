@@ -59,7 +59,7 @@ def _elect(address, preferred_port, ini_filename, serving_port=None):
         if failure is None:
             logger.info("Elected HTTP port %s", port)
             return
-        logger.warning("Port %s is %s", port, _describe_failure(failure))
+        logger.warning("Port %s is %s", port, describe_failure(failure))
 
     logger.warning(
         "None of ports %s could be bound; HTTP_PORT unchanged",
@@ -68,14 +68,14 @@ def _elect(address, preferred_port, ini_filename, serving_port=None):
 
 
 def _claim(address, port, ini_filename, serving_port):
-    error = None if port == serving_port else _bind_error(address, port)
+    error = None if port == serving_port else bind_error(address, port)
     if error is not None:
-        return _bind_failure(error, port)
+        return bind_failure(error, port)
     update_options_file("Deployment", "HTTP_PORT", port, ini_filename)
     return None
 
 
-def _bind_error(address, port):
+def bind_error(address, port):
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
         # cheroot's ``prepare_socket`` sets SO_REUSEADDR except on Windows,
@@ -99,7 +99,7 @@ if hasattr(errno, "WSAEACCES"):
     _BIND_ERROR_CODES[errno.WSAEACCES] = PERMISSION_DENIED
 
 
-def _bind_failure(error, port):
+def bind_failure(error, port):
     code = _BIND_ERROR_CODES.get(error.errno)
     if code is None:
         return BindFailure(UNAVAILABLE, error.strerror)
@@ -120,7 +120,7 @@ _FAILURE_LOG_TEXT = {
 }
 
 
-def _describe_failure(failure):
+def describe_failure(failure):
     return _FAILURE_LOG_TEXT[failure.code].format(failure.detail)
 
 

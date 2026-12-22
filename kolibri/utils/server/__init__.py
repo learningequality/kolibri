@@ -45,6 +45,9 @@ from kolibri.utils.android import on_android
 from kolibri.utils.constants import installation_types
 from kolibri.utils.logger import cleanup_queue_logging
 from kolibri.utils.logger import setup_queue_logging
+from kolibri.utils.port_election import bind_error
+from kolibri.utils.port_election import bind_failure
+from kolibri.utils.port_election import describe_failure
 from kolibri.utils.server.hooks import KolibriProcessHook
 from kolibri.utils.system import become_daemon
 from kolibri.utils.system import pid_exists
@@ -485,13 +488,11 @@ def _port_check(port):
     # Bypass check when socket activation is used
     # https://manpages.debian.org/testing/libsystemd-dev/sd_listen_fds.3.en.html#ENVIRONMENT
     # Also bypass when the port is 0, as that will choose a port
-    if (
-        not os.environ.get("LISTEN_PID", None)
-        and port
-        and not port_is_available_on_host(
-            conf.OPTIONS["Deployment"]["LISTEN_ADDRESS"], int(port)
-        )
-    ):
+    if os.environ.get("LISTEN_PID", None) or not port:
+        return
+    address = conf.OPTIONS["Deployment"]["LISTEN_ADDRESS"]
+    port = int(port)
+    if not port_is_available_on_host(address, port):
         # Port is occupied
         logger.error(
             "Port %s is occupied.\n"
@@ -500,18 +501,22 @@ def _port_check(port):
             port,
         )
         raise PortOccupied(f"Port {port} is occupied.")
+    # wait_for_free_port only connects, so it cannot see a bind refused with EACCES.
+    error = bind_error(address, port)
+    if error is not None:
+        reason = describe_failure(bind_failure(error, port))
+        logger.error("Port %s is %s.", port, reason)
+        raise PortOccupied(f"Port {port} is {reason}.")
 
 
 class DaemonizePlugin(SimplePlugin):
-    def __init__(self, bus, check_ports):
-        self.check_ports = check_ports
+    def __init__(self, bus, serve_http):
+        self.serve_http = serve_http
         super().__init__(bus)
 
     def ENTER(self):
         self.bus.publish("log", "Running Kolibri as background process", 20)
-        if self.check_ports:
-            _port_check(self.bus.port)
-            _port_check(self.bus.zip_port)
+        if self.serve_http:
             if self.bus.port:
                 __, urls = get_urls(listen_port=self.bus.port)
                 for url in urls:
@@ -932,6 +937,14 @@ def start(port=0, zip_port=0, serve_http=True, background=False):
     # On Mac, Python crashes when forking the process, so prevent daemonization until we can figure out
     # a better fix. See https://github.com/learningequality/kolibri/issues/4821
     if background and sys.platform != "darwin":
+        if serve_http:
+            # magicbus catches exceptions raised by ENTER handlers and exits cleanly.
+            try:
+                _port_check(bus.port)
+                _port_check(bus.zip_port)
+            except PortOccupied:
+                bus.publish("EXIT")
+                raise
         daemonize_plugin = DaemonizePlugin(bus, serve_http)
         daemonize_plugin.subscribe()
 
