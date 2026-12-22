@@ -33,21 +33,23 @@ else
     mkdir -p "$templates"
     exec 9>"$templates/.lock"
     flock 9
-    if [ -n "$(find "$template" -maxdepth 0 -mtime -7 2>/dev/null)" ]; then
-      cp -a "$template/." "$KOLIBRI_HOME/"
-    else
-      kolibri configure setup --settings="$DJANGO_SETTINGS_MODULE"
-      kolibri manage provisiondevice --facility "QA Facility" --superusername admin \
-        --superuserpassword admin --preset formal --noinput
-      kolibri manage importchannel network "$QA_CHANNEL"
-      kolibri manage importcontent network "$QA_CHANNEL"
-      kolibri manage generateuserdata
+    if [ -z "$(find "$template" -maxdepth 0 -mtime -7 2>/dev/null)" ]; then
       rm -rf "$template.tmp"
-      cp -a "$KOLIBRI_HOME/." "$template.tmp/"
+      mkdir "$template.tmp"
+      (
+        export KOLIBRI_HOME="$template.tmp"
+        kolibri configure setup --settings="$DJANGO_SETTINGS_MODULE"
+        kolibri manage provisiondevice --facility "QA Facility" --superusername admin \
+          --superuserpassword admin --preset formal --noinput
+        kolibri manage importchannel network "$QA_CHANNEL"
+        kolibri manage importcontent network "$QA_CHANNEL"
+        kolibri manage generateuserdata
+      )
       rm -rf "$template"
       mv "$template.tmp" "$template"
       touch "$template"
     fi
+    cp -a "$template/." "$KOLIBRI_HOME/"
     exec 9>&-
   fi
 fi

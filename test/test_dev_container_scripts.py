@@ -14,6 +14,7 @@ EIGHT_DAYS = 8 * 24 * 60 * 60
 
 STUB = """#!/bin/sh
 echo "$(basename "$0") $*" >> "$STUB_LOG"
+if [ -n "$FAIL_ON" ]; then case "$*" in *"$FAIL_ON"*) exit 1 ;; esac; fi
 case "$*" in
   *"configure setup"*) touch "$KOLIBRI_HOME/db.sqlite3" ;;
   *importcontent*) echo content > "$KOLIBRI_HOME/content.txt" ;;
@@ -74,7 +75,9 @@ def run(rig, script=ENTRYPOINT, extra_env=None, args=("true",)):
 
 def templates(rig):
     root = rig["cache"] / "templates"
-    return [p for p in root.iterdir() if p.is_dir()] if root.exists() else []
+    if not root.exists():
+        return []
+    return [p for p in root.iterdir() if p.is_dir() and p.suffix != ".tmp"]
 
 
 def provisioning(calls):
@@ -149,6 +152,18 @@ def test_template_from_another_migration_set_is_not_used(rig):
 
     assert len(provisioning(calls)) == 4
     assert len(templates(rig)) == 2
+
+
+def test_failed_provisioning_is_retried_on_the_next_start(rig):
+    with pytest.raises(subprocess.CalledProcessError):
+        run(rig, extra_env={"FAIL_ON": "importchannel"})
+    rig["log"].write_text("")
+    assert templates(rig) == []
+
+    calls = run(rig)
+
+    assert len(provisioning(calls)) == 4
+    assert (rig["home"] / "content.txt").read_text() == "content\n"
 
 
 def test_provisioned_home_migrates_without_copy_or_provision(rig):
