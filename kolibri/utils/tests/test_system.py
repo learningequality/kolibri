@@ -4,7 +4,7 @@ import sys
 import pytest
 
 from kolibri.utils.system import get_fd_limit
-from kolibri.utils.system import process_command_line
+from kolibri.utils.system import process_arguments
 
 
 def test_get_fd_limit():
@@ -13,24 +13,24 @@ def test_get_fd_limit():
     assert limit > 0
 
 
-def test_process_command_line_includes_the_arguments_of_another_process():
+def test_process_arguments_returns_each_argument_of_another_process_whole():
+    script = "import time; print(flush=True); time.sleep(60)"
     with subprocess.Popen(
-        [
-            sys.executable,
-            "-c",
-            "import time; print(flush=True); time.sleep(60)",
-            "command-line-marker",
-        ],
+        [sys.executable, "-c", script, "an argument with spaces"],
         stdout=subprocess.PIPE,
     ) as process:
         try:
             process.stdout.readline()
-            assert "command-line-marker" in process_command_line(process.pid)
+            assert process_arguments(process.pid)[-3:] == [
+                "-c",
+                script,
+                "an argument with spaces",
+            ]
         finally:
             process.kill()
 
 
-def test_process_command_line_of_an_exited_process_raises_oserror():
+def test_process_arguments_of_an_exited_process_raises_oserror():
     process = subprocess.Popen([sys.executable, "-c", "pass"])
     process.wait()
     pid = process.pid
@@ -38,4 +38,4 @@ def test_process_command_line_of_an_exited_process_raises_oserror():
     del process
 
     with pytest.raises(OSError):
-        process_command_line(pid)
+        process_arguments(pid)

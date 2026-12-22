@@ -249,11 +249,13 @@ def test_kolibri_listen_port_env(monkeypatch):
         assert "successfully been stopped" in LOG_LOGGER[-1][1]
 
 
+SLEEPER = "import time; print(flush=True); time.sleep(60)"
+
+
 @contextmanager
-def _pid_file_naming_a_process(*args):
+def _pid_file_naming_a_process(arguments, cwd=None):
     with subprocess.Popen(
-        [sys.executable, "-c", "import time; print(flush=True); time.sleep(60)", *args],
-        stdout=subprocess.PIPE,
+        [sys.executable, *arguments], stdout=subprocess.PIPE, cwd=cwd
     ) as process:
         process.stdout.readline()
         # A killed child stays a zombie, which os.kill(pid, 0) still finds, until reaped.
@@ -271,6 +273,13 @@ def _pid_file_naming_a_process(*args):
                     os.remove(path)
 
 
+@pytest.fixture
+def sleeper_scripts(tmp_path):
+    for name in ("tail.py", "kolibri", "kolibri_sleeper.py"):
+        (tmp_path / name).write_text(SLEEPER)
+    return tmp_path
+
+
 def _cli_messages(caplog):
     return [
         record.getMessage()
@@ -279,8 +288,18 @@ def _cli_messages(caplog):
     ]
 
 
-def test_stop_leaves_an_unrelated_process_from_a_stale_pid_file_running(caplog):
-    with _pid_file_naming_a_process() as process, caplog.at_level(
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ["{scripts}/tail.py", "/home/learner/.kolibri/logs/kolibri.txt"],
+        ["-c", SLEEPER, "kolibri"],
+    ],
+)
+def test_stop_leaves_an_unrelated_process_from_a_stale_pid_file_running(
+    caplog, sleeper_scripts, arguments
+):
+    arguments = [argument.format(scripts=sleeper_scripts) for argument in arguments]
+    with _pid_file_naming_a_process(arguments) as process, caplog.at_level(
         logging.INFO, logger=cli.logger.name
     ):
         with pytest.raises(SystemExit) as excinfo:
@@ -289,6 +308,7 @@ def test_stop_leaves_an_unrelated_process_from_a_stale_pid_file_running(caplog):
         assert excinfo.value.code == 0
         assert process.poll() is None
         assert not os.path.exists(server.PID_FILE)
+        assert not os.path.exists(server.PROCESS_CONTROL_FLAG)
         assert _cli_messages(caplog) == ["Already stopped: Stopped"]
 
 
@@ -296,9 +316,17 @@ def test_stop_leaves_an_unrelated_process_from_a_stale_pid_file_running(caplog):
     sys.platform == "win32",
     reason="stop() sends CTRL_C_EVENT on Windows, which reaches only its own console",
 )
-def test_stop_kills_a_kolibri_process_that_ignores_the_stop_request(caplog):
-    with _pid_file_naming_a_process("kolibri") as process, caplog.at_level(
-        logging.INFO, logger=cli.logger.name
+@pytest.mark.parametrize(
+    "arguments", [["{scripts}/kolibri", "start"], ["-m", "kolibri_sleeper"]]
+)
+def test_stop_kills_a_kolibri_process_that_ignores_the_stop_request(
+    caplog, sleeper_scripts, arguments
+):
+    arguments = [argument.format(scripts=sleeper_scripts) for argument in arguments]
+    with _pid_file_naming_a_process(
+        arguments, cwd=sleeper_scripts
+    ) as process, caplog.at_level(logging.INFO, logger=cli.logger.name), patch.object(
+        server, "wait_for_status", return_value=False
     ):
         with pytest.raises(SystemExit) as excinfo:
             cli.stop.callback()
@@ -310,7 +338,9 @@ def test_stop_kills_a_kolibri_process_that_ignores_the_stop_request(caplog):
         ]
 
 
-def test_stop_reports_a_kolibri_process_it_is_not_permitted_to_kill(caplog):
+def test_stop_reports_a_kolibri_process_it_is_not_permitted_to_kill(
+    caplog, sleeper_scripts
+):
     real_kill = os.kill
 
     def kill(pid, sig):
@@ -318,9 +348,10 @@ def test_stop_reports_a_kolibri_process_it_is_not_permitted_to_kill(caplog):
             raise PermissionError(errno.EPERM, os.strerror(errno.EPERM))
         real_kill(pid, sig)
 
-    with _pid_file_naming_a_process("kolibri") as process, caplog.at_level(
+    arguments = [f"{sleeper_scripts}/kolibri", "start"]
+    with _pid_file_naming_a_process(arguments) as process, caplog.at_level(
         logging.ERROR, logger=server.logger.name
-    ):
+    ), patch.object(server, "wait_for_status", return_value=False):
         with patch.object(os, "kill", kill), pytest.raises(SystemExit) as excinfo:
             cli.stop.callback()
 

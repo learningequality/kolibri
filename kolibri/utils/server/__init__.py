@@ -52,7 +52,7 @@ from kolibri.utils.port_election import describe_failure
 from kolibri.utils.server.hooks import KolibriProcessHook
 from kolibri.utils.system import become_daemon
 from kolibri.utils.system import pid_exists
-from kolibri.utils.system import process_command_line
+from kolibri.utils.system import process_arguments
 
 logger = logging.getLogger(__name__)
 
@@ -699,13 +699,16 @@ else:
 
 def _is_unrelated_process(pid):
     try:
-        command_line = process_command_line(pid)
+        arguments = process_arguments(pid)
     except OSError:
         return False
-    return not any(
-        ntpath.basename(argument.strip('"')).lower().startswith("kolibri")
-        for argument in command_line.split()
-    )
+    for argument in arguments:
+        program = ntpath.basename(argument).lower()
+        if program.startswith("kolibri"):
+            return False
+        if not (program.startswith("python") or argument.startswith("-")):
+            return True
+    return True
 
 
 def stop():
@@ -718,17 +721,16 @@ def stop():
     if not pid:
         return status
 
+    if _is_unrelated_process(pid):
+        logger.info("Process with pid %s is not Kolibri; removing stale PID file.", pid)
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(PID_FILE)
+        raise NotRunning(STATUS_STOPPED)
+
     with open(PROCESS_CONTROL_FLAG, "w", encoding="utf-8") as f:
         f.write(STOP)
     wait_for_status(STATUS_STOPPED, timeout=10)
     if pid_exists(pid):
-        if _is_unrelated_process(pid):
-            logger.info(
-                "Process with pid %s is not Kolibri; removing stale PID file.", pid
-            )
-            with contextlib.suppress(FileNotFoundError):
-                os.remove(PID_FILE)
-            raise NotRunning(STATUS_STOPPED)
         logger.debug("Process wth pid %s still exists; attempting a SIGKILL.", pid)
         try:
             os.kill(pid, SIGKILL)
