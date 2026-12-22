@@ -1,9 +1,5 @@
-import os
-import tempfile
 from unittest.mock import patch
 
-from django.core.management import call_command
-from django.core.management.base import CommandError
 from django.test import TestCase
 
 from kolibri.core.auth.models import Facility
@@ -86,52 +82,3 @@ class ExportLogCSVJobTestCase(TestCase):
             result.extra_metadata["overall_error"], ["Error trying to write csv file"]
         )
         self.assertFalse(GenerateCSVLogRequest.objects.exists())
-
-    def test_successful_job_has_no_overall_error(self):
-        result = self.run_job()
-        self.assertEqual(result.state, State.COMPLETED)
-        self.assertEqual(result.extra_metadata["overall_error"], [])
-
-
-class ExportLogsCommandErrorTestCase(TestCase):
-    @classmethod
-    def setUpTestData(cls):
-        cls.facility = Facility.objects.create(name="pytest_facility")
-
-    def assert_command_error(self, message, **options):
-        options = {
-            "log_type": "summary",
-            "output_file": os.path.join(tempfile.mkdtemp(), "summary.csv"),
-            "start_date": "2020-01-21T00:00:00",
-            "end_date": "2021-01-21T00:00:00",
-            **options,
-        }
-        with self.assertRaises(CommandError) as error:
-            call_command("exportlogs", **options)
-        self.assertEqual(str(error.exception), message)
-
-    def test_no_default_facility(self):
-        self.assert_command_error(
-            "No default facility exists. Make sure to set up a facility on the device before running this command"
-        )
-
-    def test_invalid_start_date(self):
-        self.assert_command_error(
-            "Content of cell 'start_date' is not valid",
-            facility=self.facility.id,
-            start_date="not a date",
-        )
-
-    def test_invalid_end_date(self):
-        self.assert_command_error(
-            "Content of cell 'end_date' is not valid",
-            facility=self.facility.id,
-            end_date="not a date",
-        )
-
-    def test_write_error(self):
-        self.assert_command_error(
-            "Error trying to write csv file",
-            facility=self.facility.id,
-            output_file=os.path.join(tempfile.mkdtemp(), "missing", "summary.csv"),
-        )

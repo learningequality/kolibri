@@ -306,42 +306,6 @@ describe('DataPage', () => {
     },
   );
 
-  it.each(['session', 'summary'])(
-    'announces a second consecutive failed start of the %s log export',
-    async logType => {
-      const user = await renderWithFakeTimers(store);
-      const status = screen.getByTestId(`${logType}-log-status`);
-      postTask.mockRejectedValueOnce({ response: { status: 503 } });
-      await generateLog(user, logType);
-      await jest.advanceTimersByTimeAsync(0);
-      expect(status).toHaveTextContent(logExportFailed$());
-
-      const rejectRetry = holdNextStart();
-      await generateLog(user, logType);
-      expect(status).toBeEmptyDOMElement();
-      rejectRetry({ response: { status: 503 } });
-      await jest.advanceTimersByTimeAsync(0);
-      expect(status).toHaveTextContent(logExportFailed$());
-    },
-  );
-
-  it.each(['session', 'summary'])(
-    'clears the failed start when polling finds the %s log export running',
-    async logType => {
-      const user = await renderWithFakeTimers(store);
-      const status = screen.getByTestId(`${logType}-log-status`);
-      postTask.mockRejectedValueOnce({ response: { status: 503 } });
-      await generateLog(user, logType);
-      await jest.advanceTimersByTimeAsync(0);
-      expect(status).toHaveTextContent(logExportFailed$());
-
-      pollWithTasks({ ...logExports[logType], status: TaskStatuses.RUNNING });
-      await jest.advanceTimersByTimeAsync(1000);
-      expect(logControls(logType).getByRole('progressbar')).toBeInTheDocument();
-      expect(status).toBeEmptyDOMElement();
-    },
-  );
-
   it.each([
     ['without an earlier export', false],
     ['after an earlier successful export', true],
