@@ -676,6 +676,10 @@ class EnqueueArgsCreateAPITestCase(BaseAPITestCase):
                 "enqueue_at": self.enqueue_at_datetime,
                 "enqueue_in": self.enqueue_in_timedelta,
             },
+            {
+                "enqueue_at": self.enqueue_at_datetime,
+                "enqueue_in": "0",
+            },
             {"repeat": 1},  # `repeat` without enqueue_in, enqueue_at.
             {"repeat_interval": 1},  # `repeat_interval` without enqueue_in, enqueue_at.
             {  # `repeat` and `repeat_interval` 0 not allowed.
@@ -831,6 +835,33 @@ class EnqueueArgsCreateAPITestCase(BaseAPITestCase):
         self.assertEqual(
             mock_job_storage.enqueue_in.call_args[0][0], self.timedelta_obj
         )
+
+    def test_enqueue_in_zero_with_repeat(self, mock_job_storage):
+        mock_job_storage.enqueue_in.return_value = "test"
+        mock_job_storage.get_orm_job.return_value = fake_orm_job(
+            state=State.QUEUED, job_id="test"
+        )
+
+        response = self.client.post(
+            reverse("kolibri:core:task-list"),
+            {
+                "type": "kolibri.core.tasks.test.test_api.life",
+                "enqueue_args": {
+                    "enqueue_in": "0",
+                    "repeat": 2,
+                    "repeat_interval": 60,
+                },
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        mock_job_storage.enqueue_job.assert_not_called()
+        self.assertEqual(
+            mock_job_storage.enqueue_in.call_args[0][0], datetime.timedelta(0)
+        )
+        self.assertEqual(mock_job_storage.enqueue_in.call_args[1]["repeat"], 2)
+        self.assertEqual(mock_job_storage.enqueue_in.call_args[1]["interval"], 60)
 
     def test_enqueue_job_with_retry_interval(self, mock_job_storage):
         mock_job_storage.enqueue_job.return_value = "test"
@@ -1076,6 +1107,30 @@ class EnqueueArgsUpdateAPITestCase(BaseAPITestCase):
         self.assertEqual(
             mock_job_storage.enqueue_in.call_args[0][0], self.timedelta_obj
         )
+
+    def test_enqueue_in_zero_with_repeat(self, mock_job_storage):
+        mock_job_storage.enqueue_in.return_value = "test-id"
+        mock_job_storage.get_orm_job.return_value = fake_orm_job(self.fake_job)
+
+        response = self.client.patch(
+            reverse("kolibri:core:task-detail", kwargs={"pk": "test-id"}),
+            {
+                "enqueue_args": {
+                    "enqueue_in": "0",
+                    "repeat": 2,
+                    "repeat_interval": 60,
+                },
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        mock_job_storage.enqueue_job.assert_not_called()
+        self.assertEqual(
+            mock_job_storage.enqueue_in.call_args[0][0], datetime.timedelta(0)
+        )
+        self.assertEqual(mock_job_storage.enqueue_in.call_args[1]["repeat"], 2)
+        self.assertEqual(mock_job_storage.enqueue_in.call_args[1]["interval"], 60)
 
     def test_enqueue_job_with_retry_interval(self, mock_job_storage):
         mock_job_storage.enqueue_job.return_value = "test-id"

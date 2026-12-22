@@ -159,7 +159,7 @@ class TasksViewSet(viewsets.GenericViewSet):
         """
         Enqueues job based on `enqueue_args` arguments.
         """
-        if enqueue_args.get("enqueue_at"):
+        if "enqueue_at" in enqueue_args:
             return job_storage.enqueue_at(
                 enqueue_args["enqueue_at"],
                 job,
@@ -170,7 +170,7 @@ class TasksViewSet(viewsets.GenericViewSet):
                 retry_interval=enqueue_args.get("retry_interval", None),
                 max_retries=enqueue_args.get("max_retries", None),
             )
-        if enqueue_args.get("enqueue_in"):
+        if "enqueue_in" in enqueue_args:
             return job_storage.enqueue_in(
                 enqueue_args["enqueue_in"],
                 job,
