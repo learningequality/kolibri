@@ -1,6 +1,10 @@
+import ContentNodeProgressResource from 'kolibri-common/apiResources/ContentNodeProgressResource';
 import useContentNodeProgress, { setContentNodeProgress } from '../useContentNodeProgress';
 
-const { contentNodeProgressMap, contentNodeProgressMetaDataMap } = useContentNodeProgress();
+jest.mock('kolibri-common/apiResources/ContentNodeProgressResource');
+
+const { contentNodeProgressMap, contentNodeProgressMetaDataMap, fetchContentNodeTreeProgress } =
+  useContentNodeProgress();
 
 const initialCounts = {
   num_question_answered: 1,
@@ -78,5 +82,28 @@ describe('setContentNodeProgress', () => {
 
     expect(contentNodeProgressMetaDataMap[contentId]).toEqual(expectedCounts);
     expect(contentNodeProgressMap[contentId]).toBe(0.5);
+  });
+});
+
+describe('fetchContentNodeTreeProgress', () => {
+  const getParams = { id: 'folder', params: { base_languages: 'es' } };
+
+  it('stores the progress of the tree', async () => {
+    ContentNodeProgressResource.fetchTree.mockResolvedValue([
+      { content_id: 'in-tree', progress: 0.4 },
+    ]);
+    await fetchContentNodeTreeProgress(getParams);
+    expect(contentNodeProgressMap['in-tree']).toBe(0.4);
+  });
+
+  it('resolves when the tree is not found', async () => {
+    ContentNodeProgressResource.fetchTree.mockRejectedValue({ response: { status: 404 } });
+    await expect(fetchContentNodeTreeProgress(getParams)).resolves.toBeUndefined();
+  });
+
+  it('rejects when the request fails for another reason', async () => {
+    const error = { response: { status: 500 } };
+    ContentNodeProgressResource.fetchTree.mockRejectedValue(error);
+    await expect(fetchContentNodeTreeProgress(getParams)).rejects.toBe(error);
   });
 });
