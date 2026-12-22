@@ -68,6 +68,9 @@ class ContentDownloadRequestSerializer(KolibriModelSerializer):
         return ContentDownloadRequestMetadataSerializer().run_validation(value)
 
     def create(self, validated_data):
+        """
+        :return: the user's existing request, unchanged, if it is completed or in progress
+        """
         # if there is an existing deletion request, delete the deletion request
         if "request" in self.context and self.context["request"].user is not None:
             user = self.context["request"].user
