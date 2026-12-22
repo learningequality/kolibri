@@ -12,10 +12,11 @@ import { setCurrentDevice } from '../../composables/useDevices';
 /* eslint-enable import-x/named */
 import makeStore from '../../__tests__/utils/makeStore';
 import NotificationsRootHost from '../../__tests__/utils/NotificationsRootHost';
-import { navigate } from '../../__tests__/utils/navigation';
+import { back, navigate } from '../../__tests__/utils/navigation';
 import notFound from '../../__tests__/utils/notFound';
 import pending from '../../__tests__/utils/pending';
 import { PageNames } from '../../constants';
+import clearErrorOnNavigation from '../../routes/clearErrorOnNavigation';
 import seedBaseLanguages from '../../routes/seedBaseLanguages';
 import TopicsContentPage from '../TopicsContentPage';
 
@@ -85,6 +86,7 @@ describe('TopicsContentPage entered without base_languages', () => {
         props: true,
       },
     ]);
+    router.beforeEach(clearErrorOnNavigation);
     router.afterEach(seedBaseLanguages);
   });
 
@@ -121,6 +123,25 @@ describe('TopicsContentPage entered without base_languages', () => {
     await enter();
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(resourceNotFoundHeader$());
     expect(document.title).toBe('Error - Kolibri');
+  });
+
+  it('returns from a missing resource to the previous page', async () => {
+    responses.b = Promise.reject(notFound());
+    await goToResource('b');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(resourceNotFoundHeader$());
+    await back();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(NEUTRAL);
+    expect(error.value).toBeNull();
+  });
+
+  it('returns from a missing resource to the previous resource', async () => {
+    responses.b = Promise.reject(notFound());
+    await enterFromAnotherResource();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(resourceNotFoundHeader$());
+    ContentNodeResource.retrieve.mockClear();
+    await back();
+    expectResource('Resource a');
+    expect(ContentNodeResource.retrieve).toHaveBeenCalledTimes(1);
   });
 
   it('renders a resource on another device', async () => {
