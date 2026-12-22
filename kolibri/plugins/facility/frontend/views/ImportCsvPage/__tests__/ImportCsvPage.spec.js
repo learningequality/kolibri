@@ -64,6 +64,39 @@ async function reachPreview(user, file) {
   await jest.advanceTimersByTimeAsync(1000);
 }
 
+async function failThenAdopt(user, button, task) {
+  const status = screen.getByTestId('import-start-status');
+  postTask.mockRejectedValueOnce({ response: { status: 503 } });
+  await user.click(button);
+  await jest.advanceTimersByTimeAsync(0);
+  expect(status).toHaveTextContent(coreStrings.defaultErrorMessage$());
+
+  listTasks.mockResolvedValueOnce({ data: [{ ...task, status: TaskStatuses.RUNNING }] });
+  await jest.advanceTimersByTimeAsync(1000);
+  expect(button).not.toBeInTheDocument();
+  expect(status).toBeEmptyDOMElement();
+}
+
+async function failTwice(user, button) {
+  const status = screen.getByTestId('import-start-status');
+  postTask.mockRejectedValueOnce({ response: { status: 503 } });
+  await user.click(button);
+  await jest.advanceTimersByTimeAsync(0);
+  expect(status).toHaveTextContent(coreStrings.defaultErrorMessage$());
+
+  let rejectRetry;
+  postTask.mockReturnValueOnce(
+    new Promise((_, reject) => {
+      rejectRetry = reject;
+    }),
+  );
+  await user.click(button);
+  expect(status).toBeEmptyDOMElement();
+  rejectRetry({ response: { status: 503 } });
+  await jest.advanceTimersByTimeAsync(0);
+  expect(status).toHaveTextContent(coreStrings.defaultErrorMessage$());
+}
+
 describe('ImportCsvPage', () => {
   beforeEach(() => {
     urls.__echoUrls();
@@ -127,5 +160,37 @@ describe('ImportCsvPage', () => {
     );
     expect(screen.queryByRole('button', { name: import$() })).not.toBeInTheDocument();
     expect(status).toBeEmptyDOMElement();
+  });
+
+  it('announces a second consecutive failed Continue', async () => {
+    const user = await renderPage();
+    const file = new File(['USERNAME'], 'users.csv', { type: 'text/csv' });
+    await user.upload(screen.getByLabelText(proceed$()), file);
+    await failTwice(user, screen.getByRole('button', { name: coreStrings.continueAction$() }));
+  });
+
+  it('announces a second consecutive failed Import', async () => {
+    const user = await renderPage();
+    await reachPreview(user, new File(['USERNAME'], 'users.csv', { type: 'text/csv' }));
+    await failTwice(user, screen.getByRole('button', { name: import$() }));
+  });
+
+  it('clears the failed Continue when polling finds the validation running', async () => {
+    const user = await renderPage();
+    const file = new File(['USERNAME'], 'users.csv', { type: 'text/csv' });
+    await user.upload(screen.getByLabelText(proceed$()), file);
+    const next = screen.getByRole('button', { name: coreStrings.continueAction$() });
+    await failThenAdopt(user, next, validation);
+  });
+
+  it('clears the failed Import when polling finds the import running', async () => {
+    const user = await renderPage();
+    await reachPreview(user, new File(['USERNAME'], 'users.csv', { type: 'text/csv' }));
+    const importButton = screen.getByRole('button', { name: import$() });
+    await failThenAdopt(user, importButton, {
+      ...validation,
+      id: 'save',
+      kwargs: { dryrun: false },
+    });
   });
 });

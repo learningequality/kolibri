@@ -66,8 +66,8 @@ export default {
       state.taskId = payload.id;
       state.startFailed = false;
     },
-    SET_START_FAILED(state) {
-      state.startFailed = true;
+    SET_START_FAILED(state, failed) {
+      state.startFailed = failed;
     },
     SET_DELETE_USERS(state, payload) {
       state.deleteUsers = payload;

@@ -54,6 +54,7 @@ function startCSVExport(store, type, dateRange, creating, commitStart, commitFai
 }
 
 function startSummaryCSVExport(store, dateRange) {
+  store.commit('SET_STATE', { summaryLogError: null });
   return startCSVExport(
     store,
     TaskTypes.EXPORTSUMMARYLOGCSV,
@@ -65,6 +66,7 @@ function startSummaryCSVExport(store, dateRange) {
 }
 
 function startSessionCSVExport(store, dateRange) {
+  store.commit('SET_STATE', { sessionLogError: null });
   return startCSVExport(
     store,
     TaskTypes.EXPORTSESSIONLOGCSV,
@@ -149,6 +151,7 @@ function startExportUsers(store) {
     return;
   }
   store.commit('SET_EXPORT_USERS_STARTING', true);
+  store.commit('SET_STATE', { exportUsersError: null, exportUsersCompleted: false });
   return TaskResource.startTask({
     type: TaskTypes.EXPORTUSERSTOCSV,
     facility: store.rootGetters.activeFacilityId,

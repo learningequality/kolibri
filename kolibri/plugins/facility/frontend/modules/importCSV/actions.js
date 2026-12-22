@@ -22,6 +22,7 @@ function startImportUsers(store, file, filename, deleting, validate, commitStart
   } else if (filename) {
     params.csvfilename = filename;
   }
+  store.commit('SET_START_FAILED', false);
   return TaskResource.startTask(params, true)
     .then(task => {
       store.commit(commitStart, task);
@@ -29,7 +30,7 @@ function startImportUsers(store, file, filename, deleting, validate, commitStart
     })
     .catch(error => {
       logging.error('Could not start the user CSV import: ', error);
-      store.commit('SET_START_FAILED');
+      store.commit('SET_START_FAILED', true);
     });
 }
 

@@ -69,6 +69,16 @@ async function renderPage(store) {
   return render(DataPage, { store, router });
 }
 
+function holdNextStart() {
+  let rejectStart;
+  postTask.mockReturnValueOnce(
+    new Promise((_, reject) => {
+      rejectStart = reject;
+    }),
+  );
+  return rejectStart;
+}
+
 function logControls(logType) {
   return within(screen.getByTestId(`${logType}-log-status`).parentElement);
 }
@@ -295,6 +305,72 @@ describe('DataPage', () => {
       expect(status).toBeEmptyDOMElement();
     },
   );
+
+  it.each(['session', 'summary'])(
+    'announces a second consecutive failed start of the %s log export',
+    async logType => {
+      const user = await renderWithFakeTimers(store);
+      const status = screen.getByTestId(`${logType}-log-status`);
+      postTask.mockRejectedValueOnce({ response: { status: 503 } });
+      await generateLog(user, logType);
+      await jest.advanceTimersByTimeAsync(0);
+      expect(status).toHaveTextContent(logExportFailed$());
+
+      const rejectRetry = holdNextStart();
+      await generateLog(user, logType);
+      expect(status).toBeEmptyDOMElement();
+      rejectRetry({ response: { status: 503 } });
+      await jest.advanceTimersByTimeAsync(0);
+      expect(status).toHaveTextContent(logExportFailed$());
+    },
+  );
+
+  it.each(['session', 'summary'])(
+    'clears the failed start when polling finds the %s log export running',
+    async logType => {
+      const user = await renderWithFakeTimers(store);
+      const status = screen.getByTestId(`${logType}-log-status`);
+      postTask.mockRejectedValueOnce({ response: { status: 503 } });
+      await generateLog(user, logType);
+      await jest.advanceTimersByTimeAsync(0);
+      expect(status).toHaveTextContent(logExportFailed$());
+
+      pollWithTasks({ ...logExports[logType], status: TaskStatuses.RUNNING });
+      await jest.advanceTimersByTimeAsync(1000);
+      expect(logControls(logType).getByRole('progressbar')).toBeInTheDocument();
+      expect(status).toBeEmptyDOMElement();
+    },
+  );
+
+  it.each([
+    ['without an earlier export', false],
+    ['after an earlier successful export', true],
+  ])('announces a second consecutive failed user export start %s', async (_, exportedBefore) => {
+    const user = await renderWithFakeTimers(store);
+    const status = screen.getByTestId('user-export-status');
+    const generate = screen.getByRole('button', { name: generateCSV$() });
+    if (exportedBefore) {
+      await user.click(generate);
+      pollWithTasks({
+        ...queuedExport,
+        status: TaskStatuses.COMPLETED,
+        extra_metadata: { filename: 'users.csv' },
+      });
+      await jest.advanceTimersByTimeAsync(1000);
+      expect(status).toHaveTextContent(csvReady$());
+    }
+    postTask.mockRejectedValueOnce({ response: { status: 503 } });
+    await user.click(generate);
+    await jest.advanceTimersByTimeAsync(0);
+    expect(status).toHaveTextContent(csvExportFailed$());
+
+    const rejectRetry = holdNextStart();
+    await user.click(generate);
+    expect(status).toBeEmptyDOMElement();
+    rejectRetry({ response: { status: 503 } });
+    await jest.advanceTimersByTimeAsync(0);
+    expect(status).toHaveTextContent(csvExportFailed$());
+  });
 
   it('announces failed session and summary log tasks and offers Generate log again', async () => {
     fileInfo.mockResolvedValueOnce({ data: { summary: '2025-01-01T00:00:00Z' } });
