@@ -683,7 +683,7 @@ class BulkUserImportManager(JobProgressMixin):
         ]
         existing_users = (
             FacilityUser.all_objects.filter(facility=self.default_facility)
-            .filter(id__in=users_uuid)
+            .filter(id__inline_in=users_uuid)
             .values_list("id", flat=True)
         )
 
@@ -807,13 +807,13 @@ class BulkUserImportManager(JobProgressMixin):
             users_not_to_delete.append(self.userid)
         users_to_delete = FacilityUser.all_objects.filter(
             facility=self.default_facility
-        ).exclude(id__in=users_not_to_delete)
+        ).exclude(id__inline_in=users_not_to_delete)
         # Classes not included in the csv will be cleared of users,
         # but not deleted to keep possible lessons and quizzes created for them:
         classes_not_to_clear = [c.id for c in update_classes]
         classes_to_clear = (
             Classroom.objects.filter(parent=self.default_facility)
-            .exclude(id__in=classes_not_to_clear)
+            .exclude(id__inline_in=classes_not_to_clear)
             .values_list("id", flat=True)
         )
 
@@ -878,7 +878,8 @@ class BulkUserImportManager(JobProgressMixin):
             raise BulkUserImportError(f"File errors: {self.overall_error}")
         return
 
-    def remove_memberships(self, users, enrolled, assigned):
+    def remove_memberships(self, users, enrolled, assigned, db_classes):
+        class_ids = {c.name: c.id for c in db_classes}
         users_enrolled = reverse_dict(enrolled)
         users_assigned = reverse_dict(assigned)
         for user in users:
@@ -887,7 +888,9 @@ class BulkUserImportManager(JobProgressMixin):
             username = user.username
             if username in users_enrolled:
                 to_remove.exclude(
-                    collection__name__in=users_enrolled[username]
+                    collection_id__inline_in=[
+                        class_ids[name] for name in users_enrolled[username]
+                    ]
                 ).delete()
             else:
                 to_remove.delete()
@@ -896,7 +899,9 @@ class BulkUserImportManager(JobProgressMixin):
             to_remove = user.roles.filter(collection__kind=CLASSROOM)
             if username in users_assigned:
                 to_remove.exclude(
-                    collection__name__in=users_assigned[username]
+                    collection_id__inline_in=[
+                        class_ids[name] for name in users_assigned[username]
+                    ]
                 ).delete()
             else:
                 to_remove.delete()
@@ -1023,7 +1028,7 @@ class BulkUserImportManager(JobProgressMixin):
                 self.delete_users(users_to_delete)
                 # clear users from classes not included in the csv:
                 Membership.objects.filter(collection__in=classes_to_clear).exclude(
-                    user_id__in=listed_user_ids
+                    user_id__inline_in=listed_user_ids
                 ).delete()
 
                 # bulk_create and bulk_update are not possible with current Morango:
@@ -1044,10 +1049,11 @@ class BulkUserImportManager(JobProgressMixin):
                 # hack to get ids created by Morango:
                 db_new_classes = db_created_classes
 
-                self.add_classes_memberships(
-                    classes, users_data, db_new_classes + db_update_classes
+                db_classes = db_new_classes + db_update_classes
+                self.add_classes_memberships(classes, users_data, db_classes)
+                self.remove_memberships(
+                    keeping_users, classes[0], classes[1], db_classes
                 )
-                self.remove_memberships(keeping_users, classes[0], classes[1])
             classes_report = {
                 "created": len(db_new_classes),
                 "updated": len(db_update_classes),

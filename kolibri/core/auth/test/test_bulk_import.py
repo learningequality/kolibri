@@ -19,14 +19,17 @@ from kolibri.core.auth.constants import role_kinds
 from kolibri.core.auth.errors import BulkUserImportError
 from kolibri.core.auth.models import Classroom
 from kolibri.core.auth.models import FacilityUser
+from kolibri.core.test.helpers import lower_sqlite_variable_limit
 from kolibri.core.utils.csv import open_csv_for_reading
 from kolibri.core.utils.csv import open_csv_for_writing
 
 from ..utils import bulk_import as b
 from ..utils.bulk_export import labels
 from .helpers import create_dummy_facility_data
+from .test_api import FacilityUserFactory
 
 CLASSROOMS = 2
+VARIABLE_LIMIT = 40
 
 # validators
 
@@ -734,6 +737,110 @@ class ImportTestCase(TestCase):
         self.assertEqual(error["field"], "UUID")
         self.assertEqual(error["value"], unknown_uuid)
         self.assertIn(unknown_uuid, error["message"])
+
+    def _create_learners_and_renaming_rows(self):
+        rows = []
+        for i in range(VARIABLE_LIMIT + 1):
+            user = FacilityUserFactory.create(facility=self.facility)
+            rows.append(
+                [user.id, user.username, "*", f"Renamed {i}", "LEARNER"] + [""] * 5
+            )
+        return rows
+
+    def test_more_uuid_rows_than_variable_limit_updates_every_user(self):
+        rows = self._create_learners_and_renaming_rows()
+
+        lower_sqlite_variable_limit(self, VARIABLE_LIMIT)
+        self._import_rows(rows)
+
+        self.assertEqual(
+            dict(
+                FacilityUser.objects.filter(facility=self.facility).values_list(
+                    "username", "full_name"
+                )
+            ),
+            {row[1]: row[3] for row in rows},
+        )
+
+    def test_delete_with_more_uuid_rows_than_variable_limit_keeps_named_users(self):
+        rows = self._create_learners_and_renaming_rows()
+        FacilityUserFactory.create(facility=self.facility)
+        admin = FacilityUserFactory.create(facility=self.facility)
+        self.facility.add_admin(admin)
+
+        lower_sqlite_variable_limit(self, VARIABLE_LIMIT)
+        self._import_rows(rows, "--delete")
+
+        self.assertEqual(
+            set(
+                FacilityUser.all_objects.filter(facility=self.facility).values_list(
+                    "username", flat=True
+                )
+            ),
+            {row[1] for row in rows} | {admin.username},
+        )
+
+    def _create_classes_past_variable_limit(self):
+        return [
+            Classroom.objects.create(name=f"class{i}", parent=self.facility)
+            for i in range(VARIABLE_LIMIT + 1)
+        ]
+
+    def test_delete_with_more_classes_than_variable_limit_clears_only_unnamed(self):
+        named = self._create_classes_past_variable_limit()
+        unnamed = Classroom.objects.create(name="unnamed", parent=self.facility)
+        admin = FacilityUserFactory.create(facility=self.facility)
+        self.facility.add_admin(admin)
+        named[0].add_member(admin)
+        unnamed.add_member(admin)
+        enrolled = ",".join(classroom.name for classroom in named)
+
+        lower_sqlite_variable_limit(self, VARIABLE_LIMIT)
+        self._import_rows(
+            [["", "new", "pw", "New", "LEARNER", "", "", "", enrolled, ""]], "--delete"
+        )
+
+        self.assertEqual(
+            list(admin.memberships.values_list("collection_id", flat=True)),
+            [named[0].id],
+        )
+
+    def test_existing_user_enrolled_in_more_classes_than_variable_limit(self):
+        named = self._create_classes_past_variable_limit()
+        unnamed = Classroom.objects.create(name="unnamed", parent=self.facility)
+        user = FacilityUserFactory.create(facility=self.facility)
+        named[0].add_member(user)
+        unnamed.add_member(user)
+        enrolled = ",".join(classroom.name for classroom in named)
+
+        lower_sqlite_variable_limit(self, VARIABLE_LIMIT)
+        self._import_rows(
+            [[user.id, user.username, "*", "New", "LEARNER", "", "", "", enrolled, ""]]
+        )
+
+        self.assertCountEqual(
+            user.memberships.values_list("collection_id", flat=True),
+            [classroom.id for classroom in named],
+        )
+
+    def test_existing_coach_assigned_to_more_classes_than_variable_limit(self):
+        named = self._create_classes_past_variable_limit()
+        unnamed = Classroom.objects.create(name="unnamed", parent=self.facility)
+        user = FacilityUserFactory.create(facility=self.facility)
+        named[0].add_coach(user)
+        unnamed.add_coach(user)
+        assigned = ",".join(classroom.name for classroom in named)
+
+        lower_sqlite_variable_limit(self, VARIABLE_LIMIT)
+        row = [user.id, user.username, "*", "New", "CLASS_COACH", "", "", "", ""]
+        self._import_rows([[*row, assigned]])
+
+        self.assertCountEqual(
+            user.roles.filter(collection__kind="classroom").values_list(
+                "collection_id", flat=True
+            ),
+            [classroom.id for classroom in named],
+        )
 
     def test_failed_import_restores_language(self):
         manager = b.BulkUserImportManager(
