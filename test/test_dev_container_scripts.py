@@ -1,6 +1,7 @@
 import os
 import stat
 import subprocess
+import sys
 import time
 
 import pytest
@@ -55,6 +56,8 @@ def rig(tmp_path):
 
 
 def run(rig, script=ENTRYPOINT, extra_env=None, args=("true",)):
+    if script == ENTRYPOINT and not sys.platform.startswith("linux"):
+        pytest.skip("entrypoint.sh uses GNU stat, sha256sum and flock")
     env = dict(rig["env"], **(extra_env or {}))
     subprocess.run(
         ["sh", script, *args] if script else list(args),
