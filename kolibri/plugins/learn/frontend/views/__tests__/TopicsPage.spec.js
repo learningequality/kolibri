@@ -1,7 +1,8 @@
 import VueRouter from 'vue-router';
-import { ref } from 'vue';
+import { ref, watch } from 'vue';
 
-import { render, screen } from '@testing-library/vue';
+import { render, screen, within } from '@testing-library/vue';
+import userEvent from '@testing-library/user-event';
 import { handleApiError } from 'kolibri/utils/appError';
 import { createLocalVue, enableAutoDestroy, shallowMount, mount } from '@vue/test-utils';
 import flushPromises from 'flush-promises';
@@ -9,20 +10,24 @@ import KBreadcrumbs from 'kolibri-design-system/lib/KBreadcrumbs';
 import { ContentNodeKinds } from 'kolibri/constants';
 import { useDevicesWithFilter } from 'kolibri-common/components/syncComponentSet/SelectDeviceModalGroup/useDevices';
 import ContentNodeResource from 'kolibri-common/apiResources/ContentNodeResource';
+import { NetworkLocationResource } from 'kolibri-common/apiResources/NetworkLocationResource';
 import useKResponsiveWindow from 'kolibri-design-system/lib/composables/useKResponsiveWindow';
 import plugin_data from 'kolibri-plugin-data';
 // eslint-disable-next-line import-x/named
 import useBaseSearch, { useBaseSearchMock } from 'kolibri-common/composables/useBaseSearch';
 // eslint-disable-next-line import-x/named
 import useChannels, { useChannelsMock } from 'kolibri-common/composables/useChannels';
+import useLanguagePreference from 'kolibri-common/composables/useLanguagePreference';
 // eslint-disable-next-line import-x/named
 import useUser, { useUserMock } from 'kolibri/composables/useUser';
 import Modalities from 'kolibri-constants/Modalities';
-import { coreStrings } from 'kolibri/uiText/commonCoreStrings';
+import { coreString, coreStrings } from 'kolibri/uiText/commonCoreStrings';
 import makeStore from '../../__tests__/utils/makeStore';
 import CustomContentRenderer from '../ChannelRenderer/CustomContentRenderer';
 import { PageNames } from '../../constants';
 import TopicsPage, { pageTitleStrings } from '../TopicsPage';
+import { setSeedingBaseLanguages } from '../../composables/useLanguageFilter';
+import { languageFilterEmptyMessageStrings } from '../LanguageFilterEmptyMessage';
 
 jest.mock('kolibri-common/components/syncComponentSet/SelectDeviceModalGroup/useDevices');
 jest.mock('kolibri-plugin-data', () => {
@@ -93,6 +98,7 @@ const DEFAULT_TOPIC = {
 
 jest.mock('kolibri/client');
 jest.mock('kolibri-common/apiResources/ContentNodeResource');
+jest.mock('kolibri-common/apiResources/NetworkLocationResource');
 jest.mock('kolibri/urls');
 jest.mock('kolibri/composables/useUser');
 jest.mock('kolibri-common/composables/useBaseSearch');
@@ -101,7 +107,6 @@ jest.mock('kolibri-common/composables/useChannels');
 jest.mock('kolibri-design-system/lib/composables/useKResponsiveWindow');
 // Needed to test anything using mount() where children use this composable
 jest.mock('kolibri-common/composables/useLearningActivities');
-jest.mock('kolibri-common/utils/samePageCheckGenerator', () => jest.fn(() => () => true));
 jest.mock('kolibri/utils/appError');
 
 const localVue = createLocalVue();
@@ -560,6 +565,424 @@ describe('TopicsPage', () => {
       expect(document.title).toBe(
         `${subtopic.title} - ${CHANNEL.name} - ${coreStrings.kolibriLabel$()}`,
       );
+    });
+  });
+
+  describe('language filter', () => {
+    const PEER_ID = 'a'.repeat(32);
+    const { noResourcesTitle$, showAllLanguagesAction$ } = languageFilterEmptyMessageStrings;
+    let viewRouter;
+    let search;
+
+    function pending() {
+      let resolve;
+      const promise = new Promise(res => {
+        resolve = res;
+      });
+      return { promise, resolve };
+    }
+
+    function subfolder(title, { more = null } = {}) {
+      return {
+        id: `${title}-id`,
+        title,
+        kind: ContentNodeKinds.TOPIC,
+        is_leaf: false,
+        parent: 'topic-id',
+        channel_id: CHANNEL_ID,
+        children: {
+          results: [
+            {
+              id: `${title}-resource`,
+              title: `${title} resource`,
+              kind: ContentNodeKinds.VIDEO,
+              is_leaf: true,
+              learning_activities: [],
+            },
+          ],
+          more,
+        },
+      };
+    }
+
+    function folderOf(children, more = null) {
+      return { ...DEFAULT_TOPIC, children: { results: children, more } };
+    }
+
+    // The tree endpoint omits `children` for a node with no visible children.
+    function childlessFolder() {
+      const { children, ...node } = DEFAULT_TOPIC; // eslint-disable-line no-unused-vars
+      return node;
+    }
+
+    function notFound() {
+      return Promise.reject(Object.assign(new Error('Not found'), { response: { status: 404 } }));
+    }
+
+    async function goTo(query, params = {}, name = PageNames.TOPICS_TOPIC) {
+      await viewRouter
+        .replace({ name, params: { id: 'topic-id', ...params }, query })
+        .catch(() => {});
+    }
+
+    async function renderPage() {
+      render({ render: h => h('router-view') }, { store, router: viewRouter });
+      await flushPromises();
+    }
+
+    function folderHeading(name) {
+      return screen.queryByRole('heading', { level: 2, name });
+    }
+
+    function emptyMessageTitle() {
+      return screen.queryByTestId('language-filter-empty-title');
+    }
+
+    function showAllLanguagesButton() {
+      return screen.getByRole('button', { name: showAllLanguagesAction$() });
+    }
+
+    function requestedLanguages() {
+      return ContentNodeResource.fetchTree.mock.calls.map(([{ params }]) => params.base_languages);
+    }
+
+    beforeEach(async () => {
+      viewRouter = new VueRouter({
+        routes: [
+          {
+            path: '/topics/:deviceId([a-f0-9]{32})?/t/:id/search',
+            name: PageNames.TOPICS_TOPIC_SEARCH,
+            component: TopicsPage,
+            props: true,
+          },
+          {
+            path: '/topics/:deviceId([a-f0-9]{32})?/t/:id/:subtopic?/folders',
+            name: PageNames.TOPICS_TOPIC,
+            component: TopicsPage,
+            props: true,
+          },
+        ],
+      });
+      search = jest.fn();
+      useBaseSearch.mockImplementation(() =>
+        useBaseSearchMock({
+          displayingSearchResults: false,
+          search,
+          currentRoute: () => viewRouter.currentRoute,
+        }),
+      );
+      handleApiError.mockClear();
+      ContentNodeResource.retrieve.mockReset();
+      ContentNodeResource.retrieve.mockResolvedValue(DEFAULT_TOPIC);
+      ContentNodeResource.fetchTree.mockReset();
+      ContentNodeResource.fetchTree.mockImplementation(({ params }) =>
+        Promise.resolve(folderOf([subfolder(params.base_languages || 'all')])),
+      );
+      await goTo({ base_languages: 'es' });
+    });
+
+    it('requests the tree in the language of the route', async () => {
+      await renderPage();
+      expect(requestedLanguages()).toEqual(['es']);
+      expect(folderHeading('es')).toBeInTheDocument();
+      expect(emptyMessageTitle()).not.toBeInTheDocument();
+    });
+
+    it('sends one tree request, and lists the folder, when the seed replace lands', async () => {
+      await goTo({});
+      setSeedingBaseLanguages('es');
+      try {
+        const tree = pending();
+        ContentNodeResource.fetchTree.mockReturnValue(tree.promise);
+        await renderPage();
+        await goTo({ base_languages: 'es' });
+        tree.resolve(folderOf([subfolder('es')]));
+      } finally {
+        setSeedingBaseLanguages(null);
+      }
+      await flushPromises();
+      expect(requestedLanguages()).toEqual(['es']);
+      expect(folderHeading('es')).toBeInTheDocument();
+    });
+
+    it('requests the tree once more and updates the listing when the language changes', async () => {
+      await renderPage();
+      await goTo({ base_languages: 'fr' });
+      await flushPromises();
+      expect(requestedLanguages()).toEqual(['es', 'fr']);
+      expect(folderHeading('fr')).toBeInTheDocument();
+      expect(folderHeading('es')).not.toBeInTheDocument();
+    });
+
+    it('keeps the search bar while the tree of a new language loads', async () => {
+      await renderPage();
+      const searchBar = screen.getByRole('combobox');
+      ContentNodeResource.fetchTree.mockReturnValue(pending().promise);
+      await goTo({ base_languages: 'fr' });
+      await flushPromises();
+      expect(folderHeading('es')).not.toBeInTheDocument();
+      expect(screen.getByRole('combobox')).toBe(searchBar);
+    });
+
+    it('searches once for a language change', async () => {
+      useBaseSearch.mockImplementation(({ descendant }) => {
+        watch(descendant, value => value && search());
+        return useBaseSearchMock({ search, currentRoute: () => viewRouter.currentRoute });
+      });
+      await renderPage();
+      search.mockClear();
+      await goTo({ base_languages: 'fr' });
+      await flushPromises();
+      expect(search).toHaveBeenCalledTimes(1);
+    });
+
+    it('searches in the new folder when the folder changes', async () => {
+      let scope;
+      useBaseSearch.mockImplementation(({ descendant }) => {
+        scope = descendant;
+        return useBaseSearchMock({ search, currentRoute: () => viewRouter.currentRoute });
+      });
+      ContentNodeResource.fetchTree.mockImplementation(({ id }) =>
+        Promise.resolve({ ...folderOf([subfolder(id)]), id, title: id }),
+      );
+      await renderPage();
+      await goTo({ base_languages: 'es' }, { id: 'other-id' });
+      await flushPromises();
+      expect(scope.value.id).toBe('other-id');
+    });
+
+    it('keeps the newer language listing when an older response lands last', async () => {
+      const es = pending();
+      ContentNodeResource.fetchTree.mockReturnValueOnce(es.promise);
+      await renderPage();
+      await goTo({ base_languages: 'fr' });
+      await flushPromises();
+      es.resolve(folderOf([subfolder('es')]));
+      await flushPromises();
+      expect(folderHeading('fr')).toBeInTheDocument();
+      expect(folderHeading('es')).not.toBeInTheDocument();
+    });
+
+    it('drops more folders of the previous language that land after a change', async () => {
+      const more = { id: 'topic-id', params: { base_languages: 'es', next__gt: 1 } };
+      const esMore = pending();
+      ContentNodeResource.fetchTree
+        .mockResolvedValueOnce(folderOf([subfolder('es')], more))
+        .mockReturnValueOnce(esMore.promise);
+      await renderPage();
+      const topics = within(screen.getByTestId('topics'));
+      await userEvent.click(topics.getByRole('button', { name: coreString('viewMoreAction') }));
+      expect(ContentNodeResource.fetchTree).toHaveBeenLastCalledWith(more);
+      await goTo({ base_languages: 'fr' });
+      await flushPromises();
+      esMore.resolve(folderOf([subfolder('es more')]));
+      await flushPromises();
+      expect(folderHeading('fr')).toBeInTheDocument();
+      expect(folderHeading('es more')).not.toBeInTheDocument();
+    });
+
+    it('drops more resources of the open subfolder in the previous language', async () => {
+      const more = { id: 'es-id', params: { base_languages: 'es', next__gt: 1 } };
+      const esMore = pending();
+      ContentNodeResource.fetchTree
+        .mockResolvedValueOnce(folderOf([subfolder('es', { more })]))
+        .mockReturnValueOnce(esMore.promise)
+        .mockResolvedValueOnce(folderOf([{ ...subfolder('fr'), id: 'es-id' }]));
+      await goTo({ base_languages: 'es' }, { subtopic: 'es-id' });
+      await renderPage();
+      const topics = within(screen.getByTestId('topics'));
+      await userEvent.click(topics.getByText(coreString('viewMoreAction')));
+      expect(ContentNodeResource.fetchTree).toHaveBeenLastCalledWith(more);
+      await goTo({ base_languages: 'fr' }, { subtopic: 'es-id' });
+      await flushPromises();
+      esMore.resolve(subfolder('late es'));
+      await flushPromises();
+      expect(screen.getByTestId('topics')).toHaveTextContent('fr resource');
+      expect(screen.getByTestId('topics')).not.toHaveTextContent('late es resource');
+    });
+
+    it('lists more folders when they land', async () => {
+      const more = { id: 'topic-id', params: { base_languages: 'es', next__gt: 1 } };
+      ContentNodeResource.fetchTree
+        .mockResolvedValueOnce(folderOf([subfolder('es')], more))
+        .mockResolvedValueOnce(folderOf([subfolder('es more')]));
+      await renderPage();
+      const topics = within(screen.getByTestId('topics'));
+      await userEvent.click(topics.getByRole('button', { name: coreString('viewMoreAction') }));
+      await flushPromises();
+      expect(folderHeading('es')).toBeInTheDocument();
+      expect(folderHeading('es more')).toBeInTheDocument();
+    });
+
+    it('keeps the listed folders when no later folder is in the language', async () => {
+      const more = { id: 'topic-id', params: { base_languages: 'es', next__gt: 1 } };
+      ContentNodeResource.fetchTree
+        .mockResolvedValueOnce(folderOf([subfolder('es')], more))
+        .mockResolvedValueOnce(childlessFolder());
+      await renderPage();
+      const topics = within(screen.getByTestId('topics'));
+      const viewMore = { name: coreString('viewMoreAction') };
+      await userEvent.click(topics.getByRole('button', viewMore));
+      await flushPromises();
+      expect(ContentNodeResource.fetchTree).toHaveBeenLastCalledWith(more);
+      expect(handleApiError).not.toHaveBeenCalled();
+      expect(folderHeading('es')).toBeInTheDocument();
+      expect(topics.queryByRole('button', viewMore)).not.toBeInTheDocument();
+    });
+
+    it('keeps the resources of the open subfolder when no later one is in the language', async () => {
+      const more = { id: 'es-id', params: { base_languages: 'es', next__gt: 1 } };
+      ContentNodeResource.fetchTree
+        .mockResolvedValueOnce(folderOf([subfolder('es', { more })]))
+        .mockResolvedValueOnce(childlessFolder());
+      await goTo({ base_languages: 'es' }, { subtopic: 'es-id' });
+      await renderPage();
+      const topics = within(screen.getByTestId('topics'));
+      // jsdom follows a clicked `<a>` with no `href`, which clears the route.
+      topics.getByText(coreString('viewMoreAction')).closest('a').focus();
+      await userEvent.keyboard('{Enter}');
+      await flushPromises();
+      expect(ContentNodeResource.fetchTree).toHaveBeenLastCalledWith(more);
+      expect(handleApiError).not.toHaveBeenCalled();
+      expect(screen.getByTestId('topics')).toHaveTextContent('es resource');
+      expect(topics.queryByText(coreString('viewMoreAction'))).not.toBeInTheDocument();
+    });
+
+    it.each([
+      ['is not found', () => notFound()],
+      ['has no children', () => Promise.resolve(childlessFolder())],
+      [
+        'has only folders with nothing to list',
+        () =>
+          Promise.resolve(
+            folderOf([{ ...subfolder('es'), children: { results: [], more: null } }]),
+          ),
+      ],
+    ])('offers to show all languages when the filtered tree %s', async (_, filteredTree) => {
+      ContentNodeResource.fetchTree.mockImplementation(({ params }) =>
+        params.base_languages ? filteredTree() : Promise.resolve(folderOf([subfolder('all')])),
+      );
+      await renderPage();
+      expect(emptyMessageTitle()).toHaveTextContent(noResourcesTitle$());
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(DEFAULT_TOPIC.title);
+      expect(handleApiError).not.toHaveBeenCalled();
+      expect(viewRouter.currentRoute.name).toBe(PageNames.TOPICS_TOPIC);
+    });
+
+    it('offers to show all languages when the filter leaves one folder with no children', async () => {
+      const { children, ...childless } = subfolder('es'); // eslint-disable-line no-unused-vars
+      ContentNodeResource.fetchTree.mockResolvedValue(folderOf([childless]));
+      await goTo({ base_languages: 'es', skip: 'true' });
+      await renderPage();
+      expect(emptyMessageTitle()).toHaveTextContent(noResourcesTitle$());
+      expect(handleApiError).not.toHaveBeenCalled();
+    });
+
+    it('offers to show all languages when the filter leaves out the open subfolder', async () => {
+      await goTo({ base_languages: 'es' }, { subtopic: 'fr-id' });
+      await renderPage();
+      expect(emptyMessageTitle()).toHaveTextContent(noResourcesTitle$());
+    });
+
+    it.each([
+      ['large', false],
+      ['small', true],
+    ])(
+      'lists all languages and focuses the search bar on a %s screen, leaving the preference',
+      async (_, windowIsSmall) => {
+        useKResponsiveWindow.mockImplementation(() => ({
+          windowIsSmall,
+          windowIsLarge: !windowIsSmall,
+          windowBreakpoint: ref(windowIsSmall ? 0 : 4),
+        }));
+        const { languagePreference } = useLanguagePreference();
+        const storedPreference = languagePreference.value;
+        expect(storedPreference).not.toBe('');
+        const allLanguages = pending();
+        ContentNodeResource.fetchTree.mockImplementation(({ params }) =>
+          params.base_languages ? notFound() : allLanguages.promise,
+        );
+        await renderPage();
+        await userEvent.click(showAllLanguagesButton());
+        // jsdom lets the closed menu of a resource card take focus while `display: none`.
+        expect(screen.getByRole('combobox')).toHaveFocus();
+        allLanguages.resolve(folderOf([subfolder('all')]));
+        await flushPromises();
+        expect(folderHeading('all')).toBeInTheDocument();
+        expect(emptyMessageTitle()).not.toBeInTheDocument();
+        expect(viewRouter.currentRoute.query.base_languages).toBe('');
+        expect(languagePreference.value).toBe(storedPreference);
+      },
+    );
+
+    it.each([
+      ['only resources', { base_languages: 'es' }, () => subfolder('all').children.results],
+      ['only one folder', { base_languages: 'es', skip: 'true' }, () => [subfolder('all')]],
+    ])('stays in the open folder when all languages list %s', async (_, query, children) => {
+      ContentNodeResource.fetchTree.mockImplementation(({ params }) =>
+        params.base_languages ? notFound() : Promise.resolve(folderOf(children())),
+      );
+      await goTo(query);
+      await renderPage();
+      const { path } = viewRouter.currentRoute;
+      await userEvent.click(showAllLanguagesButton());
+      await flushPromises();
+      expect(ContentNodeResource.fetchTree).toHaveBeenCalledTimes(2);
+      expect(emptyMessageTitle()).not.toBeInTheDocument();
+      expect(viewRouter.currentRoute.path).toBe(path);
+    });
+
+    it('does not offer to show all languages in a folder that is empty without the filter', async () => {
+      await goTo({ base_languages: '' });
+      ContentNodeResource.fetchTree.mockImplementation(() => Promise.resolve(childlessFolder()));
+      await renderPage();
+      expect(emptyMessageTitle()).not.toBeInTheDocument();
+    });
+
+    it.each([
+      ['a folder that does not exist', 'es', () => notFound()],
+      ['a folder not found without a language filter', '', () => Promise.resolve(DEFAULT_TOPIC)],
+    ])('reports %s', async (_, base_languages, retrieve) => {
+      await goTo({ base_languages });
+      ContentNodeResource.fetchTree.mockImplementation(notFound);
+      ContentNodeResource.retrieve.mockImplementation(retrieve);
+      await renderPage();
+      expect(handleApiError).toHaveBeenCalledWith(
+        expect.objectContaining({
+          error: expect.objectContaining({ response: { status: 404 } }),
+          reloadOnReconnect: true,
+        }),
+      );
+      expect(emptyMessageTitle()).not.toBeInTheDocument();
+    });
+
+    it("links a folder's View all to its page after its listing was only resources", async () => {
+      await goTo({ base_languages: '' }, {}, PageNames.TOPICS_TOPIC_SEARCH);
+      ContentNodeResource.fetchTree.mockResolvedValue(
+        folderOf([subfolder('one', { more: { id: 'one-id', params: {} } }), subfolder('two')]),
+      );
+      await renderPage();
+      expect(screen.getByRole('link', { name: coreString('viewAll') })).toHaveAttribute(
+        'href',
+        '#/topics/t/topic-id/one-id/folders?base_languages=',
+      );
+    });
+
+    it.each([
+      ['0.21.0', ['es', 'fr']],
+      ['0.20.0', [undefined]],
+    ])('on a peer at %s, requests the languages %p', async (kolibri_version, languages) => {
+      NetworkLocationResource.retrieve.mockResolvedValue({
+        id: PEER_ID,
+        instance_id: PEER_ID,
+        base_url: 'http://peer',
+        kolibri_version,
+      });
+      await goTo({ base_languages: 'es' }, { deviceId: PEER_ID });
+      await renderPage();
+      await goTo({ base_languages: 'fr' }, { deviceId: PEER_ID });
+      await flushPromises();
+      expect(requestedLanguages()).toStrictEqual(languages);
     });
   });
 });

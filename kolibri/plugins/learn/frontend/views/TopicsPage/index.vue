@@ -48,6 +48,7 @@
             :style="{ backgroundColor: 'var(--tokens-surface)' }"
           >
             <LibrarySearchBar
+              ref="searchBar"
               data-testid="library-search-bar"
               :placeholder="searchPlaceholder"
               :deviceId="deviceId"
@@ -82,6 +83,7 @@
           :style="{ backgroundColor: 'var(--tokens-surface)' }"
         >
           <LibrarySearchBar
+            ref="searchBar"
             data-testid="library-search-bar"
             :placeholder="searchPlaceholder"
             :deviceId="deviceId"
@@ -121,11 +123,19 @@
               />
             </div>
 
+            <KCircularLoader v-if="contentsLoading && !displayingSearchResults" />
+
             <!-- default/preview display of nested folder structure, not search -->
             <div
-              v-if="!displayingSearchResults"
+              v-else-if="!displayingSearchResults"
               data-testid="topics"
             >
+              <LanguageFilterEmptyMessage
+                v-if="isLanguageFilterEmpty"
+                context="resources"
+                :showAllLanguages="showAllLanguages"
+              />
+
               <!-- Rows of cards and links / show more for each Topic -->
               <template v-for="(c, i) in contentsForDisplay">
                 <hr
@@ -252,11 +262,12 @@
 
   import { get, set } from '@vueuse/core';
   import isArray from 'lodash/isArray';
+  import isEmpty from 'lodash/isEmpty';
   import isEqual from 'lodash/isEqual';
   import lodashSet from 'lodash/set';
   import lodashGet from 'lodash/get';
   import KBreadcrumbs from 'kolibri-design-system/lib/KBreadcrumbs';
-  import { computed, ref, watch } from 'vue';
+  import { computed, onBeforeUnmount, ref, watch } from 'vue';
   import { useRouter } from 'vue-router/composables';
   import useKResponsiveWindow from 'kolibri-design-system/lib/composables/useKResponsiveWindow';
   import useUser from 'kolibri/composables/useUser';
@@ -267,7 +278,6 @@
   import usePageTitle from 'kolibri/composables/usePageTitle';
   import Modalities from 'kolibri-constants/Modalities';
   import ImmersivePage from 'kolibri/components/pages/ImmersivePage';
-  import samePageCheckGenerator from 'kolibri-common/utils/samePageCheckGenerator';
   import ContentNodeResource from 'kolibri-common/apiResources/ContentNodeResource';
   import plugin_data from 'kolibri-plugin-data';
   import LearningActivityChip from 'kolibri-common/components/ResourceDisplayAndSearch/LearningActivityChip.vue';
@@ -279,6 +289,7 @@
   import { PageNames } from '../../constants';
   import useSearch from '../../composables/useSearch';
   import useContentLink from '../../composables/useContentLink';
+  import useLanguageFilter from '../../composables/useLanguageFilter';
   import useContentNodeProgress from '../../composables/useContentNodeProgress';
   import useCoreLearn from '../../composables/useCoreLearn';
   import { setCurrentDevice, StudioNotAllowedError } from '../../composables/useDevices';
@@ -286,6 +297,7 @@
   import LibraryAndChannelBrowserMainContent from '../LibraryAndChannelBrowserMainContent';
   import BrowseResourceMetadata from '../BrowseResourceMetadata';
   import CustomContentRenderer from '../ChannelRenderer/CustomContentRenderer';
+  import LanguageFilterEmptyMessage from '../LanguageFilterEmptyMessage';
   import SearchResultsGrid from '../SearchResultsGrid';
   import DeviceConnectionStatus from '../DeviceConnectionStatus.vue';
   import commonLearnStrings from '../commonLearnStrings';
@@ -312,7 +324,7 @@
     // If there is only one child, and that child is a topic, then display that instead
     while (skip && children.length === 1 && !children[0].is_leaf) {
       topic = children[0];
-      children = topic.children.results || [];
+      children = topic.children?.results || [];
       skipped = true;
       id = topic.id;
     }
@@ -350,12 +362,14 @@
       TopicsPanelModal,
       ImmersivePage,
       DeviceConnectionStatus,
+      LanguageFilterEmptyMessage,
     },
     mixins: [commonCoreStrings, commonLearnStrings],
     setup(props) {
       const { canAddDownloads, canDownloadExternally } = useCoreLearn();
       const router = useRouter();
       const topic = ref(null);
+      const searchScope = ref(null);
       const {
         searchTerms,
         displayingSearchResults,
@@ -365,8 +379,10 @@
         more,
         searchMore,
         currentRoute,
-      } = useSearch(topic);
+      } = useSearch(searchScope);
       const { back, genContentLinkKeepCurrentBackLink } = useContentLink();
+      const { baseLanguages, baseLanguageFilterParams, replaceRouteLanguages } =
+        useLanguageFilter();
       const { windowBreakpoint, windowIsLarge, windowIsSmall } = useKResponsiveWindow();
       const { channelsMap, fetchChannels } = useChannels();
       const { fetchContentNodeProgress, fetchContentNodeTreeProgress } = useContentNodeProgress();
@@ -377,6 +393,7 @@
       const channel = ref(null);
       const contents = ref([]);
       const loading = ref(true);
+      const contentsLoading = ref(false);
       const sidePanelIsOpen = ref(false);
 
       const channelTitle = computed(() => channel.value?.name || '');
@@ -414,6 +431,11 @@
         }
       };
 
+      let topicRequestId = 0;
+      onBeforeUnmount(() => {
+        topicRequestId++;
+      });
+
       function _handleTopicRedirect(route, children, id, skipped) {
         if (!children.some(c => !c.is_leaf) && route.name !== PageNames.TOPICS_TOPIC_SEARCH) {
           // if there are no children which are not leaf nodes (i.e. they have children themselves)
@@ -431,10 +453,32 @@
         }
       }
 
-      function _loadTopicsTopic({ baseurl, shouldResolve } = {}) {
+      let requestedLanguageFilterParams = null;
+
+      function currentTopicRequestCheck() {
+        const requestId = topicRequestId;
+        return () => requestId === topicRequestId;
+      }
+
+      function _fetchTopic({ id, params, languageFilterParams }) {
+        return ContentNodeResource.fetchTree({
+          id,
+          params: { ...params, ...languageFilterParams },
+        }).catch(error => {
+          if (isEmpty(languageFilterParams) || error.response?.status !== 404) {
+            throw error;
+          }
+          return ContentNodeResource.retrieve(id, { params }).then(node => ({
+            ...node,
+            children: { results: [], more: null },
+          }));
+        });
+      }
+
+      function _loadTopicsTopic({ baseurl, shouldResolve, isRefetch }) {
         let id = props.id;
         const route = currentRoute();
-        const skip = route.query && route.query.skip === 'true';
+        const skip = !isRefetch && route.query && route.query.skip === 'true';
         const params = {
           include_coach_content: get(hasRole),
           // Only hide COURSE from Learners in the library view. On a learn-only
@@ -443,14 +487,13 @@
           exclude_modalities: get(hasRole) && !get(isLearnerOnlyImport) ? null : Modalities.COURSE,
           baseurl,
         };
+        const languageFilterParams = get(baseLanguageFilterParams);
+        requestedLanguageFilterParams = languageFilterParams;
         if (get(isUserLoggedIn) && !baseurl) {
-          fetchContentNodeTreeProgress({ id, params });
+          fetchContentNodeTreeProgress({ id, params: { ...params, ...languageFilterParams } });
         }
         return Promise.all([
-          ContentNodeResource.fetchTree({
-            id,
-            params,
-          }),
+          _fetchTopic({ id, params, languageFilterParams }),
           fetchChannels({ baseurl }),
         ]).then(([fetchedTopic]) => {
           if (shouldResolve()) {
@@ -468,7 +511,11 @@
 
             id = childrenResults.id;
 
-            const redirectedToNewTopic = _handleTopicRedirect(route, children, id, skipped);
+            const isEmptiedByFilter = !isEmpty(languageFilterParams) && !children.length;
+            const redirectedToNewTopic =
+              !isRefetch &&
+              !isEmptiedByFilter &&
+              _handleTopicRedirect(route, children, id, skipped);
 
             if (redirectedToNewTopic) {
               // If we have encountered the skip logic, we need to reload the topic
@@ -485,36 +532,51 @@
 
             set(topic, fetchedTopic);
 
+            if (!get(searchScope)) {
+              set(searchScope, fetchedTopic);
+            }
+
             set(channel, currentChannel);
 
             set(loading, false);
+            set(contentsLoading, false);
             clearError();
           }
         });
       }
 
       function showTopicsTopic() {
+        const requestId = ++topicRequestId;
+        const shouldResolve = () => requestId === topicRequestId;
         const route = currentRoute();
         store.commit('SET_PAGE_NAME', route.name);
-        set(loading, true);
-        set(topic, null);
-        set(channel, null);
+        const isRefetch = Boolean(get(topic));
+        if (isRefetch) {
+          set(contentsLoading, true);
+        } else {
+          set(loading, true);
+          set(searchScope, null);
+          set(channel, null);
+          set(isRoot, false);
+        }
         set(contents, []);
-        set(isRoot, false);
         set(sidePanelIsOpen, false);
-        const shouldResolve = samePageCheckGenerator();
         let promise;
         if (props.deviceId) {
           promise = setCurrentDevice(props.deviceId).then(device => {
+            if (!shouldResolve()) {
+              return;
+            }
             const baseurl = device.base_url;
-            return _loadTopicsTopic({ baseurl, shouldResolve });
+            return _loadTopicsTopic({ baseurl, shouldResolve, isRefetch });
           });
         } else {
-          promise = _loadTopicsTopic({ shouldResolve });
+          promise = _loadTopicsTopic({ shouldResolve, isRefetch });
         }
         return promise.catch(error => {
           if (shouldResolve()) {
             set(loading, false);
+            set(contentsLoading, false);
             if (
               error === StudioNotAllowedError ||
               (error.response && error.response.status === 410)
@@ -527,8 +589,25 @@
         });
       }
 
-      watch([() => props.id, () => props.deviceId], showTopicsTopic);
+      watch(
+        [() => props.id, () => props.deviceId, baseLanguages],
+        ([id, deviceId], [oldId, oldDeviceId]) => {
+          if (id !== oldId || deviceId !== oldDeviceId) {
+            set(topic, null);
+          } else if (isEqual(get(baseLanguageFilterParams), requestedLanguageFilterParams)) {
+            return;
+          }
+          showTopicsTopic();
+        },
+      );
       showTopicsTopic();
+
+      const searchBar = ref(null);
+
+      function showAllLanguages() {
+        replaceRouteLanguages('');
+        get(searchBar).focus();
+      }
 
       const { searchInFolder$ } = searchAndFilterStrings;
 
@@ -555,6 +634,11 @@
         isUserLoggedIn,
         fetchContentNodeTreeProgress,
         loading,
+        contentsLoading,
+        baseLanguageFilterParams,
+        currentTopicRequestCheck,
+        searchBar,
+        showAllLanguages,
         sidePanelIsOpen,
         handleApiError,
       };
@@ -686,6 +770,7 @@
               !this.subTopicId && (topicChildren.length > childrenToDisplay || viewMore)
                 ? {
                   ...this.$route,
+                  name: PageNames.TOPICS_TOPIC,
                   params: {
                     ...this.$route.params,
                     subtopic: c.id,
@@ -704,6 +789,14 @@
               },
             ];
           }, []);
+      },
+      isLanguageFilterEmpty() {
+        return (
+          Boolean(this.topic) &&
+          !isEmpty(this.baseLanguageFilterParams) &&
+          !this.contentsForDisplay.length &&
+          !this.topicMore
+        );
       },
       subTopicId() {
         return this.subtopic;
@@ -785,11 +878,16 @@
           if (this.isUserLoggedIn && !this.deviceId) {
             this.fetchContentNodeTreeProgress(more);
           }
+          const isCurrentRequest = this.currentTopicRequestCheck();
           return ContentNodeResource.fetchTree(more)
             .then(data => {
+              if (!isCurrentRequest()) {
+                return;
+              }
+              const { results = [], more: nextMore = null } = data.children || {};
               const child = this.contents[parentIndex];
-              child.children.results = child.children.results.concat(data.children.results);
-              child.children.more = data.children.more;
+              child.children.results = child.children.results.concat(results);
+              child.children.more = nextMore;
               this.contents = [
                 ...this.contents.slice(0, parentIndex),
                 child,
@@ -798,7 +896,9 @@
               this.fetchRemoteBrowsingContentNodeUserData(data);
             })
             .catch(err => {
-              this.handleApiError({ error: err });
+              if (isCurrentRequest()) {
+                this.handleApiError({ error: err });
+              }
             });
         }
         return Promise.resolve();
@@ -815,20 +915,27 @@
           if (this.isUserLoggedIn && !this.deviceId) {
             this.fetchContentNodeTreeProgress(more);
           }
+          const isCurrentRequest = this.currentTopicRequestCheck();
           return ContentNodeResource.fetchTree(more)
             .then(data => {
-              this.contents = this.contents.concat(data.children.results);
+              if (!isCurrentRequest()) {
+                return;
+              }
+              const { results = [], more: nextMore = null } = data.children || {};
+              this.contents = this.contents.concat(results);
               this.topic = {
                 ...this.topic,
                 children: {
-                  results: [...this.topic.children.results, ...data.children.results],
-                  more: data.children.more,
+                  results: [...this.topic.children.results, ...results],
+                  more: nextMore,
                 },
               };
               this.fetchRemoteBrowsingContentNodeUserData(data);
             })
             .catch(err => {
-              this.handleApiError({ error: err });
+              if (isCurrentRequest()) {
+                this.handleApiError({ error: err });
+              }
             });
         }
       },
