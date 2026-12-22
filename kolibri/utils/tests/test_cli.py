@@ -261,12 +261,7 @@ print(flush=True)
 while not os.path.exists(flag):
     time.sleep(0.01)
 print("stop requested", flush=True)
-while os.path.exists(pid_file):
-    try:
-        os.remove(pid_file)
-    except PermissionError:
-        # Windows refuses to remove a file another process holds open.
-        time.sleep(0.01)
+os.remove(pid_file)
 """
 
 
@@ -381,6 +376,10 @@ def test_server_stop_returns_stopped_for_a_stale_pid_file(sleeper_scripts):
         assert not os.path.exists(server.PID_FILE)
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="Windows keeps an exited process openable while Popen holds its handle",
+)
 def test_stop_asks_a_responding_server_to_stop_however_it_was_launched(caplog):
     arguments = [
         "-c",
