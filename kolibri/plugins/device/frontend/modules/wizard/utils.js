@@ -2,7 +2,7 @@ import RemoteChannelResource from 'kolibri-common/apiResources/RemoteChannelReso
 import TaskResource from 'kolibri/apiResources/TaskResource';
 import { TaskTypes } from 'kolibri-common/utils/syncTaskUtils';
 import { pageLoading } from 'kolibri-common/composables/usePageLoading';
-import { ErrorTypes } from '../../constants';
+import { ContentWizardErrors, ErrorTypes } from '../../constants';
 import { waitForTaskToComplete } from '../manageContent/utils';
 import { getChannelWithContentSizes } from './apiChannelMetadata';
 
@@ -56,11 +56,11 @@ export function downloadChannelMetadata(store) {
   pageLoading.value = false;
 
   return TaskResource.startTask(taskParams)
-    .catch(() => Promise.reject({ errorType: ErrorTypes.CONTENT_DB_LOADING_ERROR }))
     .then(task => {
       // NOTE: store.watch is not available to dispatched actions
       return waitForTaskToComplete(store, task.id);
     })
+    .catch(() => Promise.reject({ error: ContentWizardErrors.CHANNEL_METADATA_DOWNLOAD_ERROR }))
     .then(completedTask => {
       const { taskId, cancelled } = completedTask;
       if (taskId && !cancelled) {
