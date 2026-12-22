@@ -12,7 +12,7 @@ echo "Installer: $INSTALLER_PATH"
 echo ""
 
 # 1. Install
-echo "[1/6] Installing Kolibri..."
+echo "[1/7] Installing Kolibri..."
 "$INSTALLER_PATH" //VERYSILENT //SUPPRESSMSGBOXES //LANG=es_419 //LOG="$LOG_FILE" || {
     echo "ERROR: Installer exited with code $?"
     head -100 "$LOG_FILE" 2>/dev/null || echo "Log file not found"
@@ -36,7 +36,7 @@ done
 echo "✓ Installation completed in ${ELAPSED}s"
 
 # 2. Verify installation
-echo "[2/6] Verifying installation files..."
+echo "[2/7] Verifying installation files..."
 if [ ! -f "$INSTALL_DIR/KolibriApp.exe" ]; then
     echo "ERROR: KolibriApp.exe not found at $INSTALL_DIR/KolibriApp.exe"
     echo "Install directory contents:"
@@ -57,7 +57,7 @@ fi
 echo "✓ Installation files verified"
 
 # 3. Wait for Kolibri service to be running (installer starts it automatically)
-echo "[3/6] Waiting for Kolibri service to start..."
+echo "[3/7] Waiting for Kolibri service to start..."
 TIMEOUT=60
 ELAPSED=0
 while ! sc query Kolibri | grep -q "RUNNING"; do
@@ -72,7 +72,7 @@ done
 echo "✓ Kolibri service is running"
 
 # 4. Wait for the service to log the port it is serving on
-echo "[4/6] Waiting for service logs..."
+echo "[4/7] Waiting for service logs..."
 # The service runs its server with --run-as-server, which logs to its own file.
 KOLIBRI_LOG="/c/ProgramData/kolibri/logs/kolibri-app-server.txt"
 # The kolibri_app plugin sets HTTP_PORT to 0, so only the bound port is usable.
@@ -101,7 +101,7 @@ fi
 echo "✓ Detected port: $PORT"
 
 # 5. Check API endpoint
-echo "[5/6] Checking API endpoint..."
+echo "[5/7] Checking API endpoint..."
 HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" "http://localhost:$PORT/api/public/info/" || echo "000")
 if [ "$HTTP_CODE" != "200" ]; then
     echo "ERROR: API endpoint returned HTTP $HTTP_CODE (expected 200)"
@@ -128,7 +128,7 @@ fi
 echo "✓ Installer language served: $REDIRECT_URL"
 
 # 6. Check for errors in logs
-echo "[6/6] Checking for errors in logs..."
+echo "[6/7] Checking for errors in logs..."
 ERROR_COUNT=$(grep -i "error" "$KOLIBRI_LOG" | grep -v "DEBUG" | wc -l || echo "0")
 if [ "$ERROR_COUNT" -gt 0 ]; then
     echo "WARNING: Found $ERROR_COUNT error messages in logs"
@@ -137,6 +137,20 @@ if [ "$ERROR_COUNT" -gt 0 ]; then
 else
     echo "✓ No errors found in logs"
 fi
+
+# 7. Run the installed kolibri command
+echo "[7/7] Running kolibri manage help..."
+HELP_OUTPUT=$("$INSTALL_DIR/kolibri.exe" manage help) || {
+    echo "ERROR: kolibri manage help exited with code $?"
+    echo "$HELP_OUTPUT"
+    exit 1
+}
+if ! echo "$HELP_OUTPUT" | grep -q "deletefacility"; then
+    echo "ERROR: kolibri manage help did not list the management commands"
+    echo "$HELP_OUTPUT"
+    exit 1
+fi
+echo "✓ kolibri command works"
 
 echo ""
 echo "========================================"

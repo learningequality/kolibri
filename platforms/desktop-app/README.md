@@ -93,6 +93,21 @@ make run-dev
 This uses the Kolibri library from `kolibrisrc/` and the `kolibri-app` code and assets from your `src/` directory.
 
 
+## Running the `kolibri` command
+Both apps include a `kolibri` command that acts on the same data as the app.
+
+- **Windows:** the installer adds it to the `PATH`. Open a new Command Prompt or PowerShell window and run:
+  ```
+  kolibri manage help
+  ```
+- **macOS:** run it by its full path in Terminal:
+  ```
+  /Applications/Kolibri.app/Contents/MacOS/kolibri manage help
+  ```
+
+`start`, `stop`, `restart` and `services` are not available. Use the Kolibri app to start and stop Kolibri.
+
+
 ## Exporting a p12 certificate for codesigning
 To export the necessary p12 certificate used for codesigning, first be sure to have the certificate from developer.apple.com in your keychain. The certificate should be something like Developer ID Application: Foundation for Learning Equality ([ID of numbers and letters]). If you need to request the certificate to add to your keychain, follow [the instructions provided by Apple here](https://support.apple.com/guide/keychain-access/request-a-certificate-authority-kyca2793/mac).
 

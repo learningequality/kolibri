@@ -12,7 +12,7 @@ echo "DMG: $DMG_PATH"
 echo ""
 
 # 1. Mount and verify DMG
-echo "[1/6] Mounting and verifying DMG..."
+echo "[1/7] Mounting and verifying DMG..."
 hdiutil attach "$DMG_PATH" -mountpoint "$MOUNT_POINT"
 sleep 2
 
@@ -45,6 +45,10 @@ if [ -z "$EXECUTABLE" ]; then
     fail_mounted "Kolibri executable not found" "$MOUNT_POINT/Kolibri.app/Contents/MacOS"
 fi
 
+if plutil -extract LSBackgroundOnly raw "$MOUNT_POINT/Kolibri.app/Contents/Info.plist" > /dev/null 2>&1; then
+    fail_mounted "Kolibri.app is marked LSBackgroundOnly, which hides its Dock icon and menu bar"
+fi
+
 APP_PACKAGE_DIR="$MOUNT_POINT/Kolibri.app/Contents/Resources/kolibri_app"
 if [ ! -f "$APP_PACKAGE_DIR/locales/es_419/LC_MESSAGES/wxapp.mo" ]; then
     fail_mounted "es_419 wxapp.mo not found in app bundle" "$APP_PACKAGE_DIR"
@@ -52,14 +56,14 @@ fi
 echo "✓ DMG verified, found executable: $EXECUTABLE"
 
 # 2. Copy app and unmount DMG
-echo "[2/6] Copying app bundle..."
+echo "[2/7] Copying app bundle..."
 rm -rf "$APP_PATH"
 cp -R "$MOUNT_POINT/Kolibri.app" "$APP_PATH"
 hdiutil detach "$MOUNT_POINT"
 echo "✓ App copied and DMG unmounted"
 
 # 3. Launch and verify process
-echo "[3/6] Launching Kolibri..."
+echo "[3/7] Launching Kolibri..."
 open "$APP_PATH"
 sleep 30
 
@@ -72,7 +76,7 @@ APP_PID=$(pgrep -f "Kolibri.app" | head -1)
 echo "✓ Process running (PID: $APP_PID)"
 
 # 4. Parse logs for port
-echo "[4/6] Parsing logs for port..."
+echo "[4/7] Parsing logs for port..."
 KOLIBRI_LOG="${HOME}/.kolibri/logs/kolibri-app.txt"
 
 # Wait for log file
@@ -115,7 +119,7 @@ fi
 echo "✓ Detected port: $PORT"
 
 # 5. Check API endpoint
-echo "[5/6] Checking API endpoint..."
+echo "[5/7] Checking API endpoint..."
 # Retry briefly: the server may need a moment after logging its port before it
 # accepts connections.
 HTTP_CODE="000"
@@ -149,7 +153,7 @@ echo "API Response: $API_RESPONSE" | head -c 200
 echo ""
 
 # 6. Check for errors in logs
-echo "[6/6] Checking for errors in logs..."
+echo "[6/7] Checking for errors in logs..."
 ERROR_COUNT=$(grep -i "error" "$KOLIBRI_LOG" | grep -v "DEBUG" | wc -l | tr -d ' ')
 if [ "$ERROR_COUNT" -gt 0 ]; then
     echo "WARNING: Found $ERROR_COUNT error messages in logs"
@@ -158,6 +162,20 @@ if [ "$ERROR_COUNT" -gt 0 ]; then
 else
     echo "✓ No errors found in logs"
 fi
+
+# 7. Run the bundled kolibri command
+echo "[7/7] Running kolibri manage help..."
+HELP_OUTPUT=$("$APP_PATH/Contents/MacOS/kolibri" manage help) || {
+    echo "ERROR: kolibri manage help exited with code $?"
+    echo "$HELP_OUTPUT"
+    exit 1
+}
+if ! echo "$HELP_OUTPUT" | grep -q "deletefacility"; then
+    echo "ERROR: kolibri manage help did not list the management commands"
+    echo "$HELP_OUTPUT"
+    exit 1
+fi
+echo "✓ kolibri command works"
 
 echo ""
 echo "========================================"
