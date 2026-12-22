@@ -252,8 +252,15 @@ def test_kolibri_listen_port_env(monkeypatch):
 SLEEPER = "import time; print(flush=True); time.sleep(60)"
 
 
+def _remove_process_files():
+    for path in (server.PID_FILE, server.PROCESS_CONTROL_FLAG):
+        with suppress(FileNotFoundError):
+            os.remove(path)
+
+
 @contextmanager
 def _pid_file_naming_a_process(arguments, cwd=None):
+    _remove_process_files()
     with subprocess.Popen(
         [sys.executable, *arguments], stdout=subprocess.PIPE, cwd=cwd
     ) as process:
@@ -268,9 +275,7 @@ def _pid_file_naming_a_process(arguments, cwd=None):
         finally:
             process.kill()
             reaper.join()
-            for path in (server.PID_FILE, server.PROCESS_CONTROL_FLAG):
-                with suppress(FileNotFoundError):
-                    os.remove(path)
+            _remove_process_files()
 
 
 @pytest.fixture
