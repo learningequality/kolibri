@@ -5,6 +5,8 @@ from pathlib import Path
 
 import pytest
 
+import kolibri
+
 DESKTOP_APP = Path(__file__).resolve().parents[1]
 COMMAND_SCRIPT = DESKTOP_APP / "src/kolibri_app/kolibri_command.py"
 RUN_HOOK_THEN_WRITE = """
@@ -52,3 +54,19 @@ def test_command_script_runs_the_desktop_command(tmp_path):
 
     assert result.returncode == 1
     assert "Use the Kolibri app" in result.stderr
+
+
+@pytest.mark.parametrize(
+    "args, code, text",
+    [
+        (["status"], 1, "Stopped (1)"),
+        (["manage", "help", "--skip-update"], 0, "deletefacility"),
+    ],
+)
+def test_command_is_not_blocked(args, code, text, tmp_path):
+    (tmp_path / ".data_version").write_text(kolibri.__version__)
+
+    result = run_python([COMMAND_SCRIPT, *args], tmp_path)
+
+    assert result.returncode == code
+    assert text in result.stdout + result.stderr

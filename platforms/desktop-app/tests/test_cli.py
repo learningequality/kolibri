@@ -31,30 +31,3 @@ def test_server_command_points_to_the_app(server_calls, command, args):
     assert "Use the Kolibri app" in result.output
     for call in server_calls:
         call.assert_not_called()
-
-
-def test_status_is_not_blocked():
-    with (
-        mock.patch("kolibri.utils.cli.initialize"),
-        mock.patch("kolibri.utils.cli.get_version", return_value="0.20.0"),
-        mock.patch.object(
-            server,
-            "get_urls",
-            return_value=(server.STATUS_RUNNING, ["http://127.0.0.1:1234"]),
-        ),
-    ):
-        result = CliRunner().invoke(main, ["status"])
-
-    assert result.exit_code == server.STATUS_RUNNING
-    assert "http://127.0.0.1:1234" in result.output
-
-
-def test_manage_is_not_blocked():
-    with (
-        mock.patch("kolibri.utils.cli.initialize"),
-        mock.patch("kolibri.utils.cli.execute_from_command_line") as execute,
-    ):
-        result = CliRunner().invoke(main, ["manage", "deletefacility", "--noinput"])
-
-    assert result.exit_code == 0
-    execute.assert_called_once_with(["kolibri manage", "deletefacility", "--noinput"])
