@@ -18,6 +18,7 @@ import useBaseSearch, { useBaseSearchMock } from 'kolibri-common/composables/use
 import useChannels, { useChannelsMock } from 'kolibri-common/composables/useChannels';
 /* eslint-enable import-x/named */
 import { pageLoading } from 'kolibri-common/composables/usePageLoading';
+import pending from '../../__tests__/utils/pending';
 import { PageNames } from '../../constants';
 import { learnStrings } from '../commonLearnStrings';
 import { pageTitleStrings } from '../LibraryPage/NoResourcePage';
@@ -107,16 +108,6 @@ async function makeWrapper({ options, fullMount = false } = {}) {
   }
   await flushPromises();
   return wrapper;
-}
-
-function pending() {
-  let resolve;
-  let reject;
-  const promise = new Promise((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
 }
 
 function mockPeer(kolibriVersion = '0.21.0') {

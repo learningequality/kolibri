@@ -3,6 +3,7 @@ import { render, screen } from '@testing-library/vue';
 import router from 'kolibri/router';
 import useUser from 'kolibri/composables/useUser';
 import { pageLoading } from 'kolibri-common/composables/usePageLoading';
+import { flushNavigation, navigate } from '../../__tests__/utils/navigation';
 import store from '../../store';
 import { ClassesPageNames, PageNames } from '../../constants';
 import routes from '../index';
@@ -70,15 +71,6 @@ const otherLibraryRoutes = [
   [PageNames.TOPICS_CONTENT, { id: 'content-1' }],
   [PageNames.EXPLORE_LIBRARIES, {}],
 ];
-
-async function navigate(location) {
-  await router.push(location).catch(() => {});
-  await flushNavigation();
-}
-
-function flushNavigation() {
-  return new Promise(resolve => setTimeout(resolve, 0));
-}
 
 // The router only listens for popstate once an app mounts it, so this reads the URL.
 function back() {
