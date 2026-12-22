@@ -76,11 +76,11 @@ Use `Resource` from `kolibri/apiResource`. Define in `apiResources.js`. Never us
 ### ⚠️ Backend APIs: Use ValuesViewset with Serializer Derivation
 Use `ValuesViewset` (or `ReadOnlyValuesViewset`) from `kolibri.core.api` for new API endpoints — not `ModelViewSet`, `ViewSet`, or `GenericViewSet`. Define a DRF serializer as the source of truth; the viewset derives the `values()` query automatically:
 ```python
+from rest_framework import serializers
 from kolibri.core.api import ReadOnlyValuesViewset
-from kolibri.core.serializers import KolibriModelSerializer
 
 
-class MySerializer(KolibriModelSerializer):
+class MySerializer(serializers.ModelSerializer):
     class Meta:
         model = MyModel
         fields = ("id", "title", "description")
@@ -90,8 +90,6 @@ class MyViewSet(ReadOnlyValuesViewset):
     serializer_class = MySerializer
     queryset = MyModel.objects.all()
 ```
-
-Subclass `KolibriModelSerializer`, not DRF's `ModelSerializer`: only it maps `DateTimeTzField` to a serializer field.
 
 The model should define a default `ordering` in its `Meta`, or the viewset's `queryset` should set an explicit `order_by()` — response ordering (and pagination) is nondeterministic otherwise. A queryset that aggregates (`annotate()` with `Count`, `Sum`, etc.) needs the explicit `order_by()`: Django leaves `Meta.ordering` out of any `GROUP BY` query.
 
