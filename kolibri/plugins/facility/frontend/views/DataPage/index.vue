@@ -69,6 +69,14 @@
             :text="$tr('generateLogButtonText')"
             @click="sessionDateRangeModal = true"
           />
+          <p
+            aria-live="polite"
+            aria-atomic="true"
+            :class="sessionLogError === null ? 'visuallyhidden' : 'log-error'"
+            data-testid="session-log-status"
+            dir="auto"
+            v-text="logErrorMessage(sessionLogError)"
+          ></p>
         </KGridItem>
         <KGridItem>
           <p
@@ -126,6 +134,14 @@
             :text="$tr('generateLogButtonText')"
             @click="summaryDateRangeModal = true"
           />
+          <p
+            aria-live="polite"
+            aria-atomic="true"
+            :class="summaryLogError === null ? 'visuallyhidden' : 'log-error'"
+            data-testid="summary-log-status"
+            dir="auto"
+            v-text="logErrorMessage(summaryLogError)"
+          ></p>
         </KGridItem>
       </KGrid>
     </KPageContainer>
@@ -266,7 +282,12 @@
         'firstLogDate',
       ]),
       ...mapGetters(['facilityPageLinks']),
-      ...mapState('manageCSV', ['sessionDateCreated', 'summaryDateCreated']),
+      ...mapState('manageCSV', [
+        'sessionDateCreated',
+        'summaryDateCreated',
+        'sessionLogError',
+        'summaryLogError',
+      ]),
       pollForTasks() {
         return this.$route.name === PageNames.DATA_EXPORT_PAGE;
       },
@@ -352,6 +373,12 @@
         if (this.intervalId) {
           this.intervalId = clearInterval(this.intervalId);
         }
+      },
+      logErrorMessage(error) {
+        if (error === null) {
+          return '';
+        }
+        return error || this.$tr('logExportFailed');
       },
       downloadSessionLog() {
         downloadCsvFile('session', this.facilityId);
@@ -445,6 +472,11 @@
         message: 'You cannot select a future date',
         context: 'Error message displayed when an unavailable future date is entered',
       },
+      logExportFailed: {
+        message: 'Could not generate the log file.',
+        context:
+          'Error when generating a session or summary log file fails without a detailed message.',
+      },
       beforeFirstAllowedDateError: {
         message: 'Date must be after {date}',
         context: 'Error message displayed when the input date is before the first allowed date',
@@ -504,6 +536,11 @@
   // conditional class to support KButton order style; based on computed prop windowSizeStyle
   /deep/ .section-buttons-flex div {
     display: flex;
+  }
+
+  .log-error {
+    color: var(--tokens-error);
+    white-space: pre-line;
   }
 
   .generate-calendar /deep/ .months-text {
