@@ -9,6 +9,7 @@ import { bulkUserManagementStrings } from 'kolibri-common/strings/bulkUserManage
 import { picturePasswordStrings } from 'kolibri-common/strings/picturePasswords';
 import { DemographicConstants, UserKinds } from 'kolibri/constants';
 import VueRouter from 'vue-router';
+import { onBeforeRouteLeave } from 'vue-router/composables';
 import useUserManagement from '../../../../../composables/useUserManagement';
 import { useUserManagementMock } from '../../../../../composables/__mocks__/useUserManagement';
 import makeStore from '../../../../../__tests__/utils/makeStore';
@@ -125,6 +126,22 @@ describe('UserCreateSidePanel', () => {
     await waitFor(() =>
       expect(document.title).toBe(`${bulkUserManagementStrings.newUsers$()} - Kolibri`),
     );
+  });
+
+  it('shows the close confirmation inside the panel when leaving with unsaved changes', async () => {
+    setup();
+    await waitForFormReady();
+    await fillRequired();
+
+    const [leaveGuard] = onBeforeRouteLeave.mock.calls[0];
+    const next = jest.fn();
+    leaveGuard({ name: PageNames.NEW_USERS_PAGE }, {}, next);
+
+    expect(next).toHaveBeenCalledWith(false);
+    const panel = screen.getByRole('dialog', { name: pageTitleStrings.createNewUserHeader$() });
+    expect(
+      await within(panel).findByRole('dialog', { name: coreStrings.closeConfirmationTitle$() }),
+    ).toBeInTheDocument();
   });
 
   describe('initial state', () => {
