@@ -55,5 +55,5 @@ export function useDevicesMock(overrides = {}) {
 export default jest.fn(() => useDevicesMock());
 
 export const setCurrentDevice = jest.fn(id =>
-  Promise.resolve({ id, device_name: 'test-device', baseurl: 'http://test-device' }),
+  Promise.resolve({ id, device_name: 'test-device', base_url: `http://${id}` }),
 );
