@@ -1,9 +1,13 @@
 import datetime
+import json
 from unittest.mock import call
 from unittest.mock import Mock
 from unittest.mock import patch
 
 import pytz
+from django.db import connections
+from django.db import router
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from rest_framework import serializers
 from rest_framework import status
@@ -21,6 +25,7 @@ from kolibri.core.tasks.exceptions import JobRunning
 from kolibri.core.tasks.job import Job
 from kolibri.core.tasks.job import State
 from kolibri.core.tasks.main import job_storage
+from kolibri.core.tasks.models import Job as ORMJob
 from kolibri.core.tasks.permissions import CanManageContent
 from kolibri.core.tasks.permissions import IsSuperAdmin
 from kolibri.core.tasks.registry import RegisteredTask
@@ -40,7 +45,7 @@ fake_job_defaults = {
     "cancellable": False,
     "extra_metadata": {},
     "func": "",
-    "args": (),
+    "args": [],
     "kwargs": {},
 }
 
@@ -59,6 +64,49 @@ class dummy_orm_job_data:
     max_retries = 3
     last_finished_state = None
     last_finished_time = None
+
+
+def fake_orm_job(job=None, **kwargs):
+    if job is not None:
+        data = {
+            "job_id": job.job_id,
+            "facility_id": job.facility_id,
+            "state": job.state,
+            "exception": job.exception,
+            "traceback": job.traceback,
+            "percentage_progress": job.percentage_progress,
+            "cancellable": job.cancellable,
+            "extra_metadata": job.extra_metadata,
+            "func": job.func,
+            "args": job.args,
+            "kwargs": job.kwargs,
+        }
+    else:
+        data = fake_job_defaults.copy()
+    data.update(kwargs)
+    saved = {
+        "facility_id": data["facility_id"],
+        "exception": data["exception"],
+        "traceback": data["traceback"],
+        "cancellable": data["cancellable"],
+        "extra_metadata": data["extra_metadata"],
+        "args": list(data["args"]),
+        "kwargs": data["kwargs"],
+    }
+    return Mock(
+        spec=ORMJob,
+        id=data["job_id"],
+        func=data["func"],
+        state=data["state"],
+        saved_job=json.dumps(saved),
+        scheduled_time=dummy_orm_job_data.scheduled_time,
+        repeat=dummy_orm_job_data.repeat,
+        interval=dummy_orm_job_data.interval,
+        retry_interval=dummy_orm_job_data.retry_interval,
+        max_retries=dummy_orm_job_data.max_retries,
+        last_finished_state=dummy_orm_job_data.last_finished_state,
+        last_finished_time=dummy_orm_job_data.last_finished_time,
+    )
 
 
 class BaseAPITestCase(APITestCase):
@@ -95,10 +143,9 @@ class TaskAPITestCase(BaseAPITestCase):
         self.client.login(username=self.superuser.username, password=DUMMY_PASSWORD)
 
     def test_task_cancel(self, job_storage_mock):
-        job_storage_mock.get_job.return_value = fake_job(
+        job_storage_mock.get_orm_job.return_value = fake_orm_job(
             state=State.QUEUED, cancellable=True
         )
-        job_storage_mock.get_orm_job.return_value = dummy_orm_job_data
         TaskRegistry[""] = RegisteredTask(lambda x: None)
         response = self.client.post(
             reverse("kolibri:core:task-cancel", kwargs={"pk": "1"}), format="json"
@@ -107,7 +154,7 @@ class TaskAPITestCase(BaseAPITestCase):
         TaskRegistry.clear()
 
     def test_task_cancel_no_task(self, job_storage_mock):
-        job_storage_mock.cancel.side_effect = JobNotFound()
+        job_storage_mock.get_orm_job.side_effect = JobNotFound()
         response = self.client.post(
             reverse("kolibri:core:task-cancel", kwargs={"pk": "1"}), format="json"
         )
@@ -259,10 +306,9 @@ class CreateTaskAPITestCase(BaseAPITestCase):
         TaskRegistry["kolibri.core.tasks.test.test_api.add"] = add
 
         mock_job_storage.enqueue_job.return_value = "test"
-        mock_job_storage.get_job.return_value = fake_job(
+        mock_job_storage.get_orm_job.return_value = fake_orm_job(
             state=State.QUEUED, job_id="test"
         )
-        mock_job_storage.get_orm_job.return_value = dummy_orm_job_data
 
         response = self.client.post(
             reverse("kolibri:core:task-list"),
@@ -279,7 +325,7 @@ class CreateTaskAPITestCase(BaseAPITestCase):
             "type": "",
             "cancellable": False,
             "clearable": False,
-            "args": (),
+            "args": [],
             "kwargs": {},
             "extra_metadata": {},
             "facility_id": None,
@@ -305,7 +351,7 @@ class CreateTaskAPITestCase(BaseAPITestCase):
         self.assertEqual(mock_job_storage.enqueue_job.call_args[0][0].kwargs, {})
 
         # Do we retrieve the task from db to ready the response?
-        mock_job_storage.get_job.assert_called_once_with("test")
+        mock_job_storage.get_orm_job.assert_called_once_with("test")
 
     def test_api_handles_bulk_task_without_validator(self, mock_job_storage):
         @register_task(permission_classes=[IsSuperAdmin])
@@ -313,10 +359,9 @@ class CreateTaskAPITestCase(BaseAPITestCase):
             return kwargs["x"] + kwargs["y"]
 
         mock_job_storage.enqueue_job.return_value = "test"
-        mock_job_storage.get_job.return_value = fake_job(
+        mock_job_storage.get_orm_job.return_value = fake_orm_job(
             state=State.QUEUED, job_id="test"
         )
-        mock_job_storage.get_orm_job.return_value = dummy_orm_job_data
 
         TaskRegistry["kolibri.core.tasks.test.test_api.add"] = add
 
@@ -341,7 +386,7 @@ class CreateTaskAPITestCase(BaseAPITestCase):
                 "type": "",
                 "cancellable": False,
                 "clearable": False,
-                "args": (),
+                "args": [],
                 "kwargs": {},
                 "extra_metadata": {},
                 "facility_id": None,
@@ -362,7 +407,7 @@ class CreateTaskAPITestCase(BaseAPITestCase):
                 "type": "",
                 "cancellable": False,
                 "clearable": False,
-                "args": (),
+                "args": [],
                 "kwargs": {},
                 "extra_metadata": {},
                 "facility_id": None,
@@ -396,8 +441,8 @@ class CreateTaskAPITestCase(BaseAPITestCase):
             )
 
         # Do we retrieve the task from db to ready the response?
-        self.assertEqual(mock_job_storage.get_job.call_count, 2)
-        mock_job_storage.get_job.assert_has_calls([call("test"), call("test")])
+        self.assertEqual(mock_job_storage.get_orm_job.call_count, 2)
+        mock_job_storage.get_orm_job.assert_has_calls([call("test"), call("test")])
 
     def test_api_handles_single_task_with_validator(self, mock_job_storage):
         test = self
@@ -424,13 +469,12 @@ class CreateTaskAPITestCase(BaseAPITestCase):
         TaskRegistry["kolibri.core.tasks.test.test_api.add"] = add
 
         mock_job_storage.enqueue_job.return_value = "test"
-        mock_job_storage.get_job.return_value = fake_job(
+        mock_job_storage.get_orm_job.return_value = fake_orm_job(
             state=State.QUEUED,
             job_id="test",
             kwargs={"x": 0, "y": 42},
             extra_metadata={"facility": "kolibri HQ"},
         )
-        mock_job_storage.get_orm_job.return_value = dummy_orm_job_data
 
         response = self.client.post(
             reverse("kolibri:core:task-list"),
@@ -448,7 +492,7 @@ class CreateTaskAPITestCase(BaseAPITestCase):
             "cancellable": False,
             "clearable": False,
             "facility_id": None,
-            "args": (),
+            "args": [],
             "kwargs": {"x": 0, "y": 42},
             "extra_metadata": {
                 "facility": "kolibri HQ",
@@ -484,7 +528,7 @@ class CreateTaskAPITestCase(BaseAPITestCase):
         )
 
         # Do we retrieve the task from db to ready the response?
-        mock_job_storage.get_job.assert_called_once_with("test")
+        mock_job_storage.get_orm_job.assert_called_once_with("test")
 
     def test_api_handles_bulk_task_with_validator(self, mock_job_storage):
         test = self
@@ -511,13 +555,12 @@ class CreateTaskAPITestCase(BaseAPITestCase):
         TaskRegistry["kolibri.core.tasks.test.test_api.add"] = add
 
         mock_job_storage.enqueue_job.return_value = "test"
-        mock_job_storage.get_job.return_value = fake_job(
+        mock_job_storage.get_orm_job.return_value = fake_orm_job(
             state=State.QUEUED,
             job_id="test",
             kwargs={"x": 0, "y": 42},
             extra_metadata={"facility": "kolibri HQ"},
         )
-        mock_job_storage.get_orm_job.return_value = dummy_orm_job_data
 
         request_payload = [
             {"type": "kolibri.core.tasks.test.test_api.add", "kolibri": "fly"},
@@ -543,7 +586,7 @@ class CreateTaskAPITestCase(BaseAPITestCase):
                 "cancellable": False,
                 "clearable": False,
                 "facility_id": None,
-                "args": (),
+                "args": [],
                 "kwargs": {"x": 0, "y": 42},
                 "extra_metadata": {
                     "facility": "kolibri HQ",
@@ -566,7 +609,7 @@ class CreateTaskAPITestCase(BaseAPITestCase):
                 "cancellable": False,
                 "clearable": False,
                 "facility_id": None,
-                "args": (),
+                "args": [],
                 "kwargs": {"x": 0, "y": 42},
                 "extra_metadata": {
                     "facility": "kolibri HQ",
@@ -602,8 +645,8 @@ class CreateTaskAPITestCase(BaseAPITestCase):
             )
 
         # Do we retrieve the task from db to ready the response?
-        self.assertEqual(mock_job_storage.get_job.call_count, 2)
-        mock_job_storage.get_job.assert_has_calls([call("test"), call("test")])
+        self.assertEqual(mock_job_storage.get_orm_job.call_count, 2)
+        mock_job_storage.get_orm_job.assert_has_calls([call("test"), call("test")])
 
 
 @patch("kolibri.core.tasks.viewsets.tasks.job_storage")
@@ -619,10 +662,6 @@ class EnqueueArgsCreateAPITestCase(BaseAPITestCase):
         cls.enqueue_in_timedelta = str(cls.timedelta_obj)
 
     def setUp(self):
-        @register_task(job_id="test-id")
-        def life():
-            return 42
-
         TaskRegistry["kolibri.core.tasks.test.test_api.life"] = life
         self.registered_task = TaskRegistry["kolibri.core.tasks.test.test_api.life"]
         self.client.login(username=self.superuser.username, password=DUMMY_PASSWORD)
@@ -720,8 +759,7 @@ class EnqueueArgsCreateAPITestCase(BaseAPITestCase):
             },
         ]
 
-        mock_job_storage.get_job.return_value = fake_job(state=State.QUEUED)
-        mock_job_storage.get_orm_job.return_value = dummy_orm_job_data
+        mock_job_storage.get_orm_job.return_value = fake_orm_job(state=State.QUEUED)
 
         for enq_arg in acceptable_enqueue_args:
             response = self.client.post(
@@ -748,10 +786,9 @@ class EnqueueArgsCreateAPITestCase(BaseAPITestCase):
         )
 
         mock_job_storage.enqueue_at.return_value = "test"
-        mock_job_storage.get_job.return_value = fake_job(
+        mock_job_storage.get_orm_job.return_value = fake_orm_job(
             state=State.QUEUED, job_id="test"
         )
-        mock_job_storage.get_orm_job.return_value = dummy_orm_job_data
 
         response = self.client.post(
             reverse("kolibri:core:task-list"),
@@ -775,10 +812,9 @@ class EnqueueArgsCreateAPITestCase(BaseAPITestCase):
         }
 
         mock_job_storage.enqueue_in.return_value = "test"
-        mock_job_storage.get_job.return_value = fake_job(
+        mock_job_storage.get_orm_job.return_value = fake_orm_job(
             state=State.QUEUED, job_id="test"
         )
-        mock_job_storage.get_orm_job.return_value = dummy_orm_job_data
 
         response = self.client.post(
             reverse("kolibri:core:task-list"),
@@ -798,10 +834,9 @@ class EnqueueArgsCreateAPITestCase(BaseAPITestCase):
 
     def test_enqueue_job_with_retry_interval(self, mock_job_storage):
         mock_job_storage.enqueue_job.return_value = "test"
-        mock_job_storage.get_job.return_value = fake_job(
+        mock_job_storage.get_orm_job.return_value = fake_orm_job(
             state=State.QUEUED, job_id="test"
         )
-        mock_job_storage.get_orm_job.return_value = dummy_orm_job_data
 
         response = self.client.post(
             reverse("kolibri:core:task-list"),
@@ -821,10 +856,9 @@ class EnqueueArgsCreateAPITestCase(BaseAPITestCase):
 
     def test_enqueue_at_with_retry_interval(self, mock_job_storage):
         mock_job_storage.enqueue_at.return_value = "test"
-        mock_job_storage.get_job.return_value = fake_job(
+        mock_job_storage.get_orm_job.return_value = fake_orm_job(
             state=State.QUEUED, job_id="test"
         )
-        mock_job_storage.get_orm_job.return_value = dummy_orm_job_data
 
         response = self.client.post(
             reverse("kolibri:core:task-list"),
@@ -847,10 +881,9 @@ class EnqueueArgsCreateAPITestCase(BaseAPITestCase):
 
     def test_enqueue_in_with_retry_interval(self, mock_job_storage):
         mock_job_storage.enqueue_in.return_value = "test"
-        mock_job_storage.get_job.return_value = fake_job(
+        mock_job_storage.get_orm_job.return_value = fake_orm_job(
             state=State.QUEUED, job_id="test"
         )
-        mock_job_storage.get_orm_job.return_value = dummy_orm_job_data
 
         response = self.client.post(
             reverse("kolibri:core:task-list"),
@@ -870,6 +903,11 @@ class EnqueueArgsCreateAPITestCase(BaseAPITestCase):
         self.assertEqual(mock_job_storage.enqueue_in.call_args[1]["retry_interval"], 60)
 
 
+@register_task(job_id="test-id")
+def life():
+    return 42
+
+
 @patch("kolibri.core.tasks.viewsets.tasks.job_storage")
 class EnqueueArgsUpdateAPITestCase(BaseAPITestCase):
     @classmethod
@@ -883,10 +921,6 @@ class EnqueueArgsUpdateAPITestCase(BaseAPITestCase):
         cls.enqueue_in_timedelta = str(cls.timedelta_obj)
 
     def setUp(self):
-        @register_task(job_id="test-id")
-        def life():
-            return 42
-
         TaskRegistry["kolibri.core.tasks.test.test_api.life"] = life
         self.registered_task = TaskRegistry["kolibri.core.tasks.test.test_api.life"]
         self.fake_job = fake_job(
@@ -900,7 +934,7 @@ class EnqueueArgsUpdateAPITestCase(BaseAPITestCase):
         TaskRegistry.clear()
 
     def test_erroneous_request(self, mock_job_storage):
-        mock_job_storage.get_job.return_value = self.fake_job
+        mock_job_storage.get_orm_job.return_value = fake_orm_job(self.fake_job)
         erroneous_enqueue_args = [
             {"enqueue_at": self.enqueue_in_timedelta},  # Wrong format.
             {  # Both `enqueue_at` and `enqueue_in` specified.
@@ -977,8 +1011,7 @@ class EnqueueArgsUpdateAPITestCase(BaseAPITestCase):
             },
         ]
 
-        mock_job_storage.get_job.return_value = self.fake_job
-        mock_job_storage.get_orm_job.return_value = dummy_orm_job_data
+        mock_job_storage.get_orm_job.return_value = fake_orm_job(self.fake_job)
 
         for enq_arg in acceptable_enqueue_args:
             response = self.client.patch(
@@ -1004,8 +1037,7 @@ class EnqueueArgsUpdateAPITestCase(BaseAPITestCase):
         )
 
         mock_job_storage.enqueue_at.return_value = "test-id"
-        mock_job_storage.get_job.return_value = self.fake_job
-        mock_job_storage.get_orm_job.return_value = dummy_orm_job_data
+        mock_job_storage.get_orm_job.return_value = fake_orm_job(self.fake_job)
 
         response = self.client.patch(
             reverse("kolibri:core:task-detail", kwargs={"pk": "test-id"}),
@@ -1028,8 +1060,7 @@ class EnqueueArgsUpdateAPITestCase(BaseAPITestCase):
         }
 
         mock_job_storage.enqueue_in.return_value = "test-id"
-        mock_job_storage.get_job.return_value = self.fake_job
-        mock_job_storage.get_orm_job.return_value = dummy_orm_job_data
+        mock_job_storage.get_orm_job.return_value = fake_orm_job(self.fake_job)
 
         response = self.client.patch(
             reverse("kolibri:core:task-detail", kwargs={"pk": "test-id"}),
@@ -1048,8 +1079,7 @@ class EnqueueArgsUpdateAPITestCase(BaseAPITestCase):
 
     def test_enqueue_job_with_retry_interval(self, mock_job_storage):
         mock_job_storage.enqueue_job.return_value = "test-id"
-        mock_job_storage.get_job.return_value = self.fake_job
-        mock_job_storage.get_orm_job.return_value = dummy_orm_job_data
+        mock_job_storage.get_orm_job.return_value = fake_orm_job(self.fake_job)
 
         response = self.client.patch(
             reverse("kolibri:core:task-detail", kwargs={"pk": "test-id"}),
@@ -1068,8 +1098,7 @@ class EnqueueArgsUpdateAPITestCase(BaseAPITestCase):
 
     def test_enqueue_at_with_retry_interval(self, mock_job_storage):
         mock_job_storage.enqueue_at.return_value = "test-id"
-        mock_job_storage.get_job.return_value = self.fake_job
-        mock_job_storage.get_orm_job.return_value = dummy_orm_job_data
+        mock_job_storage.get_orm_job.return_value = fake_orm_job(self.fake_job)
 
         response = self.client.patch(
             reverse("kolibri:core:task-detail", kwargs={"pk": "test-id"}),
@@ -1091,8 +1120,7 @@ class EnqueueArgsUpdateAPITestCase(BaseAPITestCase):
 
     def test_enqueue_in_with_retry_interval(self, mock_job_storage):
         mock_job_storage.enqueue_in.return_value = "test-id"
-        mock_job_storage.get_job.return_value = self.fake_job
-        mock_job_storage.get_orm_job.return_value = dummy_orm_job_data
+        mock_job_storage.get_orm_job.return_value = fake_orm_job(self.fake_job)
 
         response = self.client.patch(
             reverse("kolibri:core:task-detail", kwargs={"pk": "test-id"}),
@@ -1112,9 +1140,8 @@ class EnqueueArgsUpdateAPITestCase(BaseAPITestCase):
 
     def test_update_while_running(self, mock_job_storage):
         mock_job_storage.enqueue_in.side_effect = JobRunning
-        mock_job_storage.get_job.return_value = self.fake_job
+        mock_job_storage.get_orm_job.return_value = fake_orm_job(self.fake_job)
         self.fake_job.state = State.RUNNING
-        mock_job_storage.get_orm_job.return_value = dummy_orm_job_data
 
         response = self.client.patch(
             reverse("kolibri:core:task-detail", kwargs={"pk": "test-id"}),
@@ -1147,38 +1174,42 @@ class ListAPIRepeat(BaseAPITestCase):
         self.client.login(username=self.superuser.username, password=DUMMY_PASSWORD)
 
     def test_list_api_repeating_true(self, mock_job_storage):
-        mock_job_storage.get_all_jobs.return_value = []
+        mock_job_storage.filter_orm_jobs.return_value = []
         response = self.client.get(
             reverse("kolibri:core:task-list"), {"repeating": "true"}
         )
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(mock_job_storage.get_all_jobs.call_args[1]["repeating"], True)
+        self.assertEqual(
+            mock_job_storage.filter_orm_jobs.call_args[1]["repeating"], True
+        )
 
     def test_list_api_repeating_false(self, mock_job_storage):
-        mock_job_storage.get_all_jobs.return_value = []
+        mock_job_storage.filter_orm_jobs.return_value = []
         response = self.client.get(
             reverse("kolibri:core:task-list"), {"repeating": "false"}
         )
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(mock_job_storage.get_all_jobs.call_args[1]["repeating"], False)
+        self.assertEqual(
+            mock_job_storage.filter_orm_jobs.call_args[1]["repeating"], False
+        )
 
     def test_list_api_repeating_invalid_value(self, mock_job_storage):
-        mock_job_storage.get_all_jobs.return_value = []
+        mock_job_storage.filter_orm_jobs.return_value = []
         response = self.client.get(
             reverse("kolibri:core:task-list"), {"repeating": "typo"}
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(
-            mock_job_storage.get_all_jobs.call_args[1],
+            mock_job_storage.filter_orm_jobs.call_args[1],
             {"queue": None, "repeating": None},
         )
 
     def test_list_api_repeating_not_present(self, mock_job_storage):
-        mock_job_storage.get_all_jobs.return_value = []
+        mock_job_storage.filter_orm_jobs.return_value = []
         response = self.client.get(reverse("kolibri:core:task-list"))
         self.assertEqual(response.status_code, 200)
         self.assertEqual(
-            mock_job_storage.get_all_jobs.call_args[1],
+            mock_job_storage.filter_orm_jobs.call_args[1],
             {"queue": None, "repeating": None},
         )
 
@@ -1233,7 +1264,7 @@ class TaskManagementAPITestCase(BaseAPITestCase):
                 "cancellable": False,
                 "clearable": False,
                 "facility_id": self.superuser.facility_id,
-                "args": (),
+                "args": [],
                 "kwargs": {},
                 "extra_metadata": {},
                 "scheduled_datetime": dummy_orm_job_data.scheduled_time.isoformat(),
@@ -1254,7 +1285,7 @@ class TaskManagementAPITestCase(BaseAPITestCase):
                 "cancellable": False,
                 "clearable": False,
                 "facility_id": self.superuser.facility_id,
-                "args": (),
+                "args": [],
                 "kwargs": {},
                 "extra_metadata": {},
                 "scheduled_datetime": dummy_orm_job_data.scheduled_time.isoformat(),
@@ -1275,7 +1306,7 @@ class TaskManagementAPITestCase(BaseAPITestCase):
                 "cancellable": False,
                 "clearable": False,
                 "facility_id": self.facility2user.facility_id,
-                "args": (),
+                "args": [],
                 "kwargs": {},
                 "extra_metadata": {},
                 "scheduled_datetime": dummy_orm_job_data.scheduled_time.isoformat(),
@@ -1292,34 +1323,37 @@ class TaskManagementAPITestCase(BaseAPITestCase):
         TaskRegistry.clear()
 
     def test_superuser_can_list_all_facility_jobs(self, mock_job_storage):
-        mock_job_storage.get_all_jobs.return_value = self.jobs
-        mock_job_storage.get_orm_job.return_value = dummy_orm_job_data
+        mock_job_storage.filter_orm_jobs.return_value = [
+            fake_orm_job(j) for j in self.jobs
+        ]
 
         self.client.login(username=self.superuser.username, password=DUMMY_PASSWORD)
         response = self.client.get(reverse("kolibri:core:task-list"))
 
         self.assertEqual(response.data, self.jobs_response)
-        mock_job_storage.get_all_jobs.assert_called_once_with(
+        mock_job_storage.filter_orm_jobs.assert_called_once_with(
             queue=None, repeating=None
         )
 
     def test_can_manage_content_can_only_view_can_manage_content_jobs(
         self, mock_job_storage
     ):
-        mock_job_storage.get_all_jobs.return_value = self.jobs
-        mock_job_storage.get_orm_job.return_value = dummy_orm_job_data
+        mock_job_storage.filter_orm_jobs.return_value = [
+            fake_orm_job(j) for j in self.jobs
+        ]
 
         self.client.login(username=self.facility2user.username, password=DUMMY_PASSWORD)
         response = self.client.get(reverse("kolibri:core:task-list"))
 
         self.assertEqual(response.data, [self.jobs_response[1], self.jobs_response[2]])
-        mock_job_storage.get_all_jobs.assert_called_once_with(
+        mock_job_storage.filter_orm_jobs.assert_called_once_with(
             queue=None, repeating=None
         )
 
     def test_can_list_queue_specific_jobs(self, mock_job_storage):
-        mock_job_storage.get_all_jobs.return_value = self.jobs[:2]
-        mock_job_storage.get_orm_job.return_value = dummy_orm_job_data
+        mock_job_storage.filter_orm_jobs.return_value = [
+            fake_orm_job(j) for j in self.jobs[:2]
+        ]
 
         self.client.login(username=self.superuser.username, password=DUMMY_PASSWORD)
 
@@ -1328,14 +1362,14 @@ class TaskManagementAPITestCase(BaseAPITestCase):
         )
 
         self.assertEqual(response.data, self.jobs_response[:2])
-        mock_job_storage.get_all_jobs.assert_called_once_with(
+        mock_job_storage.filter_orm_jobs.assert_called_once_with(
             queue="kolibri", repeating=None
         )
 
     def test_task_clearable_flag(self, mock_job_storage):
         self.client.login(username=self.superuser.username, password=DUMMY_PASSWORD)
-        mock_job_storage.get_all_jobs.return_value = [
-            fake_job(state=state)
+        mock_job_storage.filter_orm_jobs.return_value = [
+            fake_orm_job(state=state)
             for state in [
                 # Not clearable.
                 State.SCHEDULED,
@@ -1348,7 +1382,6 @@ class TaskManagementAPITestCase(BaseAPITestCase):
                 State.COMPLETED,
             ]
         ]
-        mock_job_storage.get_orm_job.return_value = dummy_orm_job_data
 
         response = self.client.get(reverse("kolibri:core:task-list"))
 
@@ -1362,57 +1395,51 @@ class TaskManagementAPITestCase(BaseAPITestCase):
 
     def test_can_superuser_retrieve_any_job(self, mock_job_storage):
         self.client.login(username=self.superuser.username, password=DUMMY_PASSWORD)
-        mock_job_storage.get_job.return_value = self.jobs[0]
-        mock_job_storage.get_orm_job.return_value = dummy_orm_job_data
+        mock_job_storage.get_orm_job.return_value = fake_orm_job(self.jobs[0])
 
         response = self.client.get(
             reverse("kolibri:core:task-detail", kwargs={"pk": "0"})
         )
         self.assertEqual(response.data, self.jobs_response[0])
-        mock_job_storage.get_job.assert_called_once_with(job_id="0")
+        mock_job_storage.get_orm_job.assert_called_once_with(job_id="0")
         mock_job_storage.reset_mock()
 
-        mock_job_storage.get_job.return_value = self.jobs[2]
-        mock_job_storage.get_orm_job.return_value = dummy_orm_job_data
+        mock_job_storage.get_orm_job.return_value = fake_orm_job(self.jobs[2])
         response = self.client.get(
             reverse("kolibri:core:task-detail", kwargs={"pk": "2"})
         )
         self.assertEqual(response.data, self.jobs_response[2])
-        mock_job_storage.get_job.assert_called_once_with(job_id="2")
+        mock_job_storage.get_orm_job.assert_called_once_with(job_id="2")
 
     def test_can_manage_content_can_retrieve_can_manage_content_jobs(
         self, mock_job_storage
     ):
         self.client.login(username=self.facility2user.username, password=DUMMY_PASSWORD)
-        mock_job_storage.get_job.return_value = self.jobs[0]
-        mock_job_storage.get_orm_job.return_value = dummy_orm_job_data
+        mock_job_storage.get_orm_job.return_value = fake_orm_job(self.jobs[0])
         response = self.client.get(
             reverse("kolibri:core:task-detail", kwargs={"pk": "0"})
         )
         self.assertEqual(response.status_code, 403)
         mock_job_storage.reset_mock()
-        mock_job_storage.get_job.return_value = self.jobs[1]
-        mock_job_storage.get_orm_job.return_value = dummy_orm_job_data
+        mock_job_storage.get_orm_job.return_value = fake_orm_job(self.jobs[1])
 
         response = self.client.get(
             reverse("kolibri:core:task-detail", kwargs={"pk": "1"})
         )
         self.assertEqual(response.data, self.jobs_response[1])
-        mock_job_storage.get_job.assert_called_once_with(job_id="1")
+        mock_job_storage.get_orm_job.assert_called_once_with(job_id="1")
         mock_job_storage.reset_mock()
 
-        mock_job_storage.get_job.return_value = self.jobs[2]
-        mock_job_storage.get_orm_job.return_value = dummy_orm_job_data
+        mock_job_storage.get_orm_job.return_value = fake_orm_job(self.jobs[2])
         response = self.client.get(
             reverse("kolibri:core:task-detail", kwargs={"pk": "2"})
         )
         self.assertEqual(response.data, self.jobs_response[2])
-        mock_job_storage.get_job.assert_called_once_with(job_id="2")
+        mock_job_storage.get_orm_job.assert_called_once_with(job_id="2")
 
     def test_retrieval_respects_registered_job_permissions(self, mock_job_storage):
         self.client.login(username=self.facility2user.username, password=DUMMY_PASSWORD)
-        mock_job_storage.get_job.return_value = self.jobs[0]
-        mock_job_storage.get_orm_job.return_value = dummy_orm_job_data
+        mock_job_storage.get_orm_job.return_value = fake_orm_job(self.jobs[0])
 
         response = self.client.get(
             reverse("kolibri:core:task-detail", kwargs={"pk": "0"})
@@ -1421,20 +1448,19 @@ class TaskManagementAPITestCase(BaseAPITestCase):
 
     def test_retrieval_404(self, mock_job_storage):
         self.client.login(username=self.facility2user.username, password=DUMMY_PASSWORD)
-        mock_job_storage.get_job.side_effect = JobNotFound()
+        mock_job_storage.get_orm_job.side_effect = JobNotFound()
 
         response = self.client.get(
             reverse("kolibri:core:task-detail", kwargs={"pk": "3"})
         )
         self.assertEqual(response.status_code, 404)
-        mock_job_storage.get_job.assert_called_once_with(job_id="3")
+        mock_job_storage.get_orm_job.assert_called_once_with(job_id="3")
 
     def test_restart_task(self, mock_job_storage):
         self.client.login(username=self.facility2user.username, password=DUMMY_PASSWORD)
 
         mock_job_storage.restart_job.return_value = self.jobs[2].job_id
-        mock_job_storage.get_job.return_value = self.jobs[2]
-        mock_job_storage.get_orm_job.return_value = dummy_orm_job_data
+        mock_job_storage.get_orm_job.return_value = fake_orm_job(self.jobs[2])
 
         response = self.client.post(
             reverse("kolibri:core:task-restart", kwargs={"pk": "2"}), format="json"
@@ -1447,8 +1473,7 @@ class TaskManagementAPITestCase(BaseAPITestCase):
         self.client.login(username=self.facility2user.username, password=DUMMY_PASSWORD)
 
         mock_job_storage.restart_job.return_value = self.jobs[0].job_id
-        mock_job_storage.get_job.return_value = self.jobs[0]
-        mock_job_storage.get_orm_job.return_value = dummy_orm_job_data
+        mock_job_storage.get_orm_job.return_value = fake_orm_job(self.jobs[0])
 
         response = self.client.post(
             reverse("kolibri:core:task-restart", kwargs={"pk": "0"}), format="json"
@@ -1460,8 +1485,7 @@ class TaskManagementAPITestCase(BaseAPITestCase):
         self.client.login(username=self.facility2user.username, password=DUMMY_PASSWORD)
 
         mock_job_storage.restart_job.return_value = self.jobs[0].job_id
-        mock_job_storage.get_job.return_value = self.jobs[0]
-        mock_job_storage.get_orm_job.return_value = dummy_orm_job_data
+        mock_job_storage.get_orm_job.return_value = fake_orm_job(self.jobs[0])
 
         response = self.client.post(
             reverse("kolibri:core:task-cancel", kwargs={"pk": "0"}), format="json"
@@ -1473,8 +1497,7 @@ class TaskManagementAPITestCase(BaseAPITestCase):
         self.client.login(username=self.facility2user.username, password=DUMMY_PASSWORD)
 
         mock_job_storage.restart_job.return_value = self.jobs[0].job_id
-        mock_job_storage.get_job.return_value = self.jobs[0]
-        mock_job_storage.get_orm_job.return_value = dummy_orm_job_data
+        mock_job_storage.get_orm_job.return_value = fake_orm_job(self.jobs[0])
 
         response = self.client.post(
             reverse("kolibri:core:task-clear", kwargs={"pk": "0"}), format="json"
@@ -1559,3 +1582,89 @@ class RepeatingTaskResponseAPITestCase(BaseAPITestCase):
         self._run_and_reschedule_recurring_job()
 
         self.assertFalse(self._get_only_task()["clearable"])
+
+
+class TaskSingleReadAPITestCase(BaseAPITestCase):
+    TASK_ID = "kolibri.core.tasks.test.test_api.single_read_task"
+
+    def setUp(self):
+        @register_task(
+            permission_classes=[IsSuperAdmin], queue="kolibri", cancellable=True
+        )
+        def single_read_task():
+            return None
+
+        TaskRegistry[self.TASK_ID] = single_read_task
+        self.client.login(username=self.superuser.username, password=DUMMY_PASSWORD)
+
+    def tearDown(self):
+        del TaskRegistry[self.TASK_ID]
+        job_storage.clear(force=True)
+
+    def test_list_query_count_independent_of_job_count(self):
+        job_storage.enqueue_at(
+            local_now(),
+            Job(self.TASK_ID),
+            queue="kolibri",
+        )
+        tasks_conn = connections[router.db_for_read(ORMJob)]
+        with CaptureQueriesContext(tasks_conn) as ctx_one:
+            response = self.client.get(reverse("kolibri:core:task-list"))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data), 1)
+
+        for _ in range(9):
+            job_storage.enqueue_at(
+                local_now(),
+                Job(self.TASK_ID),
+                queue="kolibri",
+            )
+        with CaptureQueriesContext(tasks_conn) as ctx_ten:
+            response = self.client.get(reverse("kolibri:core:task-list"))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data), 10)
+
+        self.assertEqual(len(ctx_one), len(ctx_ten))
+
+    def test_restart_returns_404_when_job_deleted_after_lookup(self):
+        job_id = job_storage.enqueue_at(
+            local_now(),
+            Job(self.TASK_ID),
+            queue="kolibri",
+        )
+        job_storage.mark_job_as_canceled(job_id)
+
+        original_restart = job_storage.restart_job
+
+        def delete_then_restart(job_id):
+            ORMJob.objects.filter(id=job_id).delete()
+            return original_restart(job_id)
+
+        with patch.object(job_storage, "restart_job", side_effect=delete_then_restart):
+            response = self.client.post(
+                reverse("kolibri:core:task-restart", kwargs={"pk": job_id}),
+                format="json",
+            )
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_cancel_returns_404_when_job_deleted_after_lookup(self):
+        job_id = job_storage.enqueue_at(
+            local_now(),
+            Job(self.TASK_ID, cancellable=True),
+            queue="kolibri",
+        )
+
+        original_cancel = job_storage.cancel
+
+        def delete_then_cancel(job_id):
+            ORMJob.objects.filter(id=job_id).delete()
+            return original_cancel(job_id)
+
+        with patch.object(job_storage, "cancel", side_effect=delete_then_cancel):
+            response = self.client.post(
+                reverse("kolibri:core:task-cancel", kwargs={"pk": job_id}),
+                format="json",
+            )
+
+        self.assertEqual(response.status_code, 404)
