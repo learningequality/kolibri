@@ -152,17 +152,21 @@
 
   import useKResponsiveWindow from 'kolibri-design-system/lib/composables/useKResponsiveWindow';
   import UiAlert from 'kolibri-design-system/lib/keen/UiAlert';
+  import logger from 'kolibri-logging';
   import { MaxPointsPerContent } from 'kolibri/constants';
   import ContentNodeResource from 'kolibri-common/apiResources/ContentNodeResource';
   import commonCoreStrings from 'kolibri/uiText/commonCoreStrings';
   import useUser from 'kolibri/composables/useUser';
   import { currentDeviceData } from '../../composables/currentDeviceData';
   import useDeviceSettings from '../../composables/useDeviceSettings';
+  import useLanguageFilter from '../../composables/useLanguageFilter';
   import useLearnerResources from '../../composables/useLearnerResources';
   import useContentLink from '../../composables/useContentLink';
   import commonLearnStrings from '../commonLearnStrings';
   import CompletionModalSection from './CompletionModalSection';
   import ResourceItem from './ResourceItem';
+
+  const logging = logger.getLogger(__filename);
 
   /**
    * A modal displayed after finishing a learning activity
@@ -187,10 +191,12 @@
       const { fetchLesson } = useLearnerResources();
       const { genContentLinkKeepCurrentBackLink } = useContentLink();
       const { baseurl } = currentDeviceData();
+      const { baseLanguageFilterParams } = useLanguageFilter();
       const { windowBreakpoint, windowHeight, windowWidth } = useKResponsiveWindow();
       const { hasRole } = useUser();
       return {
         baseurl,
+        baseLanguageFilterParams,
         canAccessUnassignedContent,
         fetchLesson,
         genContentLinkKeepCurrentBackLink,
@@ -329,9 +335,13 @@
       if (this.canAccessUnassignedContent) {
         promises.push(this.loadRecommendedContent());
       }
-      Promise.all(promises).then(() => {
-        this.loading = false;
-      });
+      Promise.all(promises)
+        .catch(error => {
+          logging.error('Failed to load the resources to continue with', error);
+        })
+        .then(() => {
+          this.loading = false;
+        });
     },
     beforeMount() {
       this.lastFocus = document.activeElement;
@@ -357,28 +367,26 @@
       focusLastEl() {
         this.$el.querySelector('.close-button').focus();
       },
-      loadNextContent() {
-        const fetchGrandparent = this.contentNode.ancestors.length > 1;
-        const treeParams = {
-          id: fetchGrandparent
-            ? this.contentNode.ancestors.slice(-2)[0].id
-            : this.contentNode.parent,
-          params: {
-            include_coach_content: this.hasRole,
-            depth: fetchGrandparent ? 2 : 1,
-            baseurl: this.baseurl,
-          },
-        };
-        return ContentNodeResource.fetchTree(treeParams).then(ancestor => {
-          let parent;
-          if (fetchGrandparent) {
-            parent = ancestor.children.results.find(c => c.id === this.contentNode.parent);
-          } else {
-            parent = ancestor;
+      async loadNextContent() {
+        const { id, parent, lft } = this.contentNode;
+        try {
+          const { children } = await ContentNodeResource.fetchTree({
+            id: parent,
+            params: {
+              include_coach_content: this.hasRole,
+              depth: 1,
+              next__gt: lft - 1,
+              baseurl: this.baseurl,
+              ...this.baseLanguageFilterParams,
+            },
+          });
+          const [current, next] = children?.results || [];
+          this.nextContentNode = (current?.id === id && next) || null;
+        } catch (error) {
+          if (error.response?.status !== 404) {
+            throw error;
           }
-          const contentIndex = parent.children.results.findIndex(c => c.id === this.contentNode.id);
-          this.nextContentNode = parent.children.results.slice(contentIndex + 1)[0] || null;
-        });
+        }
       },
       loadRecommendedContent() {
         if (!this.baseurl) {
