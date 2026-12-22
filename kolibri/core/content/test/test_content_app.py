@@ -1787,6 +1787,34 @@ class ContentNodeAPITestCase(ContentNodeAPIBase, APITestCase):
         self.assertEqual(len(with_filter_response.data), 1)
         self.assertEqual(with_filter_response.data[0]["name"], "testing")
 
+    def test_channelmetadata_ids_filter(self):
+        other_root = content.ContentNode.objects.create(
+            pk="6a406ac66b224106aa2e93f73a94333d",
+            channel_id="f8ec4a5d14cd4716890999da596032d2",
+            content_id="ded4a083e75f4689b386fd2b706e792a",
+            kind="topic",
+            title="other channel",
+        )
+        content.ChannelMetadata.objects.create(
+            id="63acff41781543828861ade41dbdd7ff",
+            name="other channel metadata",
+            root=other_root,
+        )
+        response = self.client.get(
+            reverse("kolibri:core:channel-list"),
+            {"ids": f"{self.the_channel_id},63acff41781543828861ade41dbdd7ff"},
+        )
+        self.assertEqual(
+            {channel["id"] for channel in response.data},
+            {self.the_channel_id, "63acff41781543828861ade41dbdd7ff"},
+        )
+        response = self.client.get(
+            reverse("kolibri:core:channel-list"), {"ids": self.the_channel_id}
+        )
+        self.assertEqual(
+            [channel["id"] for channel in response.data], [self.the_channel_id]
+        )
+
     def test_channelmetadata_contains_quiz_filter(self):
         no_quiz_channel = content.ContentNode.objects.create(
             pk="7b406ac66b224106aa2e93f73a94344d",

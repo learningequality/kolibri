@@ -1,6 +1,7 @@
 import { get, set } from '@vueuse/core';
 import debounce from 'lodash/debounce';
 import invert from 'lodash/invert';
+import isEmpty from 'lodash/isEmpty';
 import isEqual from 'lodash/isEqual';
 import logger from 'kolibri-logging';
 import { computed, inject, onUnmounted, provide, ref, watch } from 'vue';
@@ -297,10 +298,8 @@ export default function useBaseSearch({
       exclude_course_ancestry: !courses,
       include_coach_content: role,
       baseurl: get(baseurl),
+      ...get(filters),
     };
-    if (filters) {
-      Object.assign(getParams, filters);
-    }
     const descValue = descendant ? get(descendant) : null;
     if (descValue) {
       getParams.tree_id = descValue.tree_id;
@@ -329,8 +328,9 @@ export default function useBaseSearch({
 
   let _searchRequestId = 0;
 
-  function search() {
+  async function search() {
     const requestId = ++_searchRequestId;
+    const isCurrent = () => requestId === _searchRequestId;
     set(responseSearchLevel, null);
     set(searchResultsLoading, false);
     set(moreLoading, false);
@@ -346,28 +346,44 @@ export default function useBaseSearch({
         fetchContentNodeProgress?.(getParams);
       }
 
-      ContentNodeResource.list(getParams).then(data => {
-        if (requestId !== _searchRequestId) {
+      try {
+        const data = await ContentNodeResource.list(getParams);
+        if (!isCurrent()) {
           return;
         }
         set(_results, data.results || []);
         set(responseSearchLevel, data.search_level ?? SearchLevels.KEYWORD);
         set(more, data.more);
         _setAvailableLabels(data.labels);
-        set(searchResultsLoading, false);
-        set(scopedLabelsLoading, false);
-      });
-    } else if (desc || filters) {
+      } catch (err) {
+        if (!isCurrent()) {
+          return;
+        }
+        logging.error('Failed to fetch search results', err);
+        set(_results, []);
+        set(more, null);
+        set(labels, null);
+      }
+      set(searchResultsLoading, false);
+      set(scopedLabelsLoading, false);
+    } else if (desc || !isEmpty(get(filters))) {
       const getParams = createBaseSearchGetParams();
       getParams.max_results = 1;
-      ContentNodeResource.list(getParams).then(data => {
-        if (requestId !== _searchRequestId) {
+      try {
+        const data = await ContentNodeResource.list(getParams);
+        if (!isCurrent()) {
           return;
         }
         _setAvailableLabels(data.labels);
         set(more, null);
-        set(scopedLabelsLoading, false);
-      });
+      } catch (err) {
+        if (!isCurrent()) {
+          return;
+        }
+        logging.error('Failed to fetch search labels', err);
+        set(labels, null);
+      }
+      set(scopedLabelsLoading, false);
     } else {
       // Clear labels if no search results displaying
       // and we're not gathering labels from the descendant
@@ -377,25 +393,33 @@ export default function useBaseSearch({
     }
   }
 
-  function searchMore() {
-    if (get(displayingSearchResults) && get(more) && !get(moreLoading)) {
-      set(moreLoading, true);
-      set(scopedLabelsLoading, true);
-      if (get(isUserLoggedIn)) {
-        fetchContentNodeProgress?.(get(more));
-      }
-      const requestId = _searchRequestId;
-      return ContentNodeResource.list(get(more)).then(data => {
-        if (requestId !== _searchRequestId) {
-          return;
-        }
-        set(_results, [...get(_results), ...(data.results || [])]);
-        set(more, data.more);
-        _setAvailableLabels(data.labels);
-        set(moreLoading, false);
-        set(scopedLabelsLoading, false);
-      });
+  async function searchMore() {
+    if (!get(displayingSearchResults) || !get(more) || get(moreLoading)) {
+      return;
     }
+    set(moreLoading, true);
+    set(scopedLabelsLoading, true);
+    if (get(isUserLoggedIn)) {
+      fetchContentNodeProgress?.(get(more));
+    }
+    const requestId = _searchRequestId;
+    const isCurrent = () => requestId === _searchRequestId;
+    try {
+      const data = await ContentNodeResource.list(get(more));
+      if (!isCurrent()) {
+        return;
+      }
+      set(_results, [...get(_results), ...(data.results || [])]);
+      set(more, data.more);
+      _setAvailableLabels(data.labels);
+    } catch (err) {
+      if (!isCurrent()) {
+        return;
+      }
+      logging.error('Failed to fetch more search results', err);
+    }
+    set(moreLoading, false);
+    set(scopedLabelsLoading, false);
   }
 
   // Guards against a slower, older request resolving after a newer one and
