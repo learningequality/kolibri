@@ -21,6 +21,7 @@ from kolibri.core.content.models import ChannelMetadata
 from kolibri.core.content.models import ContentNode
 from kolibri.core.content.models import File
 from kolibri.core.content.models import LocalFile
+from kolibri.core.test.helpers import lower_sqlite_variable_limit
 
 from .. import models
 
@@ -933,6 +934,39 @@ class LessonAPITestCase(AdHocLearnersAPITestMixin, APITestCase):
         )
 
         self.assertEqual(response.status_code, 200)  # passing!
+
+    def test_lesson_size_with_more_resources_than_variable_limit(self):
+        limit = 40
+        node = ContentNode.objects.create(
+            id=uuid.uuid4().hex,
+            channel_id=uuid.uuid4().hex,
+            content_id=uuid.uuid4().hex,
+            title="node",
+            available=True,
+        )
+        local_file = LocalFile.objects.create(
+            id=uuid.uuid4().hex, file_size=1000, extension="mp4", available=True
+        )
+        File.objects.create(
+            id=uuid.uuid4().hex, local_file=local_file, contentnode=node
+        )
+        self.lesson.resources = [
+            {
+                "contentnode_id": node_id,
+                "channel_id": node.channel_id,
+                "content_id": node.content_id,
+            }
+            for node_id in [node.id, *(uuid.uuid4().hex for _ in range(limit))]
+        ]
+        self.lesson.save()
+        self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
+
+        lower_sqlite_variable_limit(self, limit)
+        response = self.client.get(
+            reverse("kolibri:core:lesson-size"), {"collection": self.classroom.id}
+        )
+
+        self.assertIn({self.lesson.id: 1000}, response.data)
 
     def test_can_update_lesson_active(self):
         self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)

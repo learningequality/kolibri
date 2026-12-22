@@ -121,7 +121,7 @@ class FacilityUserFilter(FilterSet):
     birth_year_gte = CharFilter(method="filter_birth_year_gte")
     birth_year_lte = CharFilter(method="filter_birth_year_lte")
 
-    by_ids = UUIDInFilter(field_name="id")
+    by_ids = UUIDInFilter(field_name="id", lookup_expr="inline_in")
 
     def filter_member_of(self, queryset, name, value):
         return queryset.filter(
@@ -133,10 +133,11 @@ class FacilityUserFilter(FilterSet):
         Filter users related to any of the collections in the provided value. Related through
         memberships, facility, or roles.
         """
+        collection_ids = [collection.id for collection in value if collection]
         return queryset.filter(
-            _user_has(Membership, collection__in=value)
-            | Q(facility__in=value)
-            | _user_has(Role, collection__in=value)
+            _user_has(Membership, collection_id__inline_in=collection_ids)
+            | Q(facility_id__inline_in=collection_ids)
+            | _user_has(Role, collection_id__inline_in=collection_ids)
         )
 
     def filter_user_type(self, queryset, name, value):
@@ -543,7 +544,7 @@ class DeletedFacilityUserViewSet(
         users.update(date_deleted=None)
         for learner in (
             FacilityUser.objects.filter(
-                id__in=restored_ids,
+                id__inline_in=restored_ids,
                 picture_password__isnull=True,
                 roles__isnull=True,
             )

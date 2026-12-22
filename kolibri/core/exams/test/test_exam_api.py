@@ -21,13 +21,18 @@ from kolibri.core.auth.test.helpers import create_collections_outside_classroom
 from kolibri.core.auth.test.helpers import create_superuser
 from kolibri.core.auth.test.helpers import KolibriAPITestCase as APITestCase
 from kolibri.core.auth.test.helpers import provision_device
+from kolibri.core.content.models import ContentNode
+from kolibri.core.content.models import File
+from kolibri.core.content.models import LocalFile
 from kolibri.core.exams.constants import MAX_QUESTIONS_PER_QUIZ_SECTION
 from kolibri.core.logger.models import ContentSummaryLog
 from kolibri.core.logger.models import MasteryLog
+from kolibri.core.test.helpers import lower_sqlite_variable_limit
 
 from .. import models
 
 DUMMY_PASSWORD = "password"
+VARIABLE_LIMIT = 40
 
 
 def raise_integrity_error(sender, **kwargs):
@@ -573,6 +578,33 @@ class BaseExamTest:
             },
         )
         self.assertEqual(response.status_code, 200)
+
+    def test_quiz_size_with_more_exercises_than_variable_limit(self):
+        node = ContentNode.objects.create(
+            id=uuid.uuid4().hex,
+            channel_id=uuid.uuid4().hex,
+            content_id=uuid.uuid4().hex,
+            title="node",
+            available=True,
+        )
+        local_file = LocalFile.objects.create(
+            id=uuid.uuid4().hex, file_size=1000, extension="mp4", available=True
+        )
+        File.objects.create(
+            id=uuid.uuid4().hex, local_file=local_file, contentnode=node
+        )
+        questions = self.make_basic_questions(VARIABLE_LIMIT + 1)
+        questions[0]["exercise_id"] = node.id
+        self.exam.question_sources[0]["questions"] = questions
+        self.exam.save()
+        self.login_as_admin()
+
+        lower_sqlite_variable_limit(self, VARIABLE_LIMIT)
+        response = self.client.get(
+            reverse("kolibri:core:exam-size"), {"collection": self.classroom.id}
+        )
+
+        self.assertEqual(response.data, [{self.exam.id: 1000}])
 
     def test_quiz_section_with_no_question_succeds(self):
         self.login_as_admin()
@@ -1448,6 +1480,58 @@ class ExamDraftAPITestCase(BaseExamTest, APITestCase):
         response = self.patch_updated_exam(self.exam.id, {"draft": False})
         self.assertEqual(response.status_code, 200)
         super().assertLearnerAssignments(response.data["id"], member)
+
+    def test_publish_draft_storing_more_learners_than_variable_limit(self):
+        # Django's bulk_create fills statements of 999 variables on SQLite.
+        member = self.create_classroom_learner()
+        self.exam.learner_ids = [
+            member.id,
+            *(uuid.uuid4().hex for _ in range(VARIABLE_LIMIT)),
+        ]
+        self.exam.save()
+        self.login_as_admin()
+
+        lower_sqlite_variable_limit(self, VARIABLE_LIMIT)
+        response = self.patch_updated_exam(self.exam.id, {"draft": False})
+
+        self.assertEqual(response.status_code, 200)
+        super().assertLearnerAssignments(response.data["id"], member)
+
+    def test_list_drafts_storing_more_learners_than_variable_limit(self):
+        learner_ids = [
+            self.create_classroom_learner(f"l{i}").id for i in range(VARIABLE_LIMIT + 1)
+        ]
+        self.exam.learner_ids = learner_ids
+        self.exam.save()
+        self.login_as_admin()
+
+        lower_sqlite_variable_limit(self, VARIABLE_LIMIT)
+        response = self.client.get(reverse("kolibri:core:exam-list"))
+
+        self.assertEqual([item["learner_ids"] for item in response.data], [learner_ids])
+
+    def test_list_drafts_in_more_classes_than_variable_limit(self):
+        learner = self.create_classroom_learner()
+        self.exam.learner_ids = [learner.id]
+        self.exam.save()
+        for i in range(VARIABLE_LIMIT):
+            models.DraftExam.objects.create(
+                title=f"draft{i}",
+                collection=Classroom.objects.create(
+                    name=f"class{i}", parent=self.facility
+                ),
+                creator=self.admin,
+            )
+        self.login_as_admin()
+
+        lower_sqlite_variable_limit(self, VARIABLE_LIMIT)
+        response = self.client.get(reverse("kolibri:core:exam-list"))
+
+        self.assertEqual(len(response.data), VARIABLE_LIMIT + 1)
+        learner_ids_by_draft = {
+            item["id"]: item["learner_ids"] for item in response.data
+        }
+        self.assertEqual(learner_ids_by_draft[self.exam.id], [learner.id])
 
     def test_retrieve_draft_lists_only_stored_learners_in_class(self):
         member = self.create_classroom_learner()

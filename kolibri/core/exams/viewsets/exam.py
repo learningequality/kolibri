@@ -163,7 +163,7 @@ class ExamSerializer(ModelSerializer):
                 len(learner_ids)
                 != FacilityUser.objects.filter(
                     memberships__collection=collection,
-                    id__in=learner_ids,
+                    id__inline_in=learner_ids,
                 ).count()
             ):
                 raise ValidationError(
@@ -396,7 +396,7 @@ class ExamSerializer(ModelSerializer):
         if "learner_ids" not in validated_data:
             # Silently ignores learners deleted since draft was created
             validated_data["learner_ids"] = FacilityUser.objects.filter(
-                id__in=instance.learner_ids,
+                id__inline_in=instance.learner_ids,
                 memberships__collection_id=instance.collection_id,
             )
         new_instance = instance.to_exam()
@@ -470,8 +470,10 @@ class ExamViewset(ValuesViewset):
         }
         class_members = set(
             FacilityUser.objects.filter(
-                id__in=all_exam_learners_set,
-                memberships__collection_id__in={obj["collection"] for obj in objects},
+                id__inline_in=all_exam_learners_set,
+                memberships__collection_id__inline_in={
+                    obj["collection"] for obj in objects
+                },
             ).values_list("id", "memberships__collection_id")
         )
 
@@ -631,7 +633,9 @@ class ExamViewset(ValuesViewset):
         exams_sizes_set = []
         for exam in list(exams) + list(draft_exams):
             quiz_nodes = ContentNode.objects.filter(
-                id__in=[question["exercise_id"] for question in exam.get_questions()]
+                id__inline_in=[
+                    question["exercise_id"] for question in exam.get_questions()
+                ]
             )
             exams_sizes_set.append({exam.id: total_file_size(quiz_nodes)})
 

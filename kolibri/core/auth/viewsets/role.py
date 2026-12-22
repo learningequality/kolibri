@@ -51,7 +51,7 @@ class RoleListSerializer(serializers.ListSerializer):
             # Filter out already-existing roles by their deterministic morango UUID
             existing_ids = set(
                 Role.objects.filter(
-                    id__in=[obj.id for obj in objects_to_create]
+                    id__inline_in=[obj.id for obj in objects_to_create]
                 ).values_list("id", flat=True)
             )
             new_objects = [
@@ -76,8 +76,8 @@ class RoleListSerializer(serializers.ListSerializer):
                 facility_ids = {obj.collection.parent_id for obj in classroom_roles}
                 users_with_facility_role = set(
                     Role.objects.filter(
-                        collection_id__in=facility_ids,
-                        user_id__in=user_ids,
+                        collection_id__inline_in=facility_ids,
+                        user_id__inline_in=user_ids,
                     ).values_list("user_id", "collection_id")
                 )
                 assignable_roles = []
@@ -116,10 +116,10 @@ class RoleFilter(FilterSet):
     by_ids = CharFilter(method="filter_by_ids")
 
     def filter_user_ids(self, queryset, name, value):
-        return queryset.filter(user_id__in=value.split(","))
+        return queryset.filter(user_id__inline_in=value.split(","))
 
     def filter_by_ids(self, queryset, name, value):
-        return queryset.filter(id__in=value.split(","))
+        return queryset.filter(id__inline_in=value.split(","))
 
     class Meta:
         model = Role
@@ -141,5 +141,5 @@ class RoleViewSet(BulkDeleteMixin, BulkCreateMixin, viewsets.ModelViewSet):
                 instances = [instances]
             user_ids = [role.user_id for role in instances]
             FacilityUser.objects.filter(
-                id__in=user_ids, picture_password__isnull=False
+                id__inline_in=user_ids, picture_password__isnull=False
             ).update(picture_password=None, _morango_dirty_bit=True)

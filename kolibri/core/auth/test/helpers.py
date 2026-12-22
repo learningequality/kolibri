@@ -31,6 +31,7 @@ from kolibri.core.auth.sync_operations import KolibriSyncOperations
 from kolibri.core.device.models import clear_device_settings_memo
 from kolibri.core.device.models import DevicePermissions
 from kolibri.core.device.utils import provision_device as _provision_device
+from kolibri.core.test.helpers import lower_sqlite_variable_limit
 
 from ..models import AdHocGroup
 from ..models import Classroom
@@ -434,6 +435,31 @@ class AdHocLearnersAPITestMixin(AdHocGroupTestMixin):
         self.patch_item(item_id, {"learner_ids": [learner.id]})
         derived_id = self.derived_adhoc_group_id(item_id)
         self.assertAdHocLearners(item_id, derived_id, learner)
+
+    def test_update_with_more_learners_than_variable_limit(self):
+        limit = 40
+        learners = self.create_classroom_learners(*(f"l{i}" for i in range(limit + 1)))
+        group = self.assign_adhoc_group(*learners)
+
+        lower_sqlite_variable_limit(self, limit)
+        self.patch_item(
+            self.adhoc_item.id, {"learner_ids": [learner.id for learner in learners]}
+        )
+
+        self.assertAdHocLearners(self.adhoc_item.id, group.id, *learners)
+
+    def test_update_replaces_more_learners_than_variable_limit(self):
+        # Django's Collector deletes by pk in statements of 100 variables.
+        limit = 100
+        new, *stale = self.create_classroom_learners(
+            *(f"l{i}" for i in range(limit + 2))
+        )
+        group = self.assign_adhoc_group(*stale)
+
+        lower_sqlite_variable_limit(self, limit)
+        self.patch_item(self.adhoc_item.id, {"learner_ids": [new.id]})
+
+        self.assertAdHocLearners(self.adhoc_item.id, group.id, new)
 
 
 class AdHocGroupMergeSyncTestMixin(AdHocGroupTestMixin):
