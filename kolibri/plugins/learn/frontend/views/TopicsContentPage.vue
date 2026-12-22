@@ -156,6 +156,7 @@
 <script>
 
   import { get, set } from '@vueuse/core';
+  import isEqual from 'lodash/isEqual';
   import lodashGet from 'lodash/get';
   import { getCurrentInstance, onBeforeUnmount, ref, watch } from 'vue';
   import Modalities from 'kolibri-constants/Modalities';
@@ -174,6 +175,7 @@
   import LearningActivityChip from 'kolibri-common/components/ResourceDisplayAndSearch/LearningActivityChip.vue';
   import SidePanelModal from 'kolibri-common/components/SidePanelModal';
   import useChannels from 'kolibri-common/composables/useChannels';
+  import logger from 'kolibri-logging';
   import SkipNavigationLink from 'kolibri/components/SkipNavigationLink';
   import { pageHeading } from 'kolibri/composables/usePageTitle';
   import { PageNames, ClassesPageNames } from '../constants';
@@ -184,11 +186,14 @@
   import { setCurrentDevice, StudioNotAllowedError } from '../composables/useDevices';
   import useLearnerResources from '../composables/useLearnerResources';
   import useDownloadRequests from '../composables/useDownloadRequests';
+  import useLanguageFilter from '../composables/useLanguageFilter';
   import commonLearnStrings from './commonLearnStrings';
   import CurrentlyViewedResourceMetadata from './CurrentlyViewedResourceMetadata';
   import ContentPage from './ContentPage';
   import LearningActivityBar from './LearningActivityBar';
   import AlsoInThis from './AlsoInThis';
+
+  const logging = logger.getLogger(__filename);
 
   export default {
     name: 'TopicsContentPage',
@@ -215,6 +220,7 @@
       const { fetchLesson } = useLearnerResources();
       const { back, genExternalBackURL } = useContentLink();
       const { baseurl, deviceName } = currentDeviceData();
+      const { baseLanguageFilterParams } = useLanguageFilter();
       const {
         addDownloadRequest,
         downloadRequestMap,
@@ -266,6 +272,7 @@
         store.commit('SET_PAGE_NAME', PageNames.TOPICS_CONTENT);
         set(channel, null);
         set(content, null);
+        set(moreResourcesContentAvailable, null);
         let promise;
         if (deviceId) {
           promise = setCurrentDevice(deviceId).then(device => {
@@ -309,11 +316,17 @@
         // Fetch additional content nodes
         return ContentNodeResource.fetchTree(more)
           .then(({ children }) => {
-            viewResourcesContents.value = [...viewResourcesContents.value, ...children.results];
-            moreResourcesContentAvailable.value = children.more;
+            if (moreResourcesContentAvailable.value !== more) {
+              return;
+            }
+            const { results = [], more: nextMore = null } = children || {};
+            viewResourcesContents.value = [...viewResourcesContents.value, ...results];
+            moreResourcesContentAvailable.value = nextMore;
           })
           .catch(error => {
-            handleApiError({ error });
+            if (moreResourcesContentAvailable.value === more) {
+              handleApiError({ error });
+            }
           })
           .finally(() => {
             moreResourcesContentLoading.value = false;
@@ -325,6 +338,7 @@
 
       return {
         baseurl,
+        baseLanguageFilterParams,
         deviceName,
         canDownloadExternally,
         contentNodeProgressMap,
@@ -382,6 +396,7 @@
         nextFolder: null,
         resourcesSidePanelFetched: false,
         resourcesSidePanelLoading: false,
+        resourcesSidePanelRequestId: 0,
         contentPageMounted: false,
         lesson: null,
         showConnectionErrorModal: false,
@@ -506,6 +521,15 @@
           this.getSidebarInfo();
         }
       },
+      baseLanguageFilterParams(newVal, oldVal) {
+        if (isEqual(newVal, oldVal)) {
+          return;
+        }
+        this.resetSidebarInfo();
+        if (this.showViewResourcesSidePanel) {
+          this.getSidebarInfo();
+        }
+      },
       sidePanelContent(newVal) {
         if (newVal !== null) {
           this.stopMainScroll(true);
@@ -526,10 +550,7 @@
       initializeState() {
         this.bookmark = null;
         this.showViewResourcesSidePanel = false;
-        this.nextFolder = null;
-        this.viewResourcesContents = [];
-        this.resourcesSidePanelFetched = false;
-        this.resourcesSidePanelLoading = false;
+        this.resetSidebarInfo();
         if (this.content) {
           const id = this.content.id;
           if (!this.isUserLoggedIn && (this.lessonId || this.classId)) {
@@ -545,21 +566,39 @@
           });
         }
       },
+      resetSidebarInfo() {
+        this.resourcesSidePanelRequestId++;
+        this.nextFolder = null;
+        this.viewResourcesContents = [];
+        this.moreResourcesContentAvailable = null;
+        this.resourcesSidePanelFetched = false;
+        this.resourcesSidePanelLoading = false;
+      },
       getSidebarInfo() {
         if (!this.resourcesSidePanelFetched && !this.resourcesSidePanelLoading) {
           this.resourcesSidePanelLoading = true;
+          const requestId = this.resourcesSidePanelRequestId;
+          const isCurrentRequest = () => requestId === this.resourcesSidePanelRequestId;
           let promise = Promise.resolve();
           if (this.lessonId) {
             promise = this.fetchLessonSiblings();
           } else if (this.content && this.content.id) {
-            promise = this.fetchSiblings();
+            promise = this.fetchSiblings(isCurrentRequest);
           }
-          if (promise) {
-            promise.then(() => {
-              this.resourcesSidePanelLoading = false;
-              this.resourcesSidePanelFetched = true;
+          promise
+            .then(() => {
+              if (isCurrentRequest()) {
+                this.resourcesSidePanelFetched = true;
+              }
+            })
+            .catch(error => {
+              logging.error('Failed to load the resources of the side panel', error);
+            })
+            .then(() => {
+              if (isCurrentRequest()) {
+                this.resourcesSidePanelLoading = false;
+              }
             });
-          }
         }
       },
       /**
@@ -595,44 +634,48 @@
        * if found.
        * @modifies useContentNodeProgress.contentNodeProgressMap (indirectly) if the user
        * is logged in.
+       * @param {() => boolean} isCurrentRequest - Whether the panel still wants this result.
        * @returns {Promise<void>} Resolves once the parent's children and the next-folder
        * pointer have been resolved (or immediately if there is no current content).
        */
-      fetchSiblings() {
+      async fetchSiblings(isCurrentRequest) {
         if (!this.content) {
-          return Promise.resolve();
+          return;
         }
-        const fetchGrandparent = this.content.ancestors.length > 1;
-        const treeParams = {
-          id: fetchGrandparent ? this.content.ancestors.slice(-2)[0].id : this.content.parent,
+        const { parent, rght, ancestors } = this.content;
+        const folderRequest = {
+          id: parent,
           params: {
             include_coach_content: this.hasRole,
-            depth: fetchGrandparent ? 2 : 1,
+            depth: 1,
             baseurl: this.baseurl,
+            ...this.baseLanguageFilterParams,
           },
         };
         // Fetch and map the progress for the nodes if logged in
         if (this.isUserLoggedIn && !this.baseurl) {
-          this.fetchContentNodeTreeProgress(treeParams);
+          this.fetchContentNodeTreeProgress(folderRequest);
         }
-        return ContentNodeResource.fetchTree(treeParams).then(ancestor => {
-          let parent;
-          let nextFolders;
-          if (fetchGrandparent) {
-            const parentIndex = ancestor.children.results.findIndex(
-              c => c.id === this.content.parent,
-            );
-            parent = ancestor.children.results[parentIndex];
-            nextFolders = ancestor.children.results.slice(parentIndex + 1);
-          } else {
-            parent = ancestor;
-            const contentIndex = ancestor.children.results.findIndex(c => c.id === this.content.id);
-            nextFolders = ancestor.children.results.slice(contentIndex + 1);
+        try {
+          const [folder, followingNodes] = await Promise.all([
+            ContentNodeResource.fetchTree(folderRequest),
+            ContentNodeResource.fetchTree({
+              id: ancestors.slice(-2)[0].id,
+              params: { ...folderRequest.params, next__gt: rght },
+            }),
+          ]);
+          if (!isCurrentRequest()) {
+            return;
           }
-          this.nextFolder = nextFolders.find(c => c.kind === ContentNodeKinds.TOPIC) || null;
-          this.viewResourcesContents = parent.children.results.filter(n => n.id);
-          this.moreResourcesContentAvailable = parent.children.more || null;
-        });
+          this.nextFolder =
+            followingNodes.children?.results.find(c => c.kind === ContentNodeKinds.TOPIC) || null;
+          this.viewResourcesContents = (folder.children?.results || []).filter(n => n.id);
+          this.moreResourcesContentAvailable = folder.children?.more || null;
+        } catch (error) {
+          if (error.response?.status !== 404) {
+            throw error;
+          }
+        }
       },
       navigateBack() {
         if (PageNames[this.back.name] || ClassesPageNames[this.back.name]) {
