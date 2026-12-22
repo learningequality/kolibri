@@ -718,6 +718,19 @@ def _is_unrelated_process(pid):
     return True
 
 
+def remove_stale_pid_file():
+    """
+    :return: True if the PID file named a process that is not Kolibri, and was removed
+    """
+    pid, _, _, _ = _read_pid_file(PID_FILE)
+    if not pid or not _is_unrelated_process(pid):
+        return False
+    logger.info("Process with pid %s is not Kolibri; removing stale PID file.", pid)
+    with contextlib.suppress(FileNotFoundError):
+        os.remove(PID_FILE)
+    return True
+
+
 def stop():
     """
     Stops the kolibri server
@@ -728,15 +741,11 @@ def stop():
     if not pid:
         return status
 
-    if _is_unrelated_process(pid):
-        logger.info("Process with pid %s is not Kolibri; removing stale PID file.", pid)
-        with contextlib.suppress(FileNotFoundError):
-            os.remove(PID_FILE)
-        raise NotRunning(STATUS_STOPPED)
-
     with open(PROCESS_CONTROL_FLAG, "w", encoding="utf-8") as f:
         f.write(STOP)
     wait_for_status(STATUS_STOPPED, timeout=10)
+    if remove_stale_pid_file():
+        return STATUS_STOPPED
     if pid_exists(pid):
         logger.debug("Process wth pid %s still exists; attempting a SIGKILL.", pid)
         try:

@@ -284,11 +284,6 @@ def start(port, zip_port, background):
         sys.exit(1)
 
 
-def _exit_already_stopped():
-    logger.info("Already stopped: %s", server.status_messages[server.STATUS_STOPPED])
-    sys.exit(0)
-
-
 @main.command(cls=KolibriCommand, help="Stop the Kolibri process")
 def stop():
     """
@@ -297,12 +292,12 @@ def stop():
     try:
         server.get_status()
     except server.NotRunning as e:
-        if e.status_code == server.STATUS_STOPPED:
-            _exit_already_stopped()
-    try:
-        status = server.stop()
-    except server.NotRunning:
-        _exit_already_stopped()
+        if e.status_code == server.STATUS_STOPPED or server.remove_stale_pid_file():
+            logger.info(
+                "Already stopped: %s", server.status_messages[server.STATUS_STOPPED]
+            )
+            sys.exit(0)
+    status = server.stop()
     if status == server.STATUS_STOPPED:
         if OPTIONS["Server"]["CHERRYPY_START"]:
             logger.info("Kolibri server has successfully been stopped.")

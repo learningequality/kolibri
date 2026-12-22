@@ -15,6 +15,7 @@ from contextlib import closing
 from contextlib import contextmanager
 from contextlib import suppress
 from types import SimpleNamespace
+from unittest.mock import Mock
 from unittest.mock import patch
 
 import pytest
@@ -251,6 +252,23 @@ def test_kolibri_listen_port_env(monkeypatch):
 
 SLEEPER = "import time; print(flush=True); time.sleep(60)"
 
+STOPS_ON_REQUEST = """\
+import os
+import sys
+import time
+flag, pid_file = sys.argv[1:]
+print(flush=True)
+while not os.path.exists(flag):
+    time.sleep(0.01)
+print("stop requested", flush=True)
+while os.path.exists(pid_file):
+    try:
+        os.remove(pid_file)
+    except PermissionError:
+        # Windows refuses to remove a file another process holds open.
+        time.sleep(0.01)
+"""
+
 
 def _remove_process_files():
     for path in (server.PID_FILE, server.PROCESS_CONTROL_FLAG):
@@ -348,6 +366,36 @@ def test_stop_kills_a_kolibri_process_that_ignores_the_stop_request(
 
         assert excinfo.value.code == 0
         assert process.wait(timeout=5) == -signal.SIGKILL
+        assert _cli_messages(caplog) == [
+            "Kolibri server has successfully been stopped."
+        ]
+
+
+def test_server_stop_returns_stopped_for_a_stale_pid_file(sleeper_scripts):
+    with _pid_file_naming_a_process(
+        [f"{sleeper_scripts}/tail.py"]
+    ) as process, patch.object(server, "wait_for_status", return_value=False):
+        assert server.stop() == server.STATUS_STOPPED
+
+        assert process.poll() is None
+        assert not os.path.exists(server.PID_FILE)
+
+
+def test_stop_asks_a_responding_server_to_stop_however_it_was_launched(caplog):
+    arguments = [
+        "-c",
+        STOPS_ON_REQUEST,
+        os.path.abspath(server.PROCESS_CONTROL_FLAG),
+        os.path.abspath(server.PID_FILE),
+    ]
+    with _pid_file_naming_a_process(arguments) as process, patch(
+        "requests.Session.get", return_value=Mock(status_code=200)
+    ), caplog.at_level(logging.INFO, logger=cli.logger.name):
+        with pytest.raises(SystemExit) as excinfo:
+            cli.stop.callback()
+
+        assert excinfo.value.code == 0
+        assert process.stdout.read().strip() == b"stop requested"
         assert _cli_messages(caplog) == [
             "Kolibri server has successfully been stopped."
         ]
