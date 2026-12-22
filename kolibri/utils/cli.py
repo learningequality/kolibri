@@ -292,7 +292,7 @@ def stop():
     try:
         server.get_status()
     except server.NotRunning as e:
-        if e.status_code == server.STATUS_STOPPED:
+        if e.status_code == server.STATUS_STOPPED or server.remove_stale_pid_file():
             logger.info(
                 "Already stopped: %s", server.status_messages[server.STATUS_STOPPED]
             )

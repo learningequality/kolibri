@@ -52,6 +52,12 @@ from kolibri.utils.server.hooks import KolibriProcessHook
 from kolibri.utils.system import become_daemon
 from kolibri.utils.system import pid_exists
 
+try:
+    import kolibri.utils.pskolibri as psutil
+except NotImplementedError:
+    # This module can't work on this OS
+    psutil = None
+
 logger = logging.getLogger(__name__)
 
 # Status codes for kolibri
@@ -695,6 +701,32 @@ else:
     SIGKILL = signal.SIGKILL
 
 
+def remove_stale_pid_file():
+    """
+    :return: True if the PID file was older than the process it named, and was removed
+        after asking that process to stop
+    """
+    pid, _, _, _ = _read_pid_file(PID_FILE)
+    if psutil is None or not pid or not pid_exists(pid):
+        return False
+    try:
+        created = psutil.Process(pid).create_time()
+        written = os.path.getmtime(PID_FILE)
+    except (psutil.NoSuchProcess, psutil.common.AccessDenied, OSError):
+        return False
+    if created <= written:
+        return False
+    logger.info(
+        "Process with pid %s is newer than the PID file; removing stale PID file.", pid
+    )
+    # Linux derives create_time from the boot time, which moves when the clock is set,
+    # so a running server can look newer than its PID file.
+    signal_stop()
+    with contextlib.suppress(FileNotFoundError):
+        os.remove(PID_FILE)
+    return True
+
+
 def stop():
     """
     Stops the kolibri server
@@ -708,10 +740,19 @@ def stop():
     with open(PROCESS_CONTROL_FLAG, "w", encoding="utf-8") as f:
         f.write(STOP)
     wait_for_status(STATUS_STOPPED, timeout=10)
+    if remove_stale_pid_file():
+        return STATUS_STOPPED
     if pid_exists(pid):
         logger.debug("Process wth pid %s still exists; attempting a SIGKILL.", pid)
         try:
             os.kill(pid, SIGKILL)
+        except PermissionError:
+            logger.error(
+                "Not permitted to stop the Kolibri process with pid %s; "
+                "run `kolibri stop` as the user that started it.",
+                pid,
+            )
+            return STATUS_UNCLEAN_SHUTDOWN
         except SystemError as e:
             logger.debug(
                 "Received an error while trying to kill the Kolibri process: %s", e

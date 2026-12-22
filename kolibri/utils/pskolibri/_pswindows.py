@@ -110,6 +110,8 @@ ACCESS_DENIED_ERRSET = frozenset([errno.EPERM, errno.EACCES, ERROR_ACCESS_DENIED
 PROCESS_QUERY_INFORMATION = 0x400
 PROCESS_VM_READ = 0x0010
 LO_T = 1e-7
+# FILETIME counts from 1601-01-01.
+FILETIME_UNIX_EPOCH = 11644473600
 HI_T = 429.4967296
 
 
@@ -250,7 +252,11 @@ class Process:
         kernel32.CloseHandle(hProcess)
         if not ret:
             raise NoSuchProcess()
-        return HI_T * creation_time.dwHighDateTime + LO_T * creation_time.dwLowDateTime
+        return (
+            HI_T * creation_time.dwHighDateTime
+            + LO_T * creation_time.dwLowDateTime
+            - FILETIME_UNIX_EPOCH
+        )
 
     @wrap_exceptions
     def memory_info(self):

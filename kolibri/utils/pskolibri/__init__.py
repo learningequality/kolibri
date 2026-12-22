@@ -48,6 +48,7 @@ import sys
 import time
 
 from kolibri.utils.pskolibri.common import LINUX
+from kolibri.utils.pskolibri.common import MACOS
 from kolibri.utils.pskolibri.common import memoize_when_activated
 from kolibri.utils.pskolibri.common import NoSuchProcess
 from kolibri.utils.pskolibri.common import WINDOWS
@@ -65,11 +66,11 @@ if LINUX:
 elif WINDOWS:
     from kolibri.utils.pskolibri import _pswindows as _psplatform
 
+elif MACOS:
+    from kolibri.utils.pskolibri import _psosx as _psplatform
+
 else:  # pragma: no cover
     raise NotImplementedError(f"platform {sys.platform} is not supported")
-
-# elif MACOS:
-#     from kolibri.utils.pskolibri import _psosx as _psplatform
 
 
 def _cpu_times_deltas(t1, t2):
