@@ -65,6 +65,7 @@ REQUIRED_PASSWORD = 10
 NON_EXISTENT_UUID = 11
 INVALID_UUID = 12
 MISSING_ROW_COLUMNS = 13
+DUPLICATED_UUID = 14
 FACILITY_NOT_FOUND = _("Facility with ID {facility_id!r} does not exist")
 EMPTY_FILE_MESSAGE = gettext_noop(
     "The selected file is empty. Select a CSV file that contains users."
@@ -106,6 +107,7 @@ MESSAGES = {
         "Cannot update user with ID: '{}' because no user with that database ID exists in this facility"
     ),
     INVALID_UUID: _("Database ID is not valid"),
+    DUPLICATED_UUID: _("Database ID is duplicated"),
 }
 
 # Validators ###
@@ -260,6 +262,8 @@ class Validator:
         self.classrooms = {}
         self.coach_classrooms = {}
         self.users = {}
+        self.uuids = set()
+        self.listed_user_ids = set()
         self.header_translation = header_translation
         self.roles = {r: [] for r in roles_map.values() if r is not None}
         self.facility = facility
@@ -274,24 +278,44 @@ class Validator:
         """
         self._checks.append((header_name, check, message))
 
+    def names_existing_user(self, row):
+        username = row.get(self.header_translation["USERNAME"])
+        if row.get(self.header_translation["UUID"]) or username is None:
+            return False
+        # Check if a user with the provided username exists (case-insensitive)
+        existing_user_id = (
+            FacilityUser.objects.filter(
+                username__iexact=username, facility=self.facility
+            )
+            .values_list("id", flat=True)
+            .first()
+        )
+        if existing_user_id is None:
+            return False
+        self.listed_user_ids.add(existing_user_id)
+        return True
+
     def get_username(self, row):
         username = row.get(self.header_translation["USERNAME"])
-        uuid = row.get(self.header_translation["UUID"])
         lowercase_username = username.lower()
 
-        # Check if a user with the provided username exists (case-insensitive)
-        existing_user = FacilityUser.all_objects.filter(
-            username__iexact=lowercase_username, facility=self.facility
-        ).first()
-        # Convert existing keys in self.users to lowercase
-        if existing_user and uuid == "":
-            return None  # Duplicate username
         # Convert existing keys in self.users to lowercase
         lowercase_users = {key.lower(): value for key, value in self.users.items()}
         if lowercase_username in lowercase_users:
             return None  # Duplicate username
 
         return username
+
+    def claim_uuid(self, row):
+        try:
+            uuid = UUID(row.get(self.header_translation["UUID"])).hex
+        except (ValueError, TypeError):
+            return True
+        if uuid in self.uuids:
+            return False
+        self.uuids.add(uuid)
+        self.listed_user_ids.add(uuid)
+        return True
 
     def check_classroom(self, row, username):
         def append_users(class_list, key):
@@ -350,6 +374,8 @@ class Validator:
             for name in ("UUID", "ENROLLED_IN", "ASSIGNED_TO")
         }
         for position, row in enumerate(data, start=1):
+            uuid_claimed = self.claim_uuid(row)
+            username_taken = self.names_existing_user(row)
             missing = [
                 name
                 for name, value in row.items()
@@ -368,7 +394,7 @@ class Validator:
                     "value": None,
                 }
                 continue
-            username = self.get_username(row)
+            username = None if username_taken else self.get_username(row)
             if not username:
                 yield {
                     "row": position,
@@ -376,9 +402,16 @@ class Validator:
                     "field": "USERNAME",
                     "value": row.get(self.header_translation["USERNAME"]),
                 }
+            if not uuid_claimed:
+                yield {
+                    "row": position,
+                    "message": MESSAGES[DUPLICATED_UUID],
+                    "field": "UUID",
+                    "value": row.get(self.header_translation["UUID"]),
+                }
             field_errors = list(self._field_errors(row, position))
             yield from field_errors
-            if not username or field_errors:
+            if not username or not uuid_claimed or field_errors:
                 continue
             # if there aren't any errors, let's add the user and classes
             self.check_classroom(row, username)
@@ -450,6 +483,7 @@ def csv_values_validation(reader, header_translation, facility):
         (validator.classrooms, validator.coach_classrooms),
         validator.users,
         validator.roles,
+        validator.listed_user_ids,
     )
 
 
@@ -569,22 +603,25 @@ class BulkUserImportManager(JobProgressMixin):
         user_obj = FacilityUser.all_objects.get(
             id=values["uuid"], facility=self.default_facility
         )
+        restoring = user_obj.date_deleted is not None
         # If user was soft-deleted, un-delete them
-        if user_obj.date_deleted is not None:
+        if restoring:
             user_obj.date_deleted = None
-        if user_obj.username != username:
-            # check for duplicated username in the facility
-            existing_user = FacilityUser.all_objects.get(
-                username__iexact=username, facility=self.default_facility
+        # check for duplicated username in the facility
+        if (restoring or user_obj.username != username) and (
+            FacilityUser.objects.is_username_taken(
+                FacilityUser.normalize_username(username),
+                self.default_facility,
+                exclude_user=user_obj,
             )
-            if existing_user:
-                return user_obj, self._row_error(
-                    username,
-                    user_row,
-                    MESSAGES[DUPLICATED_USERNAME],
-                    "USERNAME",
-                    username,
-                )
+        ):
+            return user_obj, self._row_error(
+                username,
+                user_row,
+                MESSAGES[DUPLICATED_USERNAME],
+                "USERNAME",
+                values["username"],
+            )
         return user_obj, None
 
     def _new_user(self, username, user_row, values):
@@ -598,15 +635,13 @@ class BulkUserImportManager(JobProgressMixin):
                 uuid,
             )
         # If UUID is not specified, check for a username clash
-        if FacilityUser.all_objects.filter(
-            username__iexact=username, facility=self.default_facility
-        ).exists():
+        if FacilityUser.objects.is_username_taken(username, self.default_facility):
             return None, self._row_error(
                 username,
                 user_row,
                 MESSAGES[DUPLICATED_USERNAME],
                 "USERNAME",
-                username,
+                values["username"],
             )
         if not values["password"]:
             return None, self._row_error(
@@ -619,10 +654,27 @@ class BulkUserImportManager(JobProgressMixin):
                 setattr(user_obj, field, values[field])
         return user_obj, None
 
+    def _model_errors(self, username, user_row, user_obj):
+        try:
+            user_obj.full_clean()
+        except ValidationError as e:
+            return [
+                self._row_error(
+                    username,
+                    user_row,
+                    messages[0],
+                    field,
+                    getattr(user_obj, field, None),
+                )
+                for field, messages in e.message_dict.items()
+            ]
+        return []
+
     def build_users_objects(self, users):
         new_users = []
         update_users = []
         keeping_users = []
+        rejected_usernames = set()
         per_line_errors = []
         users_uuid = [
             UUID(u[self.header_translation["UUID"]]).hex
@@ -635,37 +687,44 @@ class BulkUserImportManager(JobProgressMixin):
             .values_list("id", flat=True)
         )
 
-        # creating the users takes half of the time
-        progress = (100 / self.number_lines) * 0.5
+        # creating and validating the users takes 90% of the time
+        progress = (100 / self.number_lines) * 0.9
         for username, user_row in users.items():
             self.progress_update(progress)
             values = self.get_field_values(user_row)
-            if values["uuid"] in existing_users:
+            existing = values["uuid"] in existing_users
+            if existing:
                 user_obj, error = self._existing_user(username, user_row, values)
-                keeping_users.append(user_obj)
-                if error:
-                    per_line_errors.append(error)
-                elif self.compare_fields(user_obj, values):
-                    update_users.append(user_obj)
+                changed = not error and self.compare_fields(user_obj, values)
             else:
                 user_obj, error = self._new_user(username, user_row, values)
-                if error:
-                    per_line_errors.append(error)
-                else:
-                    new_users.append(user_obj)
+                changed = not error
+            if error:
+                errors = [error]
+            elif changed:
+                errors = self._model_errors(username, user_row, user_obj)
+            else:
+                errors = []
+            if errors:
+                per_line_errors += errors
+                rejected_usernames.add(username)
+                continue
+            if existing:
+                keeping_users.append(user_obj)
+            if changed:
+                (update_users if existing else new_users).append(user_obj)
 
-        return (new_users, update_users, keeping_users, per_line_errors)
+        return (
+            new_users,
+            update_users,
+            keeping_users,
+            rejected_usernames,
+            per_line_errors,
+        )
 
-    def db_validate_list(self, db_list, users=False):
+    def db_validate_list(self, db_list):
         errors = []
-        # validating the users takes aprox 40% of the time
-        if users:
-            progress = (
-                (100 / self.number_lines) * 0.4 * (len(db_list) / self.number_lines)
-            )
         for obj in db_list:
-            if users:
-                self.progress_update(progress)
             try:
                 obj.full_clean()
             except ValidationError as e:
@@ -680,7 +739,7 @@ class BulkUserImportManager(JobProgressMixin):
 
         return errors
 
-    def build_classes_objects(self, classes):
+    def build_classes_objects(self, classes, rejected_usernames):
         """
         Using current database info, builds the list of classes to be
         updated or created.
@@ -715,6 +774,11 @@ class BulkUserImportManager(JobProgressMixin):
                         classes[0][real_name] = classes[0].pop(classroom)
                     if classroom in classes[1]:
                         classes[1][real_name] = classes[1].pop(classroom)
+            elif rejected_usernames.issuperset(
+                classes[0].get(classroom, []) + classes[1].get(classroom, [])
+            ):
+                classes[0].pop(classroom, None)
+                classes[1].pop(classroom, None)
             else:
                 class_obj = Classroom(name=classroom, parent=self.default_facility)
                 class_obj.id = class_obj.calculate_uuid()
@@ -733,10 +797,10 @@ class BulkUserImportManager(JobProgressMixin):
             self.append_error(MESSAGES[FILE_READ_ERROR].format(e))
         return number_lines
 
-    def get_delete(self, keeping_users, update_classes):
+    def get_delete(self, listed_user_ids, update_classes):
         if not self.delete:
             return ([], [])
-        users_not_to_delete = [u.id for u in keeping_users]
+        users_not_to_delete = list(listed_user_ids)
         admins = self.default_facility.get_admins()
         users_not_to_delete += admins.values_list("id", flat=True)
         if self.userid:
@@ -918,7 +982,13 @@ class BulkUserImportManager(JobProgressMixin):
                     self.validate_csv_header(reader.fieldnames)
                     self.exit_if_error()
                     self.progress_update(1)
-                    per_line_errors, classes, users, roles = csv_values_validation(
+                    (
+                        per_line_errors,
+                        classes,
+                        users,
+                        roles,
+                        listed_user_ids,
+                    ) = csv_values_validation(
                         reader, self.header_translation, self.default_facility
                     )
             except (ValueError, FileNotFoundError, csv.Error) as e:
@@ -928,6 +998,7 @@ class BulkUserImportManager(JobProgressMixin):
                 db_new_users,
                 db_update_users,
                 keeping_users,
+                rejected_usernames,
                 more_line_errors,
             ) = self.build_users_objects(users)
             per_line_errors += more_line_errors
@@ -935,13 +1006,11 @@ class BulkUserImportManager(JobProgressMixin):
                 db_new_classes,
                 db_update_classes,
                 fixed_classes,
-            ) = self.build_classes_objects(classes)
+            ) = self.build_classes_objects(classes, rejected_usernames)
             classes = fixed_classes
             users_to_delete, classes_to_clear = self.get_delete(
-                keeping_users, db_update_classes
+                listed_user_ids, db_update_classes
             )
-            per_line_errors += self.db_validate_list(db_new_users, users=True)
-            per_line_errors += self.db_validate_list(db_update_users, users=True)
             # progress = 91%
             per_line_errors += self.db_validate_list(db_new_classes)
             per_line_errors += self.db_validate_list(db_update_classes)
@@ -953,7 +1022,9 @@ class BulkUserImportManager(JobProgressMixin):
             if not self.dryrun:
                 self.delete_users(users_to_delete)
                 # clear users from classes not included in the csv:
-                Membership.objects.filter(collection__in=classes_to_clear).delete()
+                Membership.objects.filter(collection__in=classes_to_clear).exclude(
+                    user_id__in=listed_user_ids
+                ).delete()
 
                 # bulk_create and bulk_update are not possible with current Morango:
                 db_users = db_new_users + db_update_users
