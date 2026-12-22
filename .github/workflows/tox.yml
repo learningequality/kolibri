@@ -35,6 +35,7 @@ jobs:
           filters: |
             python:
               - '**.py'
+              - '**.sql'
               - '.github/workflows/tox.yml'
               - 'pyproject.toml'
               - 'uv.lock'
