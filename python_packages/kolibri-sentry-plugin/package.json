@@ -16,8 +16,7 @@
     "vue": "catalog:"
   },
   "devDependencies": {
-    "kolibri-build": "workspace:*",
-    "kolibri-format": "workspace:*"
+    "kolibri-build": "workspace:*"
   },
   "browserslist": [
     "extends browserslist-config-kolibri"

@@ -1942,9 +1942,6 @@ importers:
       kolibri-build:
         specifier: workspace:*
         version: link:../../packages/kolibri-build
-      kolibri-format:
-        specifier: workspace:*
-        version: link:../../packages/kolibri-format
 
   python_packages/kolibri-sentry-plugin:
     dependencies:
@@ -1967,9 +1964,6 @@ importers:
       kolibri-build:
         specifier: workspace:*
         version: link:../../packages/kolibri-build
-      kolibri-format:
-        specifier: workspace:*
-        version: link:../../packages/kolibri-format
 
 packages:
 
