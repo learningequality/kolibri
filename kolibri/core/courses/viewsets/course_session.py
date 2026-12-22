@@ -168,7 +168,7 @@ class CourseSessionSerializer(ModelSerializer):
             len(self.initial_data["learner_ids"])
             != FacilityUser.objects.filter(
                 memberships__collection=collection,
-                id__in=self.initial_data["learner_ids"],
+                id__inline_in=self.initial_data["learner_ids"],
             ).count()
         ):
             raise ValidationError(
@@ -493,7 +493,7 @@ def _fetch_mastery_logs_batch(items, tests_by_session, learners_by_session):
     for ml in (
         MasteryLog.objects.filter(
             summarylog__content_id__in=content_ids,
-            summarylog__user_id__in=all_learner_ids,
+            summarylog__user_id__inline_in=all_learner_ids,
         )
         .pre_post_tests()
         .values("summarylog__content_id", "summarylog__user_id", "complete")

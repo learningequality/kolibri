@@ -119,7 +119,7 @@ class LessonSerializer(ModelSerializer):
             len(learner_ids)
             != FacilityUser.objects.filter(
                 memberships__collection=collection,
-                id__in=[u.id for u in learner_ids],
+                id__inline_in=[u.id for u in learner_ids],
             ).count()
         ):
             raise ValidationError(
@@ -254,7 +254,7 @@ class LessonViewset(ValuesViewset):
         lessons_set = []
         for lesson in lessons:
             resource_nodes = ContentNode.objects.filter(
-                id__in=[r["contentnode_id"] for r in lesson.resources]
+                id__inline_in=[r["contentnode_id"] for r in lesson.resources]
             )
             lessons_set.append({lesson.id: total_file_size(resource_nodes)})
 

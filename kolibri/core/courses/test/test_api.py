@@ -30,6 +30,7 @@ from kolibri.core.logger.utils.pre_post_test import get_synthetic_content_id
 from kolibri.core.notifications.models import LearnerProgressNotification
 from kolibri.core.notifications.models import NotificationEventType
 from kolibri.core.notifications.models import NotificationObjectType
+from kolibri.core.test.helpers import lower_sqlite_variable_limit
 
 from .. import models
 from ..models import TestType
@@ -1322,6 +1323,31 @@ class CourseSessionProgressAPITestCase(APITestCase):
         self.assertEqual(progress["started"], 1)
         self.assertEqual(progress["notStarted"], 0)
         self.assertEqual(progress["total"], 2)
+
+    def test_active_test_progress_with_more_learners_than_variable_limit(self):
+        limit = 40
+        for i in range(limit - 1):
+            self.classroom.add_member(
+                FacilityUser.objects.create(username=f"l{i}", facility=self.facility)
+            )
+        self._create_test_assignment(TestType.Pre, closed=False)
+        synthetic_cid = get_synthetic_content_id(
+            str(self.course_session.id), str(self.unit.id), TestType.Pre
+        )
+        self._make_learner_log(self.learner1, synthetic_cid, True)
+
+        lower_sqlite_variable_limit(self, limit)
+        data = self._get_session_data()
+
+        self.assertEqual(
+            data["test_learner_progress"],
+            {
+                "completed": 1,
+                "started": 0,
+                "notStarted": limit,
+                "total": limit + 1,
+            },
+        )
 
     def test_log_without_pre_post_test_criterion_not_counted(self):
         self._create_test_assignment(TestType.Pre, closed=False)

@@ -34,7 +34,7 @@ def _set_memberships(adhoc_group, learners):
     current_ids = set(memberships.values_list("user_id", flat=True))
     stale_ids = current_ids - learners_by_id.keys()
     if stale_ids:
-        memberships.filter(user_id__in=stale_ids).delete()
+        memberships.filter(user_id__inline_in=stale_ids).delete()
     new_memberships = [
         Membership(user=learner, collection=adhoc_group)
         for learner_id, learner in learners_by_id.items()
