@@ -838,10 +838,9 @@ class EnqueueArgsCreateAPITestCase(BaseAPITestCase):
 
     def test_enqueue_in_zero_with_repeat(self, mock_job_storage):
         mock_job_storage.enqueue_in.return_value = "test"
-        mock_job_storage.get_job.return_value = fake_job(
+        mock_job_storage.get_orm_job.return_value = fake_orm_job(
             state=State.QUEUED, job_id="test"
         )
-        mock_job_storage.get_orm_job.return_value = dummy_orm_job_data
 
         response = self.client.post(
             reverse("kolibri:core:task-list"),
@@ -1111,8 +1110,7 @@ class EnqueueArgsUpdateAPITestCase(BaseAPITestCase):
 
     def test_enqueue_in_zero_with_repeat(self, mock_job_storage):
         mock_job_storage.enqueue_in.return_value = "test-id"
-        mock_job_storage.get_job.return_value = self.fake_job
-        mock_job_storage.get_orm_job.return_value = dummy_orm_job_data
+        mock_job_storage.get_orm_job.return_value = fake_orm_job(self.fake_job)
 
         response = self.client.patch(
             reverse("kolibri:core:task-detail", kwargs={"pk": "test-id"}),
