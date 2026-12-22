@@ -883,6 +883,14 @@ class BulkUserImportManager(JobProgressMixin):
                 for role in stale_roles:
                     role.delete()
 
+    def removes_own_admin_role(self, users_kinds):
+        return self.userid is not None and any(
+            user.id == self.userid
+            and role_kinds.ADMIN not in kinds
+            and not user.is_superuser
+            for user, kinds in users_kinds
+        )
+
     def exit_if_error(self):
         if self.overall_error:
             classes_report = {"created": 0, "updated": 0, "cleared": 0}
@@ -1027,6 +1035,9 @@ class BulkUserImportManager(JobProgressMixin):
                 more_line_errors,
             ) = self.build_users_objects(users, reverse_dict(roles))
             per_line_errors += more_line_errors
+            self.update_job_metadata(
+                removes_own_admin_role=self.removes_own_admin_role(users_kinds)
+            )
             (
                 db_new_classes,
                 db_update_classes,

@@ -12,13 +12,16 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import TestCase
 
+from kolibri.core.auth.constants import role_kinds
 from kolibri.core.auth.models import Classroom
 from kolibri.core.auth.models import Facility
 from kolibri.core.auth.models import FacilityUser
 from kolibri.core.auth.tasks import exportuserstocsv
 from kolibri.core.auth.tasks import importusersfromcsv
 from kolibri.core.auth.test.helpers import clear_process_cache
+from kolibri.core.auth.test.helpers import create_superuser
 from kolibri.core.auth.test.helpers import provision_device
+from kolibri.core.auth.test.test_api import FacilityUserFactory
 from kolibri.core.auth.utils.bulk_import import fieldnames
 from kolibri.core.storage import private_storage
 from kolibri.core.tasks.job import Job
@@ -337,3 +340,55 @@ class BulkInputErrorsTest(TestCase):
         result = job_storage.get_job(job.job_id)
         self.assertEqual(result.state, State.FAILED)
         self.assertEqual(result.extra_metadata["overall_error"], [translated])
+
+    def import_flags_own_demotion(
+        self, importer, user, user_type, full_name=None, dryrun=True
+    ):
+        full_name = full_name or user.full_name
+        job = self.enqueue_csv_job(
+            importusersfromcsv,
+            csv_text([[user.id, user.username, "*", full_name, user_type, *[""] * 5]]),
+            userid=importer.id,
+            dryrun=dryrun,
+        )
+        job.execute()
+        result = job_storage.get_job(job.job_id)
+        self.assertEqual(result.state, State.COMPLETED)
+        self.assertEqual(result.extra_metadata["per_line_errors"], [])
+        return result.extra_metadata["removes_own_admin_role"]
+
+    def create_admin(self, username):
+        admin = FacilityUserFactory.create(
+            username=username, full_name=username, facility=self.facility
+        )
+        self.facility.add_role(admin, role_kinds.ADMIN)
+        return admin
+
+    def test_dryrun_flags_importing_admin_losing_admin_role(self):
+        importer = self.create_admin("importer")
+        for user_type in ("LEARNER", "CLASS_COACH", "FACILITY_COACH"):
+            with self.subTest(user_type=user_type):
+                self.assertIs(
+                    self.import_flags_own_demotion(importer, importer, user_type),
+                    True,
+                )
+
+    def test_saving_import_flags_importing_admin_losing_admin_role(self):
+        importer = self.create_admin("importer")
+        self.assertIs(
+            self.import_flags_own_demotion(importer, importer, "LEARNER", dryrun=False),
+            True,
+        )
+
+    def test_dryrun_does_not_flag_importing_user_who_keeps_access(self):
+        importer = self.create_admin("importer")
+        other_admin = self.create_admin("other")
+        superuser = create_superuser(self.facility)
+        self.facility.add_role(superuser, role_kinds.ADMIN)
+        for name, args in (
+            ("another admin's row", (importer, other_admin, "LEARNER")),
+            ("own row stays admin", (importer, importer, "ADMIN", "New name")),
+            ("super admin", (superuser, superuser, "LEARNER")),
+        ):
+            with self.subTest(name):
+                self.assertIs(self.import_flags_own_demotion(*args), False)
