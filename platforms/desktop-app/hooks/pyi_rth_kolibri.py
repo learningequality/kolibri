@@ -1,11 +1,6 @@
 import os
 import sys
 
-# Redirect stdout to devnull until we can setup logging.
-devnull = open(os.devnull, "w")  # noqa: SIM115
-sys.stdout = devnull
-sys.stderr = devnull
-
 if "KOLIBRI_HOME" not in os.environ:
     kolibri_data_dir = os.path.join(sys._MEIPASS, "..", "KOLIBRI_DATA")
     if os.path.isdir(kolibri_data_dir):

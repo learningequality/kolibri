@@ -19,7 +19,7 @@ logging = log.getLogger("kolibri_app")
 # feeds itself for as long as the app runs (learningequality/kolibri#15150).
 # This is module state, so it silences handler failures for every handler in the
 # process, Kolibri's own included. To diagnose one, run `kolibri start` from a
-# console instead: this module is not imported there, and stderr is a terminal.
+# pip-installed Kolibri instead: this module is not imported there, and stderr is a terminal.
 log.raiseExceptions = False
 
 # The server subprocess gets its own file: Windows will not rename a log file a

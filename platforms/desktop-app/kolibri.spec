@@ -90,13 +90,20 @@ if sys.platform == "win32":
         )
 
 a = Analysis(
-    [os.path.join('src', 'kolibri_app', '__main__.py')],
+    [
+        os.path.join('src', 'kolibri_app', '__main__.py'),
+        os.path.join('src', 'kolibri_app', 'kolibri_command.py'),
+    ],
     pathex=['kolibrisrc', os.path.join('kolibrisrc', 'kolibri', 'dist')],
     binaries=binaries_list,
     datas=datas_list,
     hiddenimports=['_cffi_backend'],
     hookspath=['hooks'],
-    runtime_hooks=['hooks/pyi_rth_kolibri.py', 'hooks/kolibri_plugins_entrypoints_hook.py'],
+    runtime_hooks=[
+        'hooks/pyi_rth_no_console.py',
+        'hooks/pyi_rth_kolibri.py',
+        'hooks/kolibri_plugins_entrypoints_hook.py',
+    ],
     excludes=['numpy', 'six.moves.urllib.parse', 'PIL'],
     win_no_prefer_redirects=False,
     win_private_assemblies=False,
@@ -110,27 +117,37 @@ pyz = PYZ(
     cipher=block_cipher
 )
 
-exe = EXE(
-    pyz,
-    a.scripts,
-    [],
-    exclude_binaries=True,
-    name=name,
-    debug=False,
-    bootloader_ignore_signals=False,
-    strip=False,
-    upx=True,
-    disable_windowed_traceback=False,
-    argv_emulation=False,
-    target_arch=None,
-    codesign_identity=os.environ.get("MAC_CODESIGN_ID"),
-    entitlements_file="build_config/entitlements.plist",
-    console=False,
-    icon='src/kolibri_app/icons/kolibri.ico'
+def build_exe(exe_name, console, excluded_scripts):
+    return EXE(
+        pyz,
+        [script for script in a.scripts if script[0] not in excluded_scripts],
+        [],
+        exclude_binaries=True,
+        name=exe_name,
+        debug=False,
+        bootloader_ignore_signals=False,
+        strip=False,
+        upx=True,
+        disable_windowed_traceback=False,
+        argv_emulation=False,
+        target_arch=None,
+        codesign_identity=os.environ.get("MAC_CODESIGN_ID"),
+        entitlements_file="build_config/entitlements.plist",
+        console=console,
+        icon='src/kolibri_app/icons/kolibri.ico'
+    )
+
+
+command_exe = build_exe(
+    "kolibri", console=True, excluded_scripts={"pyi_rth_no_console", "__main__"}
 )
+app_exe = build_exe(name, console=False, excluded_scripts={"kolibri_command"})
 
 coll = COLLECT(
-    exe,
+    command_exe,
+    # PyInstaller 6.20.0 takes the console setting from the last EXE here, and
+    # marks Kolibri.app as LSBackgroundOnly when that is a console one.
+    app_exe,
     a.binaries,
     a.zipfiles,
     a.datas,
