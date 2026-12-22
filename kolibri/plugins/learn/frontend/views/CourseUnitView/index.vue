@@ -688,7 +688,7 @@
           await fetchResumeData();
         }
         await nextTick();
-        if (!resumeData.value) {
+        if (courseWithUnitsError.value || !resumeData.value) {
           // no data to make a decision
           return false;
         }

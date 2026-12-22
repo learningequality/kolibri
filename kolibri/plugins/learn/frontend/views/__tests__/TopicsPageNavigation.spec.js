@@ -14,10 +14,11 @@ import { setCurrentDevice } from '../../composables/useDevices';
 /* eslint-enable import-x/named */
 import makeStore from '../../__tests__/utils/makeStore';
 import NotificationsRootHost from '../../__tests__/utils/NotificationsRootHost';
-import { navigate } from '../../__tests__/utils/navigation';
+import { back, navigate } from '../../__tests__/utils/navigation';
 import notFound from '../../__tests__/utils/notFound';
 import pending from '../../__tests__/utils/pending';
 import { PageNames } from '../../constants';
+import clearErrorOnNavigation from '../../routes/clearErrorOnNavigation';
 import seedBaseLanguages from '../../routes/seedBaseLanguages';
 import TopicsPage from '../TopicsPage';
 
@@ -62,7 +63,7 @@ describe('TopicsPage entered without base_languages', () => {
 
   beforeAll(() => {
     vueRouter = router.initRoutes([
-      { name: NEUTRAL, path: '/neutral', component: { render: () => null } },
+      { name: NEUTRAL, path: '/neutral', component: { render: h => h('h1', NEUTRAL) } },
       {
         name: PageNames.TOPICS_TOPIC_SEARCH,
         path: '/topics/:deviceId([a-f0-9]{32})?/t/:id/search',
@@ -76,6 +77,7 @@ describe('TopicsPage entered without base_languages', () => {
         props: true,
       },
     ]);
+    router.beforeEach(clearErrorOnNavigation);
     router.afterEach(seedBaseLanguages);
   });
 
@@ -133,6 +135,16 @@ describe('TopicsPage entered without base_languages', () => {
       await enter();
       expectOnlyHeading(resourceNotFoundHeader$());
       expect(document.title).toBe('Error - Kolibri');
+    });
+
+    it('returns from a missing folder to the previous folder', async () => {
+      responses.b = Promise.reject(notFound());
+      await enterFromAnotherFolder();
+      expectOnlyHeading(resourceNotFoundHeader$());
+      ContentNodeResource.fetchTree.mockClear();
+      await back();
+      expectOnlyHeading('Folder a');
+      expect(ContentNodeResource.fetchTree).toHaveBeenCalledTimes(1);
     });
 
     it('renders a folder on another device', async () => {
