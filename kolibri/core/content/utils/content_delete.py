@@ -11,8 +11,8 @@ from kolibri.core.content.utils.annotation import propagate_forced_localfile_rem
 from kolibri.core.content.utils.annotation import reannotate_all_channels
 from kolibri.core.content.utils.annotation import set_content_invisible
 from kolibri.core.content.utils.channel_transfer import get_job
+from kolibri.core.content.utils.channels import clear_channel_stats
 from kolibri.core.content.utils.content_request import propagate_contentnode_removal
-from kolibri.core.content.utils.importability_annotation import clear_channel_stats
 from kolibri.core.content.utils.paths import get_content_database_file_path
 from kolibri.core.utils.lock import db_lock
 

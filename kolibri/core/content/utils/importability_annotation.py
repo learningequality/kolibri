@@ -13,6 +13,7 @@ from kolibri.core.content.utils.annotation import available_children_rollup
 from kolibri.core.content.utils.annotation import coach_content_aggregate
 from kolibri.core.content.utils.annotation import has_available_children
 from kolibri.core.content.utils.channels import CHANNEL_UPDATE_STATS_CACHE_KEY
+from kolibri.core.content.utils.channels import register_key_as_cached
 from kolibri.core.content.utils.content_types_tools import renderable_files_presets
 from kolibri.core.content.utils.file_availability import (
     get_available_checksums_from_disk,
@@ -192,21 +193,6 @@ def get_channel_annotation_stats(channel_id, checksums=None):
     return stats
 
 
-CHANNEL_STATS_CACHED_KEYS = "CHANNEL_STATS_CACHED_KEYS_{channel_id}"
-
-
-# Used for tracking which keys are cached for which channel
-# we can then clear these when necessary
-def register_key_as_cached(key, channel_id):
-    cached_keys = process_cache.get(
-        CHANNEL_STATS_CACHED_KEYS.format(channel_id=channel_id), set()
-    )
-    cached_keys.add(key)
-    process_cache.set(
-        CHANNEL_STATS_CACHED_KEYS.format(channel_id=channel_id), cached_keys, None
-    )
-
-
 def get_channel_stats_from_disk(channel_id, drive_id):
     CACHE_KEY = f"DISK_CHANNEL_STATS_{drive_id}_{channel_id}"
     if CACHE_KEY not in process_cache:
@@ -240,14 +226,3 @@ def get_channel_stats_from_studio(channel_id):
     else:
         channel_stats = process_cache.get(CACHE_KEY)
     return channel_stats
-
-
-def clear_channel_stats(channel_id):
-    cached_keys = process_cache.get(
-        CHANNEL_STATS_CACHED_KEYS.format(channel_id=channel_id), set()
-    )
-    for key in cached_keys:
-        process_cache.delete(key)
-    process_cache.set(
-        CHANNEL_STATS_CACHED_KEYS.format(channel_id=channel_id), set(), None
-    )

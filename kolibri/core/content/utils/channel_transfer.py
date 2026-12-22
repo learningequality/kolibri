@@ -10,7 +10,7 @@ from kolibri.core.content.utils import paths
 from kolibri.core.content.utils.annotation import update_content_metadata
 from kolibri.core.content.utils.channel_import import import_channel_by_id
 from kolibri.core.content.utils.channel_import import ImportCancelError
-from kolibri.core.content.utils.importability_annotation import clear_channel_stats
+from kolibri.core.content.utils.channels import clear_channel_stats
 from kolibri.core.device.models import ContentCacheKey
 from kolibri.core.tasks.utils import get_current_job
 from kolibri.utils import file_transfer as transfer
