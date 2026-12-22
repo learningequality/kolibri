@@ -1,6 +1,5 @@
 import contextlib
 import logging
-import ntpath
 import os
 import re
 import signal
@@ -21,6 +20,7 @@ import time
 import traceback as _traceback
 from functools import partial
 from ipaddress import ip_address
+from pathlib import PureWindowsPath
 from subprocess import CalledProcessError
 from subprocess import check_output
 
@@ -697,16 +697,23 @@ else:
     SIGKILL = signal.SIGKILL
 
 
+PYTHON_OPTIONS_WITH_VALUE = {"-W", "-X", "--check-hash-based-pycs"}
+
+
 def _is_unrelated_process(pid):
     try:
-        arguments = process_arguments(pid)
+        arguments = iter(process_arguments(pid))
     except OSError:
         return False
     for argument in arguments:
-        program = ntpath.basename(argument).lower()
-        if program.startswith("kolibri"):
+        path = PureWindowsPath(argument)
+        program = path.name.lower()
+        # A PEX re-executes itself as `python <PEX_ROOT>/unzipped_pexes/<hash>`.
+        if program.startswith("kolibri") or "unzipped_pexes" in path.parts:
             return False
-        if not (program.startswith("python") or argument.startswith("-")):
+        if argument in PYTHON_OPTIONS_WITH_VALUE:
+            next(arguments, None)
+        elif not (program.startswith("python") or argument.startswith("-")):
             return True
     return True
 

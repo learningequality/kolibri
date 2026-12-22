@@ -280,6 +280,9 @@ def _pid_file_naming_a_process(arguments, cwd=None):
 
 @pytest.fixture
 def sleeper_scripts(tmp_path):
+    unzipped_pex = tmp_path / "unzipped_pexes" / "14edd77982c6"
+    unzipped_pex.mkdir(parents=True)
+    (unzipped_pex / "__main__.py").write_text(SLEEPER)
     for name in ("tail.py", "kolibri", "kolibri_sleeper.py"):
         (tmp_path / name).write_text(SLEEPER)
     return tmp_path
@@ -322,7 +325,14 @@ def test_stop_leaves_an_unrelated_process_from_a_stale_pid_file_running(
     reason="stop() sends CTRL_C_EVENT on Windows, which reaches only its own console",
 )
 @pytest.mark.parametrize(
-    "arguments", [["{scripts}/kolibri", "start"], ["-m", "kolibri_sleeper"]]
+    "arguments",
+    [
+        ["{scripts}/kolibri", "start"],
+        ["-m", "kolibri_sleeper"],
+        ["-X", "utf8", "{scripts}/kolibri", "start"],
+        ["-W", "ignore", "{scripts}/kolibri", "start"],
+        ["{scripts}/unzipped_pexes/14edd77982c6", "start"],
+    ],
 )
 def test_stop_kills_a_kolibri_process_that_ignores_the_stop_request(
     caplog, sleeper_scripts, arguments
