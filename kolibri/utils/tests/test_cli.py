@@ -298,7 +298,7 @@ def _cli_messages(caplog):
     ]
 
 
-def test_stop_leaves_a_process_created_after_the_pid_file_running(caplog):
+def test_stop_asks_but_never_kills_a_process_created_after_the_pid_file(caplog):
     with _pid_file_naming_a_process(SLEEPER) as process, caplog.at_level(
         logging.INFO, logger=cli.logger.name
     ):
@@ -311,6 +311,8 @@ def test_stop_leaves_a_process_created_after_the_pid_file_running(caplog):
         assert excinfo.value.code == 0
         assert process.poll() is None
         assert not os.path.exists(server.PID_FILE)
+        with open(server.PROCESS_CONTROL_FLAG, encoding="utf-8") as f:
+            assert f.read() == server.STOP
         assert _cli_messages(caplog) == ["Already stopped: Stopped"]
 
 

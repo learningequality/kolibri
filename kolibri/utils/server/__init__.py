@@ -704,6 +704,7 @@ else:
 def remove_stale_pid_file():
     """
     :return: True if the PID file was older than the process it named, and was removed
+        after asking that process to stop
     """
     pid, _, _, _ = _read_pid_file(PID_FILE)
     if psutil is None or not pid or not pid_exists(pid):
@@ -718,6 +719,9 @@ def remove_stale_pid_file():
     logger.info(
         "Process with pid %s is newer than the PID file; removing stale PID file.", pid
     )
+    # Linux derives create_time from the boot time, which moves when the clock is set,
+    # so a running server can look newer than its PID file.
+    signal_stop()
     with contextlib.suppress(FileNotFoundError):
         os.remove(PID_FILE)
     return True
