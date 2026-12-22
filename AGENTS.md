@@ -166,7 +166,7 @@ Lint the diff, not the tree.
 - CI runs it on a disposable runner (`.github/workflows/pre-commit.yml`) — not a reason to run it locally.
 - On a diff with no frontend files, the scoped forms print `(no files to check)Skipped` — a pass, not a gap.
 
-Do NOT use `npx jest` or invoke Jest directly — always use `pnpm test-jest`. Always use `prek` as the single entry point for linting — do not invoke ESLint or other linters directly. The one exception: prek's `lint-frontend` hook skips frontend files under `python_packages/`, so lint `python_packages/<pkg>` with `pnpm --filter <pkg> run lint-frontend`.
+Do NOT use `npx jest` or invoke Jest directly — always use `pnpm test-jest`. Always use `prek` as the single entry point for linting — do not invoke ESLint or other linters directly.
 
 ## Docs Reference
 
