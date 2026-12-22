@@ -922,3 +922,33 @@ class TestBackend:
         # The job must stay completed — not re-queued.
         assert final_job.state == State.COMPLETED
         assert final_orm_job.repeat == 0
+
+    def test_enqueue_job_if_not_active_reuses_selected_job(
+        self, defaultbackend, simplejob
+    ):
+        # A claimed job is SELECTED until the worker marks it RUNNING; a call
+        # landing in that window must not enqueue a duplicate.
+        supervisor_id = defaultbackend.register_supervisor(
+            host="testhost", process="1234", thread="5678"
+        )
+        job_id = defaultbackend.enqueue_job(simplejob, QUEUE)
+        defaultbackend.get_next_queued_job(supervisor_id=supervisor_id)
+        assert defaultbackend.get_job(job_id).state == State.SELECTED
+
+        # A new Job instance for the same function - reusing simplejob would
+        # reuse its job_id and hide the bug.
+        new_job_id = defaultbackend.enqueue_job_if_not_active(Job(add), queue=QUEUE)
+
+        assert new_job_id == job_id
+        assert len(defaultbackend.get_all_jobs()) == 1
+
+    def test_enqueue_job_if_not_active_enqueues_when_completed(
+        self, defaultbackend, simplejob
+    ):
+        job_id = defaultbackend.enqueue_job(simplejob, QUEUE)
+        defaultbackend.complete_job(job_id)
+
+        new_job_id = defaultbackend.enqueue_job_if_not_active(Job(add), queue=QUEUE)
+
+        assert new_job_id != job_id
+        assert len(defaultbackend.get_all_jobs()) == 2
