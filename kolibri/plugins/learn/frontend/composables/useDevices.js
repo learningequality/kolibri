@@ -14,6 +14,7 @@ import plugin_data from 'kolibri-plugin-data';
 import { KolibriStudioId } from '../constants';
 import { learnStrings } from '../views/commonLearnStrings';
 import { currentDevice, currentDeviceData } from './currentDeviceData';
+import useLanguageFilter from './useLanguageFilter';
 
 const { kolibriLibrary$ } = learnStrings;
 
@@ -27,7 +28,7 @@ const KolibriStudioDeviceData = {
 
 const { isMinimumKolibriVersion } = useMinimumKolibriVersion(0, 16, 0);
 
-const { isLearnerOnlyImport, canManageContent, isUserLoggedIn } = useUser();
+const { isLearnerOnlyImport, canManageContent, isUserLoggedIn, hasRole } = useUser();
 
 function canAccessStudio() {
   return !get(isLearnerOnlyImport) && get(canManageContent);
@@ -86,15 +87,18 @@ export default function useDevices() {
     });
   }
 
-  function loadDeviceChannels() {
+  function loadDeviceChannels(getBaseLanguageFilterParams) {
     const promises = [];
     // Clear out the device channels map when data refreshes
     // to remove stale channel fetches.
     const newDeviceChannelsMap = {};
     for (const currentDevice of Object.values(networkDevices.value)) {
       if (!get(deviceChannelsMap)[currentDevice.instance_id]) {
-        const baseurl = currentDevice.base_url;
-        const promise = fetchChannels({ baseurl })
+        const promise = fetchChannels({
+          baseurl: currentDevice.base_url,
+          ...getBaseLanguageFilterParams(currentDevice),
+          include_coach_content: get(hasRole),
+        })
           .then(channels => {
             _updateDeviceChannels(currentDevice, channels);
             isLoadingChannels.value = false;
@@ -142,8 +146,9 @@ export default function useDevices() {
 
   function keepDeviceChannelsUpdated() {
     if (get(isUserLoggedIn)) {
-      loadDeviceChannels();
-      watch(networkDevices, loadDeviceChannels);
+      const { getBaseLanguageFilterParams } = useLanguageFilter();
+      loadDeviceChannels(getBaseLanguageFilterParams);
+      watch(networkDevices, () => loadDeviceChannels(getBaseLanguageFilterParams));
     }
   }
 
