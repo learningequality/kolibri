@@ -536,9 +536,12 @@
   // conditional class to support KButton order style; based on computed prop windowSizeStyle
   /deep/ .section-buttons-flex div {
     display: flex;
+    flex-wrap: wrap;
   }
 
   .log-error {
+    flex-basis: 100%;
+    order: 3;
     color: var(--tokens-error);
     white-space: pre-line;
   }
