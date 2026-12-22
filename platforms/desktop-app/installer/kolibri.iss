@@ -3,6 +3,7 @@
 #define AppPublisher "Learning Equality"
 #define AppPublisherURL "https://learningequality.org/"
 #define AppExeName "KolibriApp.exe"
+#define CommandExeName "kolibri.exe"
 #define ServiceName AppName
 #ifndef AppVersion
   #error "The AppVersion definition must be passed to the compiler via the command line, e.g., /DAppVersion=x.y.z"
@@ -12,6 +13,8 @@
 #define SourceDir "..\dist\" + AppName
 #define KolibriDataDir "{commonappdata}\kolibri"
 #define TaskkillExePath "{sys}\taskkill.exe"
+#define PowershellExePath "{sys}\WindowsPowerShell\v1.0\powershell.exe"
+#define WaitForExitParams '-NoProfile -Command Wait-Process -Name ' + RemoveFileExt(AppExeName) + ',' + RemoveFileExt(CommandExeName) + ' -Timeout 30 -ErrorAction SilentlyContinue'
 
 ; === GUID Constants ===
 ;
@@ -41,7 +44,8 @@ ArchitecturesInstallIn64BitMode=x64compatible
 UninstallDisplayIcon={app}\{#AppExeName}
 SetupIconFile=..\src\kolibri_app\icons\kolibri.ico
 SetupLogging=yes
-CloseApplicationsFilter={#AppExeName}
+CloseApplicationsFilter={#AppExeName},{#CommandExeName}
+ChangesEnvironment=yes
 ShowLanguageDialog=yes
 
 [Languages]
@@ -93,6 +97,9 @@ Filename: "net.exe"; Parameters: "stop {#ServiceName}"; Flags: runhidden waitunt
 Filename: "{sys}\sc.exe"; Parameters: "delete {#ServiceName}"; Flags: runhidden waituntilterminated; RunOnceId: "removeservice"
 ; 3. Stop the UI process
 Filename: "{#TaskkillExePath}"; Parameters: "/F /IM {#AppExeName}"; Flags: runhidden waituntilterminated; RunOnceId: "killapp"
+; 4. Stop any running kolibri command, and wait for both to exit
+Filename: "{#TaskkillExePath}"; Parameters: "/F /IM {#CommandExeName}"; Flags: runhidden waituntilterminated; RunOnceId: "killcommand"
+Filename: "{#PowershellExePath}"; Parameters: "{#WaitForExitParams}"; Flags: runhidden waituntilterminated; RunOnceId: "waitforexit"
 
 [Code]
 
@@ -102,42 +109,122 @@ const
   ICACLS_EXE_PATH = '{sys}\icacls.exe';
   SC_EXE_PATH = '{sys}\sc.exe';
   NET_EXE_PATH = '{sys}\net.exe';
-  POWERSHELL_EXE_PATH = '{sys}\WindowsPowerShell\v1.0\powershell.exe';
+  ENVIRONMENT_KEY = 'SYSTEM\CurrentControlSet\Control\Session Manager\Environment';
+  LEGACY_UNINSTALL_KEY = 'SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Kolibri-Foundation for Learning Equality_is1';
 
-procedure TerminateLegacyApp();
+procedure KillProcesses(const ImageName: String);
 var
   ResultCode: Integer;
 begin
-  // First, attempt to terminate the running legacy application process to unlock files.
-  Log('Attempting to terminate the legacy Kolibri process Kolibri.exe...');
   Exec(ExpandConstant('{#TaskkillExePath}'),
-       '/F /IM "Kolibri.exe"',
+       '/F /IM "' + ImageName + '"',
        '',
        SW_HIDE, ewWaitUntilTerminated,
        ResultCode);
 
   if ResultCode = 0 then
-    Log('Successfully terminated the legacy Kolibri process.')
+    Log('Successfully killed ' + ImageName + '.')
   else if ResultCode = TASKKILL_ERR_NOT_FOUND then
-    Log('Legacy Kolibri process was not found running (this is normal).')
+    Log('No running ' + ImageName + ' found (taskkill returned expected error code).')
   else
-    // Log a warning, but don't abort the installation. We'll still try to delete.
-    Log(Format('Warning: taskkill failed to terminate the legacy process with exit code: %d', [ResultCode]));
+    // Log a warning, but don't abort the installation.
+    Log(Format('Warning: taskkill for %s finished with unexpected exit code %d.', [ImageName, ResultCode]));
+end;
+
+function PathContains(const Paths, Entry: String): Boolean;
+begin
+  Result := Pos(';' + Uppercase(Entry) + ';', ';' + Uppercase(Paths) + ';') > 0;
+end;
+
+procedure WriteSystemPath(const Paths: String);
+begin
+  if RegWriteExpandStringValue(HKLM, ENVIRONMENT_KEY, 'Path', Paths) then
+    Log('Set the system PATH to: ' + Paths)
+  else
+    Log('WARNING: Failed to write the system PATH.');
+end;
+
+procedure AddToSystemPath(const Entry: String);
+var
+  Paths: String;
+begin
+  if not RegQueryStringValue(HKLM, ENVIRONMENT_KEY, 'Path', Paths) then
+    Log('WARNING: Could not read the system PATH. Leaving it unchanged.')
+  else if not PathContains(Paths, Entry) then
+    WriteSystemPath(Entry + ';' + Paths);
+end;
+
+procedure RemoveFromSystemPath(const Entry: String);
+var
+  Paths: String;
+begin
+  if not RegQueryStringValue(HKLM, ENVIRONMENT_KEY, 'Path', Paths) then
+    Exit;
+  if not PathContains(Paths, Entry) then
+    Exit;
+
+  Paths := ';' + Paths + ';';
+  while PathContains(Paths, Entry) do
+    Delete(Paths, Pos(';' + Uppercase(Entry) + ';', Uppercase(Paths)), Length(Entry) + 1);
+  WriteSystemPath(Copy(Paths, 2, Length(Paths) - 2));
+end;
+
+procedure DeleteSystemEnvironmentVariable(const Name: String);
+begin
+  if RegDeleteValue(HKLM, ENVIRONMENT_KEY, Name) then
+    Log('Deleted the system environment variable ' + Name + '.');
+end;
+
+procedure UninstallLegacyPipPackage(const ScriptDir: String);
+var
+  PipPath: String;
+  ResultCode: Integer;
+begin
+  PipPath := AddBackslash(ScriptDir) + 'pip.exe';
+  Log('Uninstalling the legacy kolibri Python package with: ' + PipPath);
+  if not Exec(PipPath, 'uninstall --yes kolibri', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+    Log('WARNING: Could not run pip: ' + SysErrorMessage(ResultCode))
+  else if ResultCode <> 0 then
+    Log(Format('WARNING: pip uninstall failed with exit code %d.', [ResultCode]))
+  else
+    Log('Successfully uninstalled the legacy kolibri Python package.');
+end;
+
+// Kolibri 0.20 betas deleted the legacy uninstall key and left the rest behind,
+// so KOLIBRI_SCRIPT_DIR also identifies a legacy install.
+procedure CleanUpLegacyCommand();
+var
+  ScriptDir: String;
+  HasScriptDir: Boolean;
+begin
+  HasScriptDir := RegQueryStringValue(HKLM, ENVIRONMENT_KEY, 'KOLIBRI_SCRIPT_DIR', ScriptDir);
+  if not HasScriptDir and not RegKeyExists(HKLM, LEGACY_UNINSTALL_KEY) then
+  begin
+    Log('No legacy kolibri command found.');
+    Exit;
+  end;
+
+  if HasScriptDir then
+    UninstallLegacyPipPackage(ScriptDir);
+
+  RemoveFromSystemPath('%KOLIBRI_SCRIPT_DIR%');
+  DeleteSystemEnvironmentVariable('KOLIBRI_SCRIPT_DIR');
+  DeleteSystemEnvironmentVariable('KOLIBRI_GUI_LANG');
+  DeleteSystemEnvironmentVariable('KOLIBRI_INSTALLATION_TYPE');
+  DeleteSystemEnvironmentVariable('KOLIBRI_INSTALLER_VERSION');
 end;
 
 // This procedure performs a forceful, silent cleanup of any legacy files and registry keys.
 procedure ForcefullyCleanUpLegacyApp();
 var
   LegacyInstallPath: String;
-  LegacyAppId: String;
 begin
-  LegacyAppId := 'Kolibri-Foundation for Learning Equality_is1';
   Log('Starting forceful cleanup of legacy application remnants.');
 
   // Check if the legacy application is registered as installed.
-  if RegKeyExists(HKLM, 'SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\' + LegacyAppId) then
+  if RegKeyExists(HKLM, LEGACY_UNINSTALL_KEY) then
   begin
-    if RegQueryStringValue(HKLM, 'SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\' + LegacyAppId, 'InstallLocation', LegacyInstallPath) then
+    if RegQueryStringValue(HKLM, LEGACY_UNINSTALL_KEY, 'InstallLocation', LegacyInstallPath) then
     begin
       Log('Found legacy installation path in registry: ' + LegacyInstallPath);
 
@@ -158,7 +245,7 @@ begin
     end;
 
     Log('Deleting legacy uninstall registry key...');
-    if RegDeleteKeyIncludingSubkeys(HKLM, 'SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\' + LegacyAppId) then
+    if RegDeleteKeyIncludingSubkeys(HKLM, LEGACY_UNINSTALL_KEY) then
       Log('Successfully deleted legacy uninstall registry key.')
     else
       Log('WARNING: Failed to delete legacy uninstall registry key.');
@@ -171,14 +258,13 @@ end;
 // This procedure moves user data from the legacy per-user location to the new system-wide location.
 procedure MigrateLegacyUserData();
 var
-  LegacyAppId, SourcePath, DestPath, Params: String;
+  SourcePath, DestPath, Params: String;
   ResultCode: Integer;
 begin
-  LegacyAppId := 'Kolibri-Foundation for Learning Equality_is1';
   Log('Checking if legacy user data migration is needed.');
 
   // Condition 1: Only proceed if the legacy app was actually installed.
-  if not RegKeyExists(HKLM, 'SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\' + LegacyAppId) then
+  if not RegKeyExists(HKLM, LEGACY_UNINSTALL_KEY) then
   begin
     Log('Legacy application not detected. Skipping user data migration.');
     Exit;
@@ -369,26 +455,14 @@ begin
   else
     Log(Format('Command "net stop" finished with exit code %d. This is normal if the service was not running.', [ResultCode]));
 
-  // Force-kill any running UI processes
-  Exec(ExpandConstant('{#TaskkillExePath}'),
-       '/F /IM "{#AppExeName}"',
-       '',
-       SW_HIDE, ewWaitUntilTerminated,
-       ResultCode);
-
-  if ResultCode = 0 then
-    Log('Successfully killed Kolibri UI.')
-  else if ResultCode = TASKKILL_ERR_NOT_FOUND then
-    Log('No running Kolibri UI found (taskkill returned expected error code).')
-  else
-  begin
-    Log(Format('Unexpected taskkill exit code: %d', [ResultCode]));
-  end;
+  // Force-kill any running UI processes and kolibri commands
+  KillProcesses('{#AppExeName}');
+  KillProcesses('{#CommandExeName}');
 
   // taskkill returns before the processes exit, and Restart Manager aborts a
   // silent install while any of them still holds a file.
-  Exec(ExpandConstant(POWERSHELL_EXE_PATH),
-       '-NoProfile -Command "Wait-Process -Name ' + ChangeFileExt('{#AppExeName}', '') + ' -Timeout 30 -ErrorAction SilentlyContinue"',
+  Exec(ExpandConstant('{#PowershellExePath}'),
+       '{#WaitForExitParams}',
        '',
        SW_HIDE, ewWaitUntilTerminated,
        ResultCode);
@@ -444,10 +518,13 @@ begin
     // STEP 3: Handle legacy migration and cleanup.
     // This is now safe to do because the service has not started and the data directory is empty.
     Log('Starting legacy migration and cleanup...');
-    TerminateLegacyApp();
+    // Attempt to terminate the running legacy application process to unlock files.
+    KillProcesses('Kolibri.exe');
     MigrateLegacyUserData();
+    CleanUpLegacyCommand();
     ForcefullyCleanUpLegacyApp();
     Log('Data migration complete.');
+    AddToSystemPath(ExpandConstant('{app}'));
 
     // Conditionally set the service start type based on user selection
     if (WizardIsTaskSelected('installservice')) then
@@ -549,8 +626,12 @@ end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
+  // Inno Setup 6.6.1 announces environment changes before usPostUninstall.
+  if (CurUninstallStep = usUninstall) then
+    RemoveFromSystemPath(ExpandConstant('{app}'));
+
   // The CurUninstallStepChanged event fires at different stages of the uninstallation.
-  // We only care about the step after all files have been removed.
+  // User data is only deleted after all files have been removed.
   if (CurUninstallStep = usPostUninstall) then
   begin
     if g_DeleteUserData then
