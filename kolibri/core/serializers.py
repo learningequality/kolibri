@@ -12,6 +12,7 @@ from rest_framework.serializers import as_serializer_error
 from rest_framework.serializers import CharField
 from rest_framework.serializers import DateTimeField
 from rest_framework.serializers import get_error_detail
+from rest_framework.serializers import JSONField
 from rest_framework.serializers import ListField
 from rest_framework.serializers import ModelSerializer
 from rest_framework.serializers import set_value
@@ -19,6 +20,7 @@ from rest_framework.serializers import UUIDField as UUIDFieldBase
 from rest_framework.settings import api_settings
 
 from .fields import DateTimeTzField as DjangoDateTimeTzField
+from .fields import JSONField as DjangoJSONField
 
 logger = logging.getLogger(__name__)
 
@@ -61,7 +63,10 @@ class UniqueListField(ListField):
         return list(dict.fromkeys(super().to_internal_value(data)))
 
 
-serializer_field_mapping = {DjangoDateTimeTzField: DateTimeTzField}
+serializer_field_mapping = {
+    DjangoDateTimeTzField: DateTimeTzField,
+    DjangoJSONField: JSONField,
+}
 
 serializer_field_mapping.update(ModelSerializer.serializer_field_mapping)
 
