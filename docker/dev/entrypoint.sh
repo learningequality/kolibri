@@ -9,7 +9,8 @@ export DJANGO_SETTINGS_MODULE=kolibri.deployment.default.settings.dev
 uid="$(stat -c %u .)"
 gid="$(stat -c %g .)"
 if [ "$(id -u)" = 0 ] && [ "$uid" != 0 ]; then
-  find "$KOLIBRI_HOME" "$KOLIBRI_DEV_CACHE" ! -user "$uid" -exec chown -h "$uid:$gid" {} +
+  [ "$KOLIBRI_DEV_ROLE" = lod ] || modules=node_modules
+  find "$KOLIBRI_HOME" "$KOLIBRI_DEV_CACHE" $modules ! -user "$uid" -exec chown -h "$uid:$gid" {} +
   exec setpriv --reuid="$uid" --regid="$gid" --clear-groups "$0" "$@"
 fi
 
@@ -26,9 +27,9 @@ else
   $sync --offline || $sync
   pnpm install --frozen-lockfile --config.confirmModulesPurge=false
 
-  if [ ! -e "$KOLIBRI_HOME/db.sqlite3" ]; then
+  if [ ! -e "$KOLIBRI_HOME/.provisioned" ]; then
     templates="$KOLIBRI_DEV_CACHE/templates"
-    key="$(find kolibri -path '*/migrations/*.py' | LC_ALL=C sort | sha256sum | cut -c1-16)"
+    key="$(find kolibri -path '*/migrations/*.py' -exec sha256sum {} + | LC_ALL=C sort | sha256sum | cut -c1-16)"
     template="$templates/$key"
     mkdir -p "$templates"
     exec 9>"$templates/.lock"
@@ -50,6 +51,7 @@ else
       touch "$template"
     fi
     cp -a "$template/." "$KOLIBRI_HOME/"
+    touch "$KOLIBRI_HOME/.provisioned"
     exec 9>&-
   fi
 fi

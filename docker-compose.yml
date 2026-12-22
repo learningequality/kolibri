@@ -29,6 +29,9 @@ services:
       KOLIBRI_RUN_MODE: agent-containers
       KOLIBRI_DATA_PORTAL_SYNCING_BASE_URL: http://127.0.0.1:9
       KOLIBRI_ZIP_CONTENT_PORT: "8001"
+    # pnpm replaces a node_modules that another store filled, such as the host's.
+    volumes:
+      - node-modules:/workspace/node_modules
     depends_on:
       - lod
     x-agent:
@@ -78,3 +81,4 @@ volumes:
   kolibri-pg:
     name: kolibri-pg
   lod-home:
+  node-modules:

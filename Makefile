@@ -104,7 +104,9 @@ lint:
 
 lint-changed:
 	@ref=$${BASE:-$$(git rev-parse -q --verify upstream/develop || git rev-parse -q --verify origin/develop)}; \
-	files=$$( (git diff --name-only --diff-filter=d "$$(git merge-base HEAD "$$ref")"; git ls-files --others --exclude-standard) | sort -u); \
+	[ -n "$$ref" ] || { echo "No base ref: set BASE=<ref>" >&2; exit 2; }; \
+	base=$$(git merge-base HEAD "$$ref") || exit 2; \
+	files=$$( (git diff --name-only --diff-filter=d "$$base"; git ls-files --others --exclude-standard) | sort -u); \
 	if [ -n "$$files" ]; then prek run --files $$files; else echo "No changed files to lint"; fi
 
 test:

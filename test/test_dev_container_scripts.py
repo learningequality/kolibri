@@ -166,6 +166,32 @@ def test_failed_provisioning_is_retried_on_the_next_start(rig):
     assert (rig["home"] / "content.txt").read_text() == "content\n"
 
 
+def test_template_from_an_edited_migration_is_not_used(rig):
+    run(rig)
+    wipe(rig["home"])
+    migrations = rig["worktree"] / "kolibri" / "core" / "migrations"
+    (migrations / "0001_initial.py").write_text("edited = True\n")
+
+    calls = run(rig)
+
+    assert len(provisioning(calls)) == 4
+
+
+def test_interrupted_template_copy_is_retried_on_the_next_start(rig):
+    run(rig)
+    wipe(rig["home"])
+    stub = rig["worktree"].parent / "bin" / "cp"
+    stub.write_text('#!/bin/sh\ntouch "$KOLIBRI_HOME/db.sqlite3"\nexit 1\n')
+    stub.chmod(stub.stat().st_mode | stat.S_IEXEC)
+    with pytest.raises(subprocess.CalledProcessError):
+        run(rig)
+    stub.unlink()
+
+    run(rig)
+
+    assert (rig["home"] / "content.txt").read_text() == "content\n"
+
+
 def test_provisioned_home_migrates_without_copy_or_provision(rig):
     run(rig)
     (rig["home"] / "marker").write_text("")
@@ -232,6 +258,28 @@ def test_lint_changed_lints_only_files_changed_since_base(rig):
     (call,) = calls
     assert call.split()[:3] == ["prek", "run", "--files"]
     assert sorted(call.split()[3:]) == ["committed.py", "edited.py"]
+
+
+def test_lint_changed_fails_without_a_base(rig):
+    git(rig["worktree"], "init", "-q")
+    stub = rig["worktree"].parent / "bin" / "prek"
+    stub.write_text(STUB)
+    stub.chmod(stub.stat().st_mode | stat.S_IEXEC)
+
+    with pytest.raises(subprocess.CalledProcessError):
+        run(
+            rig,
+            script=None,
+            args=("make", "-f", os.path.join(REPO_ROOT, "Makefile"), "lint-changed"),
+        )
+
+    assert rig["log"].read_text() == ""
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no execute bit")
+@pytest.mark.parametrize("name", ["entrypoint.sh", "serve.sh", "share-with-any-uid.sh"])
+def test_image_scripts_are_executable(name):
+    assert os.access(os.path.join(REPO_ROOT, "docker", "dev", name), os.X_OK)
 
 
 DOCKER_STUB = """#!/bin/sh
