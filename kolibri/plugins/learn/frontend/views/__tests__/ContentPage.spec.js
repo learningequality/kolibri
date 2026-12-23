@@ -18,7 +18,7 @@ jest.mock('kolibri-common/apiResources/ContentNodeResource');
 jest.mock('../../composables/useContentLink');
 jest.mock('../../composables/useDeviceSettings');
 jest.mock('../../composables/useLearnerResources');
-jest.mock('../../composables/useDevices');
+jest.mock('../../composables/currentDeviceData');
 
 const ANSWER = 'Answer';
 const BREAK = 'Break';

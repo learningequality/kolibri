@@ -77,7 +77,9 @@ class ChannelMetadataFilter(FilterSet):
         return queryset.filter(contains_exercise=True)
 
     def filter_include_coach_content(self, queryset, name, value):
-        return queryset
+        if value:
+            return queryset
+        return queryset.filter(root__coach_content=False)
 
     def _visible_nodes(self, **filters):
         nodes = models.ContentNode.objects.filter(available=True, **filters)

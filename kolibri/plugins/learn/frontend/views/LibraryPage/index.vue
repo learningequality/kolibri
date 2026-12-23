@@ -22,7 +22,9 @@
       :route="back"
     >
       <main
+        ref="main"
         class="main-grid"
+        tabindex="-1"
         :aria-labelledby="displayingSearchResults ? null : 'library-channels-heading'"
       >
         <!--
@@ -71,7 +73,7 @@
         >
           <div>
             <h1
-              v-if="!isLocalLibraryEmpty || hasNetworkLibraries || isLanguageFilterEmpty"
+              v-if="!isLocalLibraryEmpty || isNetworkLibraryAvailable || isLanguageFilterEmpty"
               id="library-channels-heading"
               class="channels-label"
             >
@@ -83,7 +85,7 @@
               :showAllLanguages="showAllLanguages"
             />
             <p
-              v-else-if="isLocalLibraryEmpty && hasNetworkLibraries"
+              v-else-if="isLocalLibraryEmpty && isNetworkLibraryAvailable"
               data-testid="nothing-in-lib-label"
               class="nothing-in-lib-label"
             >
@@ -113,8 +115,8 @@
             v-if="showOtherLibraries"
             data-testid="other-libraries"
             :injectedtr="injecttr"
+            :showAllLanguages="showAllLanguages"
             @availableNetworkDevices="availableNetworkDevices"
-            @isLoadingLibraries="isLoadingLibraries"
           />
         </div>
 
@@ -220,11 +222,8 @@
   import useContentLink from '../../composables/useContentLink';
   import useCoreLearn from '../../composables/useCoreLearn';
   import useDeviceSettings from '../../composables/useDeviceSettings';
-  import {
-    currentDeviceData,
-    setCurrentDevice,
-    StudioNotAllowedError,
-  } from '../../composables/useDevices';
+  import { currentDeviceData } from '../../composables/currentDeviceData';
+  import { setCurrentDevice, StudioNotAllowedError } from '../../composables/useDevices';
   import useSearch from '../../composables/useSearch';
   import useLanguageFilter from '../../composables/useLanguageFilter';
   import useLearnerResources from '../../composables/useLearnerResources';
@@ -456,11 +455,12 @@
 
       showLibrary();
 
+      const main = ref(null);
       const searchBar = ref(null);
 
       function showAllLanguages() {
         setLanguagePreference('');
-        get(searchBar).focus();
+        (get(searchBar) || get(main)).focus();
       }
 
       return {
@@ -481,6 +481,7 @@
         rootNodesLoading,
         rootNodes,
         isLanguageFilterEmpty,
+        main,
         searchBar,
         showAllLanguages,
         pageLoading,
@@ -508,16 +509,12 @@
         metadataSidePanelContent: null,
         showFilterModal: false,
         usingMeteredConnection: true,
-        isNetworkLibraryAvailable: true,
-        isLoadingNetworkLibraries: true,
+        isNetworkLibraryAvailable: false,
       };
     },
     computed: {
       isSearchable() {
         return !this.isLocalLibraryEmpty || this.isLanguageFilterEmpty || Boolean(this.deviceId);
-      },
-      hasNetworkLibraries() {
-        return this.isNetworkLibraryAvailable && !this.isLoadingNetworkLibraries;
       },
       ...mapState({
         welcomeModalVisibleState: 'welcomeModalVisible',
@@ -629,9 +626,6 @@
       },
       availableNetworkDevices(e) {
         this.isNetworkLibraryAvailable = e;
-      },
-      isLoadingLibraries(isLoading) {
-        this.isLoadingNetworkLibraries = isLoading;
       },
     },
     $trs: {

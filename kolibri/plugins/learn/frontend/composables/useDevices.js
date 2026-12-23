@@ -3,7 +3,8 @@
  */
 
 import { computed, ref, onBeforeUnmount, watch } from 'vue';
-import { useRoute } from 'vue-router/composables';
+import isEmpty from 'lodash/isEmpty';
+import omit from 'lodash/omit';
 import { NetworkLocationResource } from 'kolibri-common/apiResources/NetworkLocationResource';
 import RemoteChannelResource from 'kolibri-common/apiResources/RemoteChannelResource';
 import { get, set, useTimeoutPoll } from '@vueuse/core';
@@ -12,16 +13,17 @@ import useUser from 'kolibri/composables/useUser';
 import { localeCompare } from 'kolibri/utils/i18n';
 import useChannels from 'kolibri-common/composables/useChannels';
 import plugin_data from 'kolibri-plugin-data';
+import logger from 'kolibri-logging';
 import { KolibriStudioId } from '../constants';
 import { learnStrings } from '../views/commonLearnStrings';
-
-/**
- * The ref is defined in the outer scope so it can be used as a shared store.
- * @type {import('vue').Ref<?object>}
- */
-const currentDevice = ref(null);
+import { currentDevice, currentDeviceData } from './currentDeviceData';
+import useLanguageFilter from './useLanguageFilter';
 
 const { kolibriLibrary$ } = learnStrings;
+
+const logging = logger.getLogger(__filename);
+
+const UNDETERMINED = null;
 
 const KolibriStudioDeviceData = {
   ...plugin_data.studioDevice,
@@ -33,7 +35,7 @@ const KolibriStudioDeviceData = {
 
 const { isMinimumKolibriVersion } = useMinimumKolibriVersion(0, 16, 0);
 
-const { isLearnerOnlyImport, canManageContent, isUserLoggedIn } = useUser();
+const { isLearnerOnlyImport, canManageContent, isUserLoggedIn, hasRole } = useUser();
 
 function canAccessStudio() {
   return !get(isLearnerOnlyImport) && get(canManageContent);
@@ -76,42 +78,6 @@ export function setCurrentDevice(id) {
   });
 }
 
-/**
- * Build a computed ref that runs `callback` against the current device only when
- * the device's `id` or `instance_id` matches the routed device id.
- * @param {import('vue').Ref<?string>} routingDeviceId - Reactive device id from the route.
- * @param {(device: object) => unknown} callback - Selector applied to the matching device.
- * @returns {import('vue').ComputedRef<unknown>} Computed ref returning the selector's
- * result, or undefined when the current device is not the routed device.
- */
-function computedDevice(routingDeviceId, callback) {
-  return computed(() => {
-    const device = get(currentDevice);
-    const deviceId = get(routingDeviceId);
-    if (device && (device.id === deviceId || device.instance_id === deviceId)) {
-      return callback(device);
-    }
-    return undefined;
-  });
-}
-
-export function currentDeviceData() {
-  const route = useRoute();
-  const routingDeviceId = computed(() => route.params.deviceId);
-
-  const instanceId = computedDevice(routingDeviceId, device => device.instance_id);
-  const baseurl = computedDevice(routingDeviceId, device => device.base_url);
-  const deviceName = computedDevice(routingDeviceId, device => device.device_name);
-  const kolibriVersion = computedDevice(routingDeviceId, device => device.kolibri_version);
-
-  return {
-    instanceId,
-    baseurl,
-    deviceName,
-    kolibriVersion,
-  };
-}
-
 export default function useDevices() {
   const { fetchChannels } = useChannels();
   const networkDevices = ref({});
@@ -119,58 +85,96 @@ export default function useDevices() {
   const { instanceId, baseurl, deviceName } = currentDeviceData();
 
   const deviceChannelsMap = ref({});
-  const isLoadingChannels = ref(true);
+  const devicesEmptiedByLanguageFilter = ref({});
+  const isAwaitingDevices = ref(true);
+  const unansweredRequests = ref({});
 
-  function _updateDeviceChannels(device, channels) {
-    set(deviceChannelsMap, {
-      ...get(deviceChannelsMap),
-      [device.instance_id]: channels,
-    });
+  function requestDeviceChannels(device, languageFilterParams, readAnswer) {
+    const id = device.instance_id;
+    const request = Symbol(id);
+    set(unansweredRequests, { ...get(unansweredRequests), [id]: request });
+    fetchChannels({
+      baseurl: device.base_url,
+      include_coach_content: get(hasRole),
+      ...languageFilterParams,
+    })
+      .then(readAnswer)
+      .catch(error => {
+        // If we fail to fetch channels, set the channels to an empty array
+        // to avoid repeatedly polling devices that are returning an error
+        // code.
+        logging.warn(`Failed to fetch channels of device ${id}`, error);
+        return { channels: [], isEmptiedByLanguageFilter: false };
+      })
+      .then(({ channels, isEmptiedByLanguageFilter }) => {
+        if (get(unansweredRequests)[id] !== request) {
+          return;
+        }
+        set(unansweredRequests, omit(get(unansweredRequests), id));
+        set(deviceChannelsMap, { ...get(deviceChannelsMap), [id]: channels });
+        set(devicesEmptiedByLanguageFilter, {
+          ...get(devicesEmptiedByLanguageFilter),
+          [id]: isEmptiedByLanguageFilter,
+        });
+      });
   }
 
-  function loadDeviceChannels() {
-    const promises = [];
+  function fetchDeviceChannels(device, getBaseLanguageFilterParams) {
+    const languageFilterParams = getBaseLanguageFilterParams(device);
+    requestDeviceChannels(device, languageFilterParams, channels => ({
+      channels,
+      isEmptiedByLanguageFilter:
+        channels.length || isEmpty(languageFilterParams) ? false : UNDETERMINED,
+    }));
+  }
+
+  function checkDeviceWithoutLanguageFilter(device) {
+    requestDeviceChannels(device, {}, channels => ({
+      channels: [],
+      isEmptiedByLanguageFilter: channels.length > 0,
+    }));
+  }
+
+  function loadDeviceChannels(getBaseLanguageFilterParams) {
     // Clear out the device channels map when data refreshes
     // to remove stale channel fetches.
     const newDeviceChannelsMap = {};
     for (const currentDevice of Object.values(networkDevices.value)) {
-      if (!get(deviceChannelsMap)[currentDevice.instance_id]) {
-        const baseurl = currentDevice.base_url;
-        const promise = fetchChannels({ baseurl })
-          .then(channels => {
-            _updateDeviceChannels(currentDevice, channels);
-            isLoadingChannels.value = false;
-          })
-          .catch(() => {
-            // If we fail to fetch channels, set the channels to an empty array
-            // to avoid repeatedly polling devices that are returning an error
-            // code.
-            _updateDeviceChannels(currentDevice, []);
-          });
-        promises.push(promise);
-      } else {
+      if (get(deviceChannelsMap)[currentDevice.instance_id]) {
         newDeviceChannelsMap[currentDevice.instance_id] =
           get(deviceChannelsMap)[currentDevice.instance_id];
+      } else if (!get(unansweredRequests)[currentDevice.instance_id]) {
+        fetchDeviceChannels(currentDevice, getBaseLanguageFilterParams);
       }
     }
     set(deviceChannelsMap, newDeviceChannelsMap);
-    Promise.all(promises).then(() => {
-      // In case we don't successfully fetch any channels, don't do a perpetual loading state.
-      isLoadingChannels.value = false;
-    });
+  }
+
+  function reloadDeviceChannels(getBaseLanguageFilterParams) {
+    set(unansweredRequests, {});
+    for (const device of Object.values(get(networkDevices))) {
+      fetchDeviceChannels(device, getBaseLanguageFilterParams);
+    }
   }
 
   async function setNetworkDevices() {
     isLoading.value = true;
-    const newNetworkDevices = {};
-    const devices = await fetchDevices();
-    for (const device of devices) {
-      if (device['available']) {
-        newNetworkDevices[device.instance_id] = device;
+    try {
+      const newNetworkDevices = {};
+      const devices = await fetchDevices();
+      for (const device of devices) {
+        if (device['available']) {
+          newNetworkDevices[device.instance_id] = device;
+        }
       }
+      networkDevices.value = newNetworkDevices;
+    } catch (error) {
+      logging.warn('Failed to fetch the device list', error);
+      // useTimeoutPoll schedules its next run only once this callback resolves.
+      isAwaitingDevices.value = false;
+    } finally {
+      isLoading.value = false;
     }
-    networkDevices.value = newNetworkDevices;
-    isLoading.value = false;
   }
 
   // Start polling
@@ -184,8 +188,17 @@ export default function useDevices() {
 
   function keepDeviceChannelsUpdated() {
     if (get(isUserLoggedIn)) {
-      loadDeviceChannels();
-      watch(networkDevices, loadDeviceChannels);
+      const { baseLanguages, getBaseLanguageFilterParams } = useLanguageFilter();
+      loadDeviceChannels(getBaseLanguageFilterParams);
+      watch(networkDevices, () => {
+        loadDeviceChannels(getBaseLanguageFilterParams);
+        isAwaitingDevices.value = false;
+      });
+      watch(baseLanguages, () => reloadDeviceChannels(getBaseLanguageFilterParams));
+      watch(devicesToCheckWithoutLanguageFilter, devices =>
+        devices.forEach(checkDeviceWithoutLanguageFilter),
+      );
+      onBeforeUnmount(() => set(unansweredRequests, {}));
     }
   }
 
@@ -203,11 +216,50 @@ export default function useDevices() {
       });
   });
 
+  const isAwaitingChannels = computed(
+    () =>
+      get(isAwaitingDevices) ||
+      Object.keys(get(networkDevices)).some(
+        id => get(unansweredRequests)[id] || !get(deviceChannelsMap)[id],
+      ),
+  );
+
+  const isAnyDeviceEmptiedByLanguageFilter = computed(() =>
+    Object.keys(get(networkDevices)).some(id => get(devicesEmptiedByLanguageFilter)[id]),
+  );
+
+  const devicesToCheckWithoutLanguageFilter = computed(() => {
+    if (
+      get(networkDevicesWithChannels).length ||
+      get(isAwaitingChannels) ||
+      get(isAnyDeviceEmptiedByLanguageFilter)
+    ) {
+      return [];
+    }
+    return Object.values(get(networkDevices)).filter(
+      device => get(devicesEmptiedByLanguageFilter)[device.instance_id] === UNDETERMINED,
+    );
+  });
+
+  const isLoadingChannels = computed(
+    () =>
+      !get(networkDevicesWithChannels).length &&
+      (get(isAwaitingChannels) || get(devicesToCheckWithoutLanguageFilter).length > 0),
+  );
+
+  const isLanguageFilterEmpty = computed(
+    () =>
+      !get(isLoadingChannels) &&
+      !get(networkDevicesWithChannels).length &&
+      get(isAnyDeviceEmptiedByLanguageFilter),
+  );
+
   return {
     fetchDevices,
     deviceChannelsMap,
     keepDeviceChannelsUpdated,
     isLoadingChannels,
+    isLanguageFilterEmpty,
     isLoading,
     setCurrentDevice,
     instanceId,
