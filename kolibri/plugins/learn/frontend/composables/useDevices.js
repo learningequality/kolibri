@@ -79,7 +79,7 @@ export default function useDevices() {
   const { instanceId, baseurl, deviceName } = currentDeviceData();
 
   const deviceChannelsMap = ref({});
-  const isLoadingChannels = ref(true);
+  const isAwaitingDevices = ref(true);
   const unansweredRequests = ref({});
 
   function fetchDeviceChannels(device, getBaseLanguageFilterParams) {
@@ -95,15 +95,12 @@ export default function useDevices() {
     }
 
     set(unansweredRequests, { ...get(unansweredRequests), [id]: request });
-    return fetchChannels({
+    fetchChannels({
       baseurl: device.base_url,
       ...getBaseLanguageFilterParams(device),
       include_coach_content: get(hasRole),
     })
-      .then(channels => {
-        showChannels(channels);
-        isLoadingChannels.value = false;
-      })
+      .then(showChannels)
       .catch(() => {
         // If we fail to fetch channels, set the channels to an empty array
         // to avoid repeatedly polling devices that are returning an error
@@ -113,7 +110,6 @@ export default function useDevices() {
   }
 
   function loadDeviceChannels(getBaseLanguageFilterParams) {
-    const promises = [];
     // Clear out the device channels map when data refreshes
     // to remove stale channel fetches.
     const newDeviceChannelsMap = {};
@@ -122,14 +118,10 @@ export default function useDevices() {
         newDeviceChannelsMap[currentDevice.instance_id] =
           get(deviceChannelsMap)[currentDevice.instance_id];
       } else if (!get(unansweredRequests)[currentDevice.instance_id]) {
-        promises.push(fetchDeviceChannels(currentDevice, getBaseLanguageFilterParams));
+        fetchDeviceChannels(currentDevice, getBaseLanguageFilterParams);
       }
     }
     set(deviceChannelsMap, newDeviceChannelsMap);
-    Promise.all(promises).then(() => {
-      // In case we don't successfully fetch any channels, don't do a perpetual loading state.
-      isLoadingChannels.value = false;
-    });
   }
 
   function reloadDeviceChannels(getBaseLanguageFilterParams) {
@@ -141,15 +133,21 @@ export default function useDevices() {
 
   async function setNetworkDevices() {
     isLoading.value = true;
-    const newNetworkDevices = {};
-    const devices = await fetchDevices();
-    for (const device of devices) {
-      if (device['available']) {
-        newNetworkDevices[device.instance_id] = device;
+    try {
+      const newNetworkDevices = {};
+      const devices = await fetchDevices();
+      for (const device of devices) {
+        if (device['available']) {
+          newNetworkDevices[device.instance_id] = device;
+        }
       }
+      networkDevices.value = newNetworkDevices;
+    } catch {
+      // useTimeoutPoll schedules its next run only once this callback resolves.
+      isAwaitingDevices.value = false;
+    } finally {
+      isLoading.value = false;
     }
-    networkDevices.value = newNetworkDevices;
-    isLoading.value = false;
   }
 
   // Start polling
@@ -165,7 +163,10 @@ export default function useDevices() {
     if (get(isUserLoggedIn)) {
       const { baseLanguages, getBaseLanguageFilterParams } = useLanguageFilter();
       loadDeviceChannels(getBaseLanguageFilterParams);
-      watch(networkDevices, () => loadDeviceChannels(getBaseLanguageFilterParams));
+      watch(networkDevices, () => {
+        loadDeviceChannels(getBaseLanguageFilterParams);
+        isAwaitingDevices.value = false;
+      });
       watch(baseLanguages, () => reloadDeviceChannels(getBaseLanguageFilterParams));
     }
   }
@@ -183,6 +184,13 @@ export default function useDevices() {
         return localeCompare(a.device_name, b.device_name);
       });
   });
+
+  const isLoadingChannels = computed(
+    () =>
+      !get(networkDevicesWithChannels).length &&
+      (get(isAwaitingDevices) ||
+        Object.keys(get(networkDevices)).some(id => get(unansweredRequests)[id])),
+  );
 
   return {
     fetchDevices,

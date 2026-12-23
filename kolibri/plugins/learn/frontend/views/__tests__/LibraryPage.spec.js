@@ -235,7 +235,6 @@ describe('LibraryPage', () => {
       const wrapper = await makeWrapper({ rootNodes: [] });
       await wrapper.setData({ isLocalLibraryEmpty: true });
       await wrapper.setData({ isNetworkLibraryAvailable: true });
-      await wrapper.setData({ isLoadingNetworkLibraries: false });
       expect(wrapper.find('[data-testid="channels"').element).toBeTruthy();
       expect(wrapper.find('[data-testid="nothing-in-lib-label"').element).toBeTruthy();
     });
@@ -978,6 +977,87 @@ describe('LibraryPage', () => {
         `${pageTitleStrings.documentTitle$()} - ${coreStrings.kolibriLabel$()}`,
       );
       expect(showAllLanguagesButton()).not.toBeInTheDocument();
+    });
+
+    describe('on the peer previews of an empty local library', () => {
+      function expectEmptyLibraryPage() {
+        expect(screen.queryByTestId('nothing-in-lib-label')).not.toBeInTheDocument();
+        expect(document.title).toBe(
+          `${pageTitleStrings.documentTitle$()} - ${coreStrings.kolibriLabel$()}`,
+        );
+      }
+
+      beforeEach(() => {
+        fetchChannels.mockImplementation(() => Promise.resolve([]));
+        ContentNodeResource.list.mockImplementation(() => Promise.resolve([]));
+        useUser.mockImplementation(() =>
+          useUserMock({ isUserLoggedIn: true, currentUserId: USER_ID }),
+        );
+      });
+
+      describe('after a peer with channels has answered', () => {
+        const isLoadingChannels = ref(false);
+
+        function expectYourLibrary() {
+          expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
+            coreStrings.yourLibrary$(),
+          );
+          expect(screen.getByTestId('nothing-in-lib-label')).toBeInTheDocument();
+          expect(document.title).toBe(
+            `${learnStrings.learnLabel$()} - ${coreStrings.kolibriLabel$()}`,
+          );
+        }
+
+        beforeEach(async () => {
+          useDevices.mockImplementation(() =>
+            useDevicesMock({
+              networkDevicesWithChannels: ref([{ id: PEER_ID, instance_id: PEER_ID }]),
+              deviceChannelsMap: ref({ [PEER_ID]: [CHANNEL] }),
+            }),
+          );
+          await renderPage();
+          expectYourLibrary();
+          isLoadingChannels.value = true;
+          useDevices.mockImplementation(() => useDevicesMock({ isLoadingChannels }));
+        });
+
+        it('keeps "Your library" while the peers reload after a language change', async () => {
+          await goTo({ base_languages: 'fr' });
+          await flushPromises();
+          expectYourLibrary();
+        });
+
+        it('keeps "Your library" while the peers reload on return from a peer\'s library', async () => {
+          fetchChannels.mockImplementation(({ baseurl }) =>
+            Promise.resolve(baseurl ? [CHANNEL] : []),
+          );
+          ContentNodeResource.list.mockImplementation(({ baseurl }) =>
+            Promise.resolve(baseurl ? [ROOT_NODE] : []),
+          );
+          mockPeer();
+          await goTo({ base_languages: 'es' }, { deviceId: PEER_ID });
+          await flushPromises();
+          expect(screen.queryByTestId('other-libraries')).not.toBeInTheDocument();
+          await goTo({ base_languages: 'es' });
+          await flushPromises();
+          expect(screen.getByTestId('other-libraries')).toBeInTheDocument();
+          expectYourLibrary();
+        });
+
+        it('shows the empty library page once the reloaded peers have no channels', async () => {
+          await goTo({ base_languages: 'fr' });
+          await flushPromises();
+          isLoadingChannels.value = false;
+          await flushPromises();
+          expectEmptyLibraryPage();
+        });
+      });
+
+      it('shows the empty library page when no peer is reachable', async () => {
+        await renderPage();
+        expect(showAllLanguagesButton()).not.toBeInTheDocument();
+        expectEmptyLibraryPage();
+      });
     });
 
     it("offers to show all languages on a peer's library without redirecting", async () => {

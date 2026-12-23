@@ -231,13 +231,18 @@
         handler() {
           this.$nextTick(this.showDevices);
         },
-        deep: true,
+        immediate: true,
+      },
+      searchingOtherLibraries() {
+        this.$nextTick(this.showDevices);
       },
     },
     methods: {
       showDevices() {
+        if (this.searchingOtherLibraries) {
+          return;
+        }
         this.$emit('availableNetworkDevices', this.devicesWithChannelsExist);
-        this.$emit('isLoadingLibraries', this.searchingOtherLibraries);
       },
     },
   };

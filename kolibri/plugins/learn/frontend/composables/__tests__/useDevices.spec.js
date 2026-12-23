@@ -102,6 +102,14 @@ function channelsFor(device, baseLanguages) {
   return [{ id: `${device.instance_id}-${baseLanguages}` }];
 }
 
+function pending() {
+  let resolve;
+  const promise = new Promise(res => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
 async function pollDevices() {
   jest.advanceTimersByTime(5000);
   await flushPromises();
@@ -119,11 +127,15 @@ function holdChannelRequests() {
         });
       }),
   );
-  return function resolveHeld(device, baseLanguages) {
+  return function resolveHeld(
+    device,
+    baseLanguages,
+    channels = channelsFor(device, baseLanguages),
+  ) {
     const requests = held.filter(
       request => request.baseurl === device.base_url && request.baseLanguages === baseLanguages,
     );
-    requests.forEach(({ resolve }) => resolve(channelsFor(device, baseLanguages)));
+    requests.forEach(({ resolve }) => resolve(channels));
     return flushPromises();
   };
 }
@@ -190,6 +202,124 @@ describe('useDevices peer channel previews', () => {
     expect(deviceChannelsMap.value[PEER_21.instance_id]).toEqual(channelsFor(PEER_21, 'es'));
   });
 
+  describe('isLoadingChannels', () => {
+    beforeEach(() => ChannelResource.list.mockResolvedValue([]));
+
+    it('is true until the device list arrives', async () => {
+      const deviceList = pending();
+      NetworkLocationResource.list.mockReturnValue(deviceList.promise);
+      const { isLoadingChannels } = await loadPreviews();
+      expect(isLoadingChannels.value).toBe(true);
+      deviceList.resolve([]);
+      await flushPromises();
+      expect(isLoadingChannels.value).toBe(false);
+    });
+
+    it('ends when the device list request fails, and shows peers once a later one succeeds', async () => {
+      jest.useFakeTimers();
+      ChannelResource.list.mockResolvedValue([{ id: 'channel' }]);
+      NetworkLocationResource.list.mockRejectedValueOnce(new Error('Server unreachable'));
+      const { isLoading, isLoadingChannels, networkDevicesWithChannels } = await loadPreviews();
+      expect(isLoading.value).toBe(false);
+      expect(isLoadingChannels.value).toBe(false);
+      await pollDevices();
+      expect(networkDevicesWithChannels.value).toHaveLength(2);
+    });
+
+    it('keeps the shown peers when a later device list request fails', async () => {
+      jest.useFakeTimers();
+      ChannelResource.list.mockResolvedValue([{ id: 'channel' }]);
+      const { networkDevicesWithChannels } = await loadPreviews();
+      NetworkLocationResource.list.mockRejectedValueOnce(new Error('Server unreachable'));
+      await pollDevices();
+      expect(NetworkLocationResource.list).toHaveBeenCalledTimes(2);
+      expect(networkDevicesWithChannels.value).toHaveLength(2);
+    });
+
+    it('stays true through a device poll while the refetch is unanswered', async () => {
+      jest.useFakeTimers();
+      const { isLoadingChannels } = await loadPreviews();
+      expect(isLoadingChannels.value).toBe(false);
+      holdChannelRequests();
+      mockRoute.query = { base_languages: 'fr' };
+      await flushPromises();
+      await pollDevices();
+      expect(NetworkLocationResource.list).toHaveBeenCalledTimes(2);
+      expect(isLoadingChannels.value).toBe(true);
+    });
+
+    it('stays true when only the requests for a superseded language are answered', async () => {
+      const { isLoadingChannels } = await loadPreviews();
+      const resolveHeld = holdChannelRequests();
+      mockRoute.query = { base_languages: 'fr' };
+      await flushPromises();
+      mockRoute.query = { base_languages: 'de' };
+      await flushPromises();
+      await resolveHeld(PEER_21, 'fr');
+      await resolveHeld(PEER_20, 'fr');
+      expect(isLoadingChannels.value).toBe(true);
+    });
+
+    it('is false once the current language is answered while an older request is open', async () => {
+      const resolveHeld = holdChannelRequests();
+      const { isLoadingChannels } = await loadPreviews();
+      mockRoute.query = { base_languages: 'fr' };
+      await flushPromises();
+      await resolveHeld(PEER_21, 'fr', []);
+      await resolveHeld(PEER_20, 'fr', []);
+      expect(isLoadingChannels.value).toBe(false);
+    });
+
+    it('stays true through device polls until a slow peer answers', async () => {
+      jest.useFakeTimers();
+      NetworkLocationResource.list.mockResolvedValue([PEER_20]);
+      const resolveHeld = holdChannelRequests();
+      const { isLoadingChannels } = await loadPreviews();
+      await pollDevices();
+      await pollDevices();
+      expect(isLoadingChannels.value).toBe(true);
+      await resolveHeld(PEER_20, 'es', []);
+      expect(isLoadingChannels.value).toBe(false);
+    });
+
+    it('ends when the only unanswered peer leaves the network', async () => {
+      jest.useFakeTimers();
+      holdChannelRequests();
+      const { isLoadingChannels } = await loadPreviews();
+      expect(isLoadingChannels.value).toBe(true);
+      NetworkLocationResource.list.mockResolvedValue([]);
+      await pollDevices();
+      expect(isLoadingChannels.value).toBe(false);
+    });
+
+    it('returns to loading when the language changes, until a peer answers', async () => {
+      const { isLoadingChannels } = await loadPreviews();
+      expect(isLoadingChannels.value).toBe(false);
+      const resolveHeld = holdChannelRequests();
+      mockRoute.query = { base_languages: 'fr' };
+      await flushPromises();
+      expect(isLoadingChannels.value).toBe(true);
+      await resolveHeld(PEER_21, 'fr');
+      expect(isLoadingChannels.value).toBe(false);
+    });
+
+    it('stays loading while one peer has failed and another has yet to answer', async () => {
+      const { isLoadingChannels } = await loadPreviews();
+      const answer = pending();
+      ChannelResource.list.mockImplementation(({ baseurl }) =>
+        baseurl === PEER_20.base_url
+          ? Promise.reject(new Error('Peer unreachable'))
+          : answer.promise,
+      );
+      mockRoute.query = { base_languages: 'fr' };
+      await flushPromises();
+      expect(isLoadingChannels.value).toBe(true);
+      answer.resolve([]);
+      await flushPromises();
+      expect(isLoadingChannels.value).toBe(false);
+    });
+  });
+
   describe('when baseLanguages changes', () => {
     const PEERS = [PEER_21, PEER_20];
 
@@ -215,10 +345,11 @@ describe('useDevices peer channel previews', () => {
     });
 
     it('refetches every peer and keeps the old previews until the new ones arrive', async () => {
-      const { deviceChannelsMap } = await loadPreviews();
+      const { deviceChannelsMap, isLoadingChannels } = await loadPreviews();
       const resolveHeld = holdChannelRequests();
       mockRoute.query = { base_languages: 'fr' };
       await flushPromises();
+      expect(isLoadingChannels.value).toBe(false);
       expect(deviceChannelsMap.value).toEqual({
         [PEER_21.instance_id]: channelsFor(PEER_21, 'es'),
         [PEER_20.instance_id]: channelsFor(PEER_20, 'es'),

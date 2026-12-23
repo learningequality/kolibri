@@ -71,7 +71,7 @@
         >
           <div>
             <h1
-              v-if="!isLocalLibraryEmpty || hasNetworkLibraries || isLanguageFilterEmpty"
+              v-if="!isLocalLibraryEmpty || isNetworkLibraryAvailable || isLanguageFilterEmpty"
               id="library-channels-heading"
               class="channels-label"
             >
@@ -83,7 +83,7 @@
               :showAllLanguages="showAllLanguages"
             />
             <p
-              v-else-if="isLocalLibraryEmpty && hasNetworkLibraries"
+              v-else-if="isLocalLibraryEmpty && isNetworkLibraryAvailable"
               data-testid="nothing-in-lib-label"
               class="nothing-in-lib-label"
             >
@@ -114,7 +114,6 @@
             data-testid="other-libraries"
             :injectedtr="injecttr"
             @availableNetworkDevices="availableNetworkDevices"
-            @isLoadingLibraries="isLoadingLibraries"
           />
         </div>
 
@@ -505,16 +504,12 @@
         metadataSidePanelContent: null,
         showFilterModal: false,
         usingMeteredConnection: true,
-        isNetworkLibraryAvailable: true,
-        isLoadingNetworkLibraries: true,
+        isNetworkLibraryAvailable: false,
       };
     },
     computed: {
       isSearchable() {
         return !this.isLocalLibraryEmpty || this.isLanguageFilterEmpty || Boolean(this.deviceId);
-      },
-      hasNetworkLibraries() {
-        return this.isNetworkLibraryAvailable && !this.isLoadingNetworkLibraries;
       },
       ...mapState({
         welcomeModalVisibleState: 'welcomeModalVisible',
@@ -626,9 +621,6 @@
       },
       availableNetworkDevices(e) {
         this.isNetworkLibraryAvailable = e;
-      },
-      isLoadingLibraries(isLoading) {
-        this.isLoadingNetworkLibraries = isLoading;
       },
     },
     $trs: {
