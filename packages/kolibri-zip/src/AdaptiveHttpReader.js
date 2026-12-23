@@ -569,10 +569,13 @@ export default class AdaptiveHttpReader extends Reader {
     // Ensure chunk data is loaded (with promise deduplication for concurrent reads)
     if (!chunk.data) {
       if (!chunk.fetching) {
-        chunk.fetching = this._readRegion(chunk.startOffset, chunk.endOffset).then(data => {
-          chunk.data = data;
-          chunk.fetching = null;
-        });
+        chunk.fetching = this._readRegion(chunk.startOffset, chunk.endOffset)
+          .then(data => {
+            chunk.data = data;
+          })
+          .finally(() => {
+            chunk.fetching = null;
+          });
       }
       await chunk.fetching;
     }

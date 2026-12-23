@@ -1570,6 +1570,26 @@ describe('AdaptiveHttpReader', () => {
       expect(result2.length).toBe(50);
     });
 
+    it('requests a chunk again on the next read after its request fails', async () => {
+      jest.spyOn(console, 'error').mockImplementation(() => {});
+      const rangeResponse = jest
+        .fn(({ body }) => body)
+        .mockImplementationOnce(() => Promise.reject(new Error('Dropped connection')));
+      const { reader, stats } = await setupReader(
+        { size: 100000, url: 'chunk-retry.zip' },
+        { maxFullLoadSize: 1000, serverOptions: { rangeResponse } },
+      );
+      reader._chunks = [{ startOffset: 0, endOffset: 500, data: null, fetching: null }];
+
+      await expect(reader.readUint8Array(100, 50)).rejects.toThrow('Network error');
+      const result = await reader.readUint8Array(100, 50);
+
+      expect(result.length).toBe(50);
+      expectations.dataMatches(result, 100);
+      expect(rangesSince(stats, 0)).toEqual(['bytes=0-499', 'bytes=0-499']);
+      console.error.mockRestore(); // eslint-disable-line no-console
+    });
+
     it('returns correct data slice from cached chunk', async () => {
       const { reader } = await setupReader(
         { size: 100000, url: 'slice.zip' },
