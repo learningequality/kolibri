@@ -159,8 +159,10 @@ describe('CourseUnitView', () => {
   function renderComponent(props = {}, { stubCourseContentViewer = false } = {}) {
     const stubs = { ContentViewer: ContentViewerMock, AccordionItem: AccordionItemStub };
     if (stubCourseContentViewer) stubs.CourseContentViewer = CourseContentViewerStub;
+    const params = { courseId: COURSE_ID, ...props };
+    router.currentRoute = { params };
     // eslint-disable-next-line kolibri/tests-no-stubs
-    return render(CourseUnitView, { props: { courseId: COURSE_ID, ...props }, stubs });
+    return render(CourseUnitView, { props: params, stubs });
   }
 
   /**
@@ -255,6 +257,24 @@ describe('CourseUnitView', () => {
 
       expect(router.replace).not.toHaveBeenCalled();
       errorHandler.mockRestore();
+    });
+
+    it('redirects when an error screen replaces the page while resume data loads', async () => {
+      const resume = pending();
+      LearnerCourseResource.getResumeData.mockReturnValue(resume.promise);
+      const { unmount } = renderComponent({ unitId: UNIT_2 });
+      await waitFor(() => {
+        expect(LearnerCourseResource.getResumeData).toHaveBeenCalled();
+      });
+
+      unmount();
+      resume.resolve({ started: true, active_test: { unit_id: UNIT_1, test_type: 'pre' } });
+      await flushPromises();
+
+      expect(router.replace).toHaveBeenCalledWith({
+        name: PageNames.COURSE_CONTENT_TEST,
+        params: { courseId: COURSE_ID, unitId: UNIT_1, testType: 'pre' },
+      });
     });
 
     it('shows the test once resume data confirms it is open', async () => {
