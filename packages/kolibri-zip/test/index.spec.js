@@ -1324,5 +1324,49 @@ describe('ZipFile lazy loading', () => {
       expect(rangeHeaders()).toHaveLength(2);
       expect(findRangeOverlaps(rangeHeaders())).toEqual([]);
     });
+
+    describe('when zip.js reads below the tail to find the central directory', () => {
+      function prependBytes(archive, count) {
+        const prepended = new Uint8Array(count + archive.length);
+        prepended.set(archive, count);
+        return prepended;
+      }
+
+      function storedArchive(count, entrySize) {
+        const zipContents = {};
+        for (let i = 0; i < count; i++) {
+          zipContents[`content/assets/file-number-${i}.json`] = new Uint8Array(entrySize).fill(
+            i + 1,
+          );
+        }
+        return zipSync(zipContents, { level: 0 });
+      }
+
+      it.each([
+        ['a directory starting below the tail', () => storedArchive(1500, 10), 4],
+        [
+          'a stored directory offset inside an entry',
+          () => prependBytes(storedArchive(30, 5000), 1000),
+          4,
+        ],
+        [
+          'a directory below the tail and a wrong stored offset',
+          () => prependBytes(storedArchive(1500, 10), 200000),
+          6,
+        ],
+      ])('issues no overlapping range requests for %s', async (_, makeArchive, requestCount) => {
+        setupTrackingMockServer(makeArchive(), 'below-tail.zip');
+        const zip = new ZipFile('below-tail.zip', { maxFullLoadSize: 0 });
+
+        const names = await zip.filenames();
+        const first = await zip.file(names[0]);
+        const last = await zip.file(names[names.length - 1]);
+
+        expect(first.obj.every(byte => byte === 1)).toBe(true);
+        expect(last.obj.every(byte => byte === names.length % 256)).toBe(true);
+        expect(findRangeOverlaps(rangeHeaders())).toEqual([]);
+        expect(rangeHeaders()).toHaveLength(requestCount);
+      });
+    });
   });
 });

@@ -80,6 +80,7 @@ export default class AdaptiveHttpReader extends Reader {
     this._chunks = null;
     this._tailChunk = null;
     this._tailPromise = null;
+    this._heldReads = [];
     this.size = 0;
   }
 
@@ -220,8 +221,14 @@ export default class AdaptiveHttpReader extends Reader {
       const tailReach = this._tailChunk?.startOffset ?? this.size - EOCD_PROXIMITY_THRESHOLD;
       if (index + length >= tailReach) {
         await this._ensureTail(index);
+        return this._readFromChunk(this._tailChunk, index, length);
       }
-      return this._readRegion(index, index + length);
+      // zip.js, as of 2.25.0, probes 4 bytes at the central directory's offset before reading
+      // the directory from there.
+      const held = { startOffset: index, endOffset: index + length };
+      const data = await this._readFromChunk(held, index, length);
+      this._heldReads.push(held);
+      return data;
     }
 
     // After chunks are configured, all reads should be covered by chunks
@@ -346,11 +353,11 @@ export default class AdaptiveHttpReader extends Reader {
   }
 
   /**
-   * Issue the range request itself, resolving whatever body arrives.
+   * Issue the range request itself, without checking that the response is complete.
    * @param {number} start - Start offset
    * @param {number} length - Number of bytes to read
    * @param {boolean} [bypassCache] - Force a network fetch rather than a cached response
-   * @returns {Promise<Uint8Array>} The response body, of any length
+   * @returns {Promise<Uint8Array>} The requested bytes, or fewer if the response is short
    */
   _sendRangeXhr(start, length, bypassCache = false) {
     return new Promise((resolve, reject) => {
@@ -363,8 +370,11 @@ export default class AdaptiveHttpReader extends Reader {
       }
 
       xhr.addEventListener('load', () => {
-        if (xhr.status === 206 || xhr.status === 200) {
+        if (xhr.status === 206) {
           resolve(new Uint8Array(xhr.response));
+        } else if (xhr.status === 200) {
+          // A server that ignores Range answers 200 with the whole file.
+          resolve(new Uint8Array(xhr.response).slice(start, start + length));
         } else {
           reject(httpError(xhr.status));
         }
@@ -376,27 +386,41 @@ export default class AdaptiveHttpReader extends Reader {
   }
 
   /**
-   * Read [start, end), requesting only the bytes the prefetched tail does not already
-   * hold so the request cannot overlap the tail's own.
+   * Read [start, end), requesting only the bytes that neither the prefetched tail nor an
+   * earlier read holds, so no request can overlap theirs.
    * @param {number} start - Start offset
    * @param {number} end - End offset, exclusive
    * @returns {Promise<Uint8Array>} The requested bytes
    */
   async _readRegion(start, end) {
     // Clamp to EOF: the last chunk's end is an estimate, and a short body must stay a fault.
-    const stop = Math.min(end, this.size);
-    const tail = this._tailChunk;
-    if (!tail || stop <= tail.startOffset) {
+    const stop = Math.max(start, Math.min(end, this.size));
+    const held = (this._tailChunk ? [...this._heldReads, this._tailChunk] : this._heldReads)
+      .filter(({ startOffset, endOffset }) => startOffset < stop && start < endOffset)
+      .sort((a, b) => a.startOffset - b.startOffset);
+    if (!held.length && start < stop) {
       return this._rangeRequest(start, stop - start);
     }
-    if (start >= tail.startOffset) {
-      return tail.data.slice(start - tail.startOffset, stop - tail.startOffset);
+
+    const region = new Uint8Array(stop - start);
+    const requests = [];
+    const request = (from, to) =>
+      requests.push(
+        this._rangeRequest(from, to - from).then(data => region.set(data, from - start)),
+      );
+    let offset = start;
+    for (const { startOffset, endOffset, data } of held) {
+      if (startOffset > offset) {
+        request(offset, startOffset);
+      }
+      const from = Math.max(startOffset, start);
+      region.set(data.subarray(from - startOffset, stop - startOffset), from - start);
+      offset = Math.max(offset, endOffset);
     }
-    const head = await this._rangeRequest(start, tail.startOffset - start);
-    const cached = tail.data.subarray(0, stop - tail.startOffset);
-    const region = new Uint8Array(head.length + cached.length);
-    region.set(head);
-    region.set(cached, head.length);
+    if (offset < stop) {
+      request(offset, stop);
+    }
+    await Promise.all(requests);
     return region;
   }
 

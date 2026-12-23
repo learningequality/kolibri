@@ -807,15 +807,16 @@ describe('AdaptiveHttpReader', () => {
       expect(rangesSince(stats, 0)).toEqual(['bytes=99500-99999']);
     });
 
-    it('accepts a whole-file 200 from a server that ignores Range', async () => {
+    it('slices the requested bytes out of a whole-file 200 from a server that ignores Range', async () => {
       const { reader } = await setupReader(
         { size: 5 * 1024 * 1024, url: 'no-range-support.zip' },
         { maxFullLoadSize: 1000, serverOptions: { supportsRanges: false } },
       );
 
-      // A longer-than-range body is not truncation. The mis-slice of a whole-file response
-      // is pre-existing, so only non-rejection is asserted.
-      await expect(reader.readUint8Array(1000, 500)).resolves.toBeInstanceOf(Uint8Array);
+      const result = await reader.readUint8Array(1001, 500);
+
+      expect(result.length).toBe(500);
+      expectations.dataMatches(result, 1001);
     });
   });
 
@@ -1929,6 +1930,26 @@ describe('AdaptiveHttpReader', () => {
       expectations.dataMatches(first, 96000);
       expect(second.length).toBe(5000);
       expectations.dataMatches(second, 95000);
+      expectations.noOverlappingRanges(stats);
+    });
+
+    it('requests no byte again that an earlier read below the tail already holds', async () => {
+      const { reader, stats } = await setupReaderWithTail('held-reads.zip');
+      const before = rangeCount(stats);
+
+      await reader.readUint8Array(90000, 4);
+      await reader.readUint8Array(92000, 4);
+      const repeated = await reader.readUint8Array(90000, 4);
+      const spanning = await reader.readUint8Array(90000, 7000);
+
+      expect(rangesSince(stats, before).sort()).toEqual([
+        'bytes=90000-90003',
+        'bytes=90004-91999',
+        'bytes=92000-92003',
+        'bytes=92004-96999',
+      ]);
+      expect([...repeated]).toEqual([144, 145, 146, 147]);
+      expect([...spanning]).toEqual(Array.from({ length: 7000 }, (_, i) => (90000 + i) % 256));
       expectations.noOverlappingRanges(stats);
     });
 
