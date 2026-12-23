@@ -688,6 +688,10 @@
           await fetchResumeData();
         }
         await nextTick();
+        const { params } = router.currentRoute;
+        if (Object.keys(props).some(key => props[key] !== (params[key] ?? null))) {
+          return false;
+        }
         if (courseWithUnitsError.value || !resumeData.value) {
           // no data to make a decision
           return false;
