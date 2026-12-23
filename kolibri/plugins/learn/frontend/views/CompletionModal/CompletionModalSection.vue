@@ -30,6 +30,7 @@
         <component
           :is="buttonRoute ? 'KRouterLink' : 'KButton'"
           ref="button"
+          v-bind="{ 'supports-modality': 'keyboard' }"
           :to="buttonRoute"
           :text="buttonLabel"
           :primary="true"
@@ -66,6 +67,7 @@
       <component
         :is="buttonRoute ? 'KRouterLink' : 'KButton'"
         ref="button"
+        v-bind="{ 'supports-modality': 'keyboard' }"
         :to="buttonRoute"
         :text="buttonLabel"
         :primary="true"

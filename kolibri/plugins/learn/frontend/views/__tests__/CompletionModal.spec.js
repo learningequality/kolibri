@@ -1,6 +1,8 @@
 import { createLocalVue, mount } from '@vue/test-utils';
 import { render, screen } from '@testing-library/vue';
+import userEvent from '@testing-library/user-event';
 import flushPromises from 'flush-promises';
+import trackInputModality from 'kolibri-design-system/lib/styles/trackInputModality';
 import VueRouter from 'vue-router';
 import logging from 'kolibri-logging';
 import ContentNodeResource from 'kolibri-common/apiResources/ContentNodeResource';
@@ -254,8 +256,12 @@ describe('CompletionModal', () => {
           query: { base_languages: 'es' },
         })
         .catch(() => {});
-      render(CompletionModal, { router, props: { contentNode, isUserLoggedIn: true } });
+      const view = render(CompletionModal, {
+        router,
+        props: { contentNode, isUserLoggedIn: true },
+      });
       await flushPromises();
+      return { router, ...view };
     }
 
     function moveOnLink() {
@@ -320,6 +326,32 @@ describe('CompletionModal', () => {
       expect(consoleError).not.toHaveBeenCalled();
       logging.setLevel('silent');
       consoleError.mockRestore();
+    });
+
+    it('shows the focus ring on the link to the next resource when no key was just pressed', async () => {
+      trackInputModality();
+      // The design system attaches its focus tracking on DOMContentLoaded.
+      document.dispatchEvent(new Event('DOMContentLoaded'));
+      ContentNodeResource.fetchTree.mockResolvedValue(siblingsFrom(leaf('current'), leaf('next')));
+      await renderModal();
+      expect(moveOnLink()).toHaveFocus();
+      expect(document.body).toHaveAttribute('modality', 'keyboard');
+    });
+
+    it('focuses the link to the next resource, which Enter follows', async () => {
+      ContentNodeResource.fetchTree.mockResolvedValue(siblingsFrom(leaf('current'), leaf('next')));
+      const { router } = await renderModal();
+      expect(moveOnLink()).toHaveFocus();
+      await userEvent.keyboard('{Enter}');
+      expect(router.currentRoute.params.id).toBe('next');
+    });
+
+    it('focuses the button to stay, which Enter presses, with no next resource', async () => {
+      ContentNodeResource.fetchTree.mockResolvedValue(siblingsFrom(leaf('current')));
+      const { emitted } = await renderModal();
+      expect(stayButton()).toHaveFocus();
+      await userEvent.keyboard('{Enter}');
+      expect(emitted().close).toHaveLength(1);
     });
 
     it('offers to stay, and logs the error, when the tree request fails', async () => {
