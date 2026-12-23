@@ -98,7 +98,41 @@ function channelParamsFor(baseurl) {
     .filter(params => params.baseurl === baseurl);
 }
 
+function channelsFor(device, baseLanguages) {
+  return [{ id: `${device.instance_id}-${baseLanguages}` }];
+}
+
+async function pollDevices() {
+  jest.advanceTimersByTime(5000);
+  await flushPromises();
+}
+
+function holdChannelRequests() {
+  const held = [];
+  ChannelResource.list.mockImplementation(
+    params =>
+      new Promise(resolve => {
+        held.push({
+          baseurl: params.baseurl,
+          baseLanguages: mockRoute.query.base_languages || mockStore['languagePreference_user-1'],
+          resolve,
+        });
+      }),
+  );
+  return function resolveHeld(device, baseLanguages) {
+    const requests = held.filter(
+      request => request.baseurl === device.base_url && request.baseLanguages === baseLanguages,
+    );
+    requests.forEach(({ resolve }) => resolve(channelsFor(device, baseLanguages)));
+    return flushPromises();
+  };
+}
+
 describe('useDevices peer channel previews', () => {
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
   beforeEach(() => {
     Object.keys(mockStore).forEach(key => delete mockStore[key]);
     mockStore['languagePreference_user-1'] = 'es';
@@ -143,6 +177,89 @@ describe('useDevices peer channel previews', () => {
     expect(channelParamsFor(PEER_21.base_url)).toEqual([
       expect.objectContaining({ include_coach_content: true }),
     ]);
+  });
+
+  it('asks a slow peer once and shows its answer', async () => {
+    jest.useFakeTimers();
+    const resolveHeld = holdChannelRequests();
+    const { deviceChannelsMap } = await loadPreviews();
+    await pollDevices();
+    await pollDevices();
+    expect(channelParamsFor(PEER_21.base_url)).toHaveLength(1);
+    await resolveHeld(PEER_21, 'es');
+    expect(deviceChannelsMap.value[PEER_21.instance_id]).toEqual(channelsFor(PEER_21, 'es'));
+  });
+
+  describe('when baseLanguages changes', () => {
+    const PEERS = [PEER_21, PEER_20];
+
+    beforeEach(() => {
+      ChannelResource.list.mockImplementation(params =>
+        Promise.resolve(
+          channelsFor(
+            PEERS.find(peer => peer.base_url === params.baseurl),
+            'es',
+          ),
+        ),
+      );
+    });
+
+    it('sends no second request when seeding writes the same value into the route', async () => {
+      await loadPreviews();
+      mockRoute.query = { base_languages: 'es', keywords: 'x' };
+      await flushPromises();
+      expect(channelParamsFor(PEER_21.base_url)).toEqual([
+        expect.objectContaining({ base_languages: 'es' }),
+      ]);
+      expect(channelParamsFor(PEER_20.base_url)).toHaveLength(1);
+    });
+
+    it('refetches every peer and keeps the old previews until the new ones arrive', async () => {
+      const { deviceChannelsMap } = await loadPreviews();
+      const resolveHeld = holdChannelRequests();
+      mockRoute.query = { base_languages: 'fr' };
+      await flushPromises();
+      expect(deviceChannelsMap.value).toEqual({
+        [PEER_21.instance_id]: channelsFor(PEER_21, 'es'),
+        [PEER_20.instance_id]: channelsFor(PEER_20, 'es'),
+      });
+      await resolveHeld(PEER_21, 'fr');
+      await resolveHeld(PEER_20, 'fr');
+      expect(channelParamsFor(PEER_21.base_url)).toEqual([
+        expect.objectContaining({ base_languages: 'es' }),
+        expect.objectContaining({ base_languages: 'fr' }),
+      ]);
+      expect(channelParamsFor(PEER_20.base_url)).toHaveLength(2);
+      expect(deviceChannelsMap.value).toEqual({
+        [PEER_21.instance_id]: channelsFor(PEER_21, 'fr'),
+        [PEER_20.instance_id]: channelsFor(PEER_20, 'fr'),
+      });
+    });
+
+    it('keeps the new preview when an older request resolves after it', async () => {
+      const resolveHeld = holdChannelRequests();
+      const { deviceChannelsMap } = await loadPreviews();
+      mockRoute.query = { base_languages: 'fr' };
+      await flushPromises();
+      await resolveHeld(PEER_21, 'fr');
+      await resolveHeld(PEER_21, 'es');
+      expect(deviceChannelsMap.value[PEER_21.instance_id]).toEqual(channelsFor(PEER_21, 'fr'));
+    });
+
+    it('asks a peer again when it returns after the language changed without it', async () => {
+      jest.useFakeTimers();
+      const resolveHeld = holdChannelRequests();
+      const { deviceChannelsMap } = await loadPreviews();
+      NetworkLocationResource.list.mockResolvedValue([]);
+      await pollDevices();
+      mockRoute.query = { base_languages: 'fr' };
+      await flushPromises();
+      NetworkLocationResource.list.mockResolvedValue([PEER_21]);
+      await pollDevices();
+      await resolveHeld(PEER_21, 'es');
+      await resolveHeld(PEER_21, 'fr');
+      expect(deviceChannelsMap.value[PEER_21.instance_id]).toEqual(channelsFor(PEER_21, 'fr'));
+    });
   });
 });
 

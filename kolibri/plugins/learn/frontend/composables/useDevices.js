@@ -3,6 +3,7 @@
  */
 
 import { computed, ref, onBeforeUnmount, watch } from 'vue';
+import omit from 'lodash/omit';
 import { NetworkLocationResource } from 'kolibri-common/apiResources/NetworkLocationResource';
 import RemoteChannelResource from 'kolibri-common/apiResources/RemoteChannelResource';
 import { get, set, useTimeoutPoll } from '@vueuse/core';
@@ -79,12 +80,36 @@ export default function useDevices() {
 
   const deviceChannelsMap = ref({});
   const isLoadingChannels = ref(true);
+  const unansweredRequests = ref({});
 
-  function _updateDeviceChannels(device, channels) {
-    set(deviceChannelsMap, {
-      ...get(deviceChannelsMap),
-      [device.instance_id]: channels,
-    });
+  function fetchDeviceChannels(device, getBaseLanguageFilterParams) {
+    const id = device.instance_id;
+    const request = Symbol(id);
+
+    function showChannels(channels) {
+      if (get(unansweredRequests)[id] !== request) {
+        return;
+      }
+      set(unansweredRequests, omit(get(unansweredRequests), id));
+      set(deviceChannelsMap, { ...get(deviceChannelsMap), [id]: channels });
+    }
+
+    set(unansweredRequests, { ...get(unansweredRequests), [id]: request });
+    return fetchChannels({
+      baseurl: device.base_url,
+      ...getBaseLanguageFilterParams(device),
+      include_coach_content: get(hasRole),
+    })
+      .then(channels => {
+        showChannels(channels);
+        isLoadingChannels.value = false;
+      })
+      .catch(() => {
+        // If we fail to fetch channels, set the channels to an empty array
+        // to avoid repeatedly polling devices that are returning an error
+        // code.
+        showChannels([]);
+      });
   }
 
   function loadDeviceChannels(getBaseLanguageFilterParams) {
@@ -93,26 +118,11 @@ export default function useDevices() {
     // to remove stale channel fetches.
     const newDeviceChannelsMap = {};
     for (const currentDevice of Object.values(networkDevices.value)) {
-      if (!get(deviceChannelsMap)[currentDevice.instance_id]) {
-        const promise = fetchChannels({
-          baseurl: currentDevice.base_url,
-          ...getBaseLanguageFilterParams(currentDevice),
-          include_coach_content: get(hasRole),
-        })
-          .then(channels => {
-            _updateDeviceChannels(currentDevice, channels);
-            isLoadingChannels.value = false;
-          })
-          .catch(() => {
-            // If we fail to fetch channels, set the channels to an empty array
-            // to avoid repeatedly polling devices that are returning an error
-            // code.
-            _updateDeviceChannels(currentDevice, []);
-          });
-        promises.push(promise);
-      } else {
+      if (get(deviceChannelsMap)[currentDevice.instance_id]) {
         newDeviceChannelsMap[currentDevice.instance_id] =
           get(deviceChannelsMap)[currentDevice.instance_id];
+      } else if (!get(unansweredRequests)[currentDevice.instance_id]) {
+        promises.push(fetchDeviceChannels(currentDevice, getBaseLanguageFilterParams));
       }
     }
     set(deviceChannelsMap, newDeviceChannelsMap);
@@ -120,6 +130,13 @@ export default function useDevices() {
       // In case we don't successfully fetch any channels, don't do a perpetual loading state.
       isLoadingChannels.value = false;
     });
+  }
+
+  function reloadDeviceChannels(getBaseLanguageFilterParams) {
+    set(unansweredRequests, {});
+    for (const device of Object.values(get(networkDevices))) {
+      fetchDeviceChannels(device, getBaseLanguageFilterParams);
+    }
   }
 
   async function setNetworkDevices() {
@@ -146,9 +163,10 @@ export default function useDevices() {
 
   function keepDeviceChannelsUpdated() {
     if (get(isUserLoggedIn)) {
-      const { getBaseLanguageFilterParams } = useLanguageFilter();
+      const { baseLanguages, getBaseLanguageFilterParams } = useLanguageFilter();
       loadDeviceChannels(getBaseLanguageFilterParams);
       watch(networkDevices, () => loadDeviceChannels(getBaseLanguageFilterParams));
+      watch(baseLanguages, () => reloadDeviceChannels(getBaseLanguageFilterParams));
     }
   }
 
