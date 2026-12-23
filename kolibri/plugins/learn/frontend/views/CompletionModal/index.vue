@@ -8,7 +8,6 @@
       class="modal-overlay"
       role="presentation"
       @keyup.esc.stop="emitCloseEvent"
-      @keyup.enter="goToNextContentNode"
     >
       <div
         ref="modal"
@@ -342,6 +341,9 @@
         })
         .then(() => {
           this.loading = false;
+          this.$nextTick(() => {
+            this.focusFirstEl();
+          });
         });
     },
     beforeMount() {
@@ -350,9 +352,6 @@
     mounted() {
       // Remove scrollbars from the <html> tag, so user's can't scroll while modal is open
       window.document.documentElement.style['overflow'] = 'hidden';
-      this.$nextTick(() => {
-        this.focusFirstEl();
-      });
     },
     destroyed() {
       // Restore scrollbars to <html> tag
@@ -413,9 +412,6 @@
       },
       emitCloseEvent() {
         this.$emit('close');
-      },
-      goToNextContentNode() {
-        this.$router.push(this.nextContentNodeRoute);
       },
       /**
        * Handles focus events to trap focus within the modal when appropriate.
