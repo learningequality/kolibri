@@ -22,6 +22,7 @@ from django.urls import reverse
 
 import kolibri
 from kolibri.core.auth.constants.facility_presets import mappings
+from kolibri.core.auth.errors import IncompatibleDeviceSettingError
 from kolibri.core.content.constants.schema_versions import MIN_CONTENT_SCHEMA_VERSION
 from kolibri.core.device.hooks import CheckIsMeteredHook
 from kolibri.utils.android import ANDROID_PLATFORM_SYSTEM_VALUE
@@ -411,6 +412,23 @@ def remove_provisioning_file(file_path):
         )
 
 
+def _read_provisioning_file(file_path):
+    if not os.path.exists(file_path):
+        raise ValidationError(f"File {file_path} does not exist")
+
+    try:
+        with open(file_path, encoding="utf-8-sig") as f:
+            options = json.load(f)
+    except OSError as e:
+        raise ValidationError(f"File {file_path} could not be opened") from e
+    except ValueError as e:
+        raise ValidationError(f"File {file_path} did not contain valid JSON") from e
+
+    if not isinstance(options, dict):
+        raise ValidationError(f"File {file_path} did not contain a JSON object")
+    return options
+
+
 def provision_from_file(file_path):
     """
     Expects a JSON file with the following format (example values supplied):
@@ -420,7 +438,7 @@ def provision_from_file(file_path):
         "facility_settings": {
             "learner_can_edit_username": true,
             "learner_can_edit_name": true,
-            "learner_can_edit_password": true,
+            "learner_can_edit_password": false,
             "learner_can_sign_up": true,
             "learner_can_delete_account": true,
             "learner_can_login_with_no_password": true,
@@ -445,19 +463,7 @@ def provision_from_file(file_path):
     if device_provisioned():
         raise ValidationError("Device is already provisioned")
 
-    if not os.path.exists(file_path):
-        raise ValidationError(f"File {file_path} does not exist")
-
-    try:
-        with open(file_path, encoding="utf-8-sig") as f:
-            options = json.load(f)
-    except OSError as e:
-        raise ValidationError(f"File {file_path} could not be opened") from e
-    except ValueError as e:
-        raise ValidationError(f"File {file_path} did not contain valid JSON") from e
-
-    if not isinstance(options, dict):
-        raise ValidationError(f"File {file_path} did not contain a JSON object")
+    options = _read_provisioning_file(file_path)
 
     facility_name = options.get("facility_name")
 
@@ -493,15 +499,20 @@ def provision_from_file(file_path):
     username = superuser.get("username")
     password = superuser.get("password")
 
-    setup_device_and_facility(
-        facility,
-        facility_name,
-        preset,
-        facility_settings,
-        device_settings,
-        username,
-        password,
-    )
+    try:
+        setup_device_and_facility(
+            facility,
+            facility_name,
+            preset,
+            facility_settings,
+            device_settings,
+            username,
+            password,
+        )
+    except IncompatibleDeviceSettingError as e:
+        raise ValidationError(
+            f"Invalid facility settings specified in {file_path}: {e}"
+        ) from e
 
     remove_provisioning_file(file_path)
 

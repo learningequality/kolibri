@@ -8,6 +8,7 @@ from django.core.management.base import BaseCommand
 from django.core.management.base import CommandError
 
 from kolibri.core.auth.constants.facility_presets import presets
+from kolibri.core.auth.errors import IncompatibleDeviceSettingError
 from kolibri.core.device.utils import DeviceAlreadyProvisioned
 from kolibri.core.device.utils import get_facility_by_name
 from kolibri.core.device.utils import setup_device_and_facility
@@ -209,5 +210,5 @@ class Command(BaseCommand):
                 username,
                 password,
             )
-        except DeviceAlreadyProvisioned as e:
+        except (DeviceAlreadyProvisioned, IncompatibleDeviceSettingError) as e:
             raise CommandError(str(e)) from e

@@ -163,6 +163,14 @@ class DeviceProvisionCommandValidationTestCase(TestCase):
             ("not_an_object", ["learner_can_sign_up"], "Facility settings"),
             ("wrong_type", {"learner_can_sign_up": ["yes"]}, "learner_can_sign_up"),
             ("invalid_value", {"learner_can_sign_up": "maybe"}, "learner_can_sign_up"),
+            (
+                "incompatible_values",
+                {
+                    "learner_can_edit_password": True,
+                    "learner_can_login_with_no_password": True,
+                },
+                "learner_can_login_with_no_password",
+            ),
         ]
     )
     def test_invalid_facility_settings(self, _, facility_settings, field):
@@ -376,6 +384,15 @@ class DeviceProvisionFileUnhappyTestCase(TestCase):
                 "facility_settings",
                 {"learner_can_sign_up": "maybe"},
                 "learner_can_sign_up",
+            ),
+            (
+                "facility_settings_incompatible_values",
+                "facility_settings",
+                {
+                    "learner_can_edit_password": True,
+                    "learner_can_login_with_no_password": True,
+                },
+                "learner_can_login_with_no_password",
             ),
             ("superuser_not_an_object", "superuser", None, "superuser"),
             ("unknown_preset", "preset", "bogus", "preset"),
