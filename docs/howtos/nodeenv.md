@@ -5,7 +5,7 @@ Once you've created a python virtual environment, you can use `nodeenv` to insta
 
 First make sure your virtual environment is activated. With pyenv you can do this with:
 ```bash
-$ pyenv activate kolibri-py3.9
+$ pyenv activate kolibri-py3.10
 ```
 
 If nodeenv is not already installed in your virtual environment, you can install it using this command:
@@ -35,6 +35,6 @@ $ nodeenv --python-virtualenv --node 20.19.3
 You'll notice in the output above, the installation modifies the virtual environment activation scripts. Reloading the virtual environment will ensure everything works correctly.
 ```bash
 $ pyenv deactivate
-$ pyenv activate kolibri-py3.9
+$ pyenv activate kolibri-py3.10
 $ npm install -g pnpm # success
 ```
