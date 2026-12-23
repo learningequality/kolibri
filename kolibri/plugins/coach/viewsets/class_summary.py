@@ -26,6 +26,7 @@ from kolibri.core.notifications.models import LearnerProgressNotification
 from kolibri.core.notifications.models import NotificationEventType
 from kolibri.core.query import annotate_array_aggregate
 from kolibri.core.query import SQCount
+from kolibri.core.serializers import split_text
 
 # Intended to match  NotificationEventType
 NOT_STARTED = "NotStarted"
@@ -345,9 +346,12 @@ class ClassSummaryViewSet(viewsets.ViewSet):
                 "kind",
                 "channel_id",
                 "options",
+                "learning_activities",
                 node_id=F("id"),
             )
         )
+        for node in content:
+            node["learning_activities"] = split_text(node["learning_activities"])
         # final list of available nodes
         node_lookup = {node["node_id"]: node for node in content}
 

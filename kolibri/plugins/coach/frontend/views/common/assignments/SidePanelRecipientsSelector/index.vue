@@ -20,7 +20,12 @@
         :buttonValue="ClassRecipients.GROUP_OR_INDIVIDUAL"
         :disabled="disabled"
       >
-        <div :dir="isRtl ? 'rtl' : 'ltr'">
+        <!-- eslint-disable-next-line vuejs-accessibility/no-static-element-interactions -->
+        <div
+          :dir="isRtl ? 'rtl' : 'ltr'"
+          @keydown.enter.capture="enterPressedOnOpener = true"
+          @keyup.enter.capture="stopStrayEnterKeyup"
+        >
           <KLabeledIcon
             :label="coachString('groupsAndLearnersLabel')"
             icon="people"
@@ -30,9 +35,10 @@
           </span>
           <KButton
             v-if="selectedRecipients === ClassRecipients.GROUP_OR_INDIVIDUAL"
+            ref="learnersSelectorOpener"
             appearance="basic-link"
             :text="hasGroupOrIndividualRecipients ? $tr('changeAction') : $tr('selectAction')"
-            style="margin: 0 0.5em"
+            style="margin: 0 0.5em;"
             @click="isLearnersSelectorOpen = true"
           />
         </div>
@@ -122,6 +128,7 @@
         // learners are selectable in IndividualLearnerSelector
         selectedGroupIds: this.selectedCollectionIds.filter(id => id !== this.classId),
         isLearnersSelectorOpen: false,
+        enterPressedOnOpener: false,
         assignmentInvalidText: '',
       };
     },
@@ -186,9 +193,18 @@
       updateAdHocLearners(newVal) {
         this.$emit('update:adHocLearners', newVal);
       },
+      // A basic-link KButton blurs and emits click on any Enter keyup it receives (KDS
+      // KButton.vue), including one whose keydown closed the panel and focused it.
+      stopStrayEnterKeyup(event) {
+        if (!this.enterPressedOnOpener) {
+          event.stopPropagation();
+        }
+        this.enterPressedOnOpener = false;
+      },
       async closeSidePanel() {
         this.isLearnersSelectorOpen = false;
         await this.$nextTick();
+        this.$refs.learnersSelectorOpener?.focus();
         if (this.assignmentInvalidText) {
           this.validate();
         }

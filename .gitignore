@@ -6,10 +6,6 @@ __pycache__
 # can be used to pass in a pre-build pex file or fixtures for tests
 docker/mnt/
 
-# other docker files
-docker-whl.cid
-docker-whl.iid
-
 # C extensions
 *.so
 
@@ -138,7 +134,6 @@ build_tools/crowdin-cli.jar
 
 # Ignore pytest cache directory
 .pytest_cache/
-.pytest_kolibri_home
 .kolibri_home
 
 # ignore source font files

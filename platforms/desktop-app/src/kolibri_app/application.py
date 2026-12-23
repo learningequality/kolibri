@@ -1,21 +1,20 @@
 import atexit
-import json
 import os
 import time
 import webbrowser
 from urllib.parse import urlencode
-from urllib.parse import urlsplit
-from urllib.parse import urlunsplit
 
 import wx
 
 from kolibri.utils.conf import KOLIBRI_HOME
 from kolibri.utils.conf import OPTIONS
+from kolibri.utils.server import get_local_origin
 from kolibri_app.constants import APP_NAME
 from kolibri_app.constants import APP_USER_SUFFIX
 from kolibri_app.constants import WINDOWS
 from kolibri_app.logger import logging
 from kolibri_app.view import KolibriView
+from kolibri_app.webview_location import LastPage
 
 if WINDOWS:
     import ctypes
@@ -24,6 +23,7 @@ if WINDOWS:
     import win32gui
 
     from kolibri_app.i18n import kolibri_language
+    from kolibri_app.i18n import windows_display_language
     from kolibri_app.server_manager_windows import WindowsServerManager as ServerManager
     from kolibri_app.windows.taskbar_icon import KolibriTaskBarIcon
     from kolibri_app.windows_registry import get_installer_language
@@ -33,9 +33,6 @@ else:
     from kolibri_app.server_manager_posix import PosixKolibriProcess as ServerManager
 
 STATE_FILE = f"app_state{APP_USER_SUFFIX}.json"
-
-# State keys
-URL = "URL"
 
 # Custom Windows message for showing UI
 WM_SHOW_KOLIBRI_UI = win32con.WM_USER + 1 if WINDOWS else None
@@ -61,6 +58,21 @@ def _show_running_instance_ui():
         ctypes.byref(reply),
     )
     return bool(sent) and reply.value != RELAUNCH_REFUSED
+
+
+def _display_language_locale():
+    display_language = windows_display_language()
+    if not display_language:
+        return None
+    # wxLocale reports a language it cannot set with wxLogWarning, which wxLogGui
+    # shows as a dialog.
+    no_log = wx.LogNull()
+    try:
+        # A non-empty locale name reaches wxUILocale::UseLocaleName, which parses
+        # it as a BCP 47 tag (wxWidgets 3.3 intl.cpp, wxLocale::Init).
+        return wx.Locale(display_language, display_language, display_language)
+    finally:
+        del no_log
 
 
 def _claim_single_instance(instance_name):
@@ -105,13 +117,16 @@ class KolibriApp(wx.App):
 
         # We are the first/only instance
         if WINDOWS:
+            # wxWidgets 3.3 passes the current wxUILocale to WebView2 as its
+            # language, which is "C" unless the app selects a locale.
+            self.locale = _display_language_locale()
             self.task_bar_icon = KolibriTaskBarIcon(self)
             # Create a hidden window to receive messages
             self.create_hidden_window()
 
         self.windows = []
-        self.kolibri_origin = None
         self.kolibri_url = None
+        self.last_page = LastPage(os.path.join(KOLIBRI_HOME, STATE_FILE))
 
         self.server_manager = ServerManager(self)
 
@@ -252,52 +267,21 @@ class KolibriApp(wx.App):
         if (
             url is not None
             and url.startswith("http")
-            and not url.startswith("http://localhost")
+            and not self.last_page.is_on_served_host(url)
         ):
             webbrowser.open(url)
             return False
 
         return True
 
-    def get_state(self):
-        try:
-            with open(os.path.join(KOLIBRI_HOME, STATE_FILE), encoding="utf-8") as f:
-                return json.load(f)
-        except (OSError, PermissionError, ValueError):
-            return {}
-
-    def save_state(self, view=None):
-        try:
-            state = {}
-            if view and view.get_url():
-                state[URL] = view.get_url()
-            with open(
-                os.path.join(KOLIBRI_HOME, STATE_FILE), "w", encoding="utf-8"
-            ) as f:
-                return json.dump(state, f)
-        except (OSError, ValueError):
-            return {}
-
     def load_kolibri(self, listen_port, root_url=None):
-        self.kolibri_origin = f"http://localhost:{listen_port}"
-
         if self.server_start_timer:
             self.server_start_timer.Stop()
             self.server_start_timer = None
 
-        # Check for saved URL, which exists when the app was put to sleep last time it ran
-        saved_state = self.get_state()
-        logging.debug(f"Persisted State: {saved_state}")
-
         # activate app mode
-        next_url = None
-        # Match the path only: the Windows service binds a new port on every start.
-        saved_url = urlsplit(saved_state.get(URL, ""))
-        if saved_url.hostname == "localhost" and saved_url.path:
-            next_url = urlunsplit(
-                ("", "", saved_url.path, saved_url.query, saved_url.fragment)
-            )
-        elif WINDOWS:
+        next_url = self.last_page.next_url
+        if next_url is None and WINDOWS:
             language = kolibri_language(
                 OPTIONS["Deployment"]["LANGUAGES"], get_installer_language()
             )
@@ -312,11 +296,12 @@ class KolibriApp(wx.App):
             )
         else:
             # On other platforms, we construct the URL ourselves
-            final_url = self.kolibri_origin + app_initialize_url(
+            final_url = get_local_origin(listen_port) + app_initialize_url(
                 auth_token=self.server_manager.auth_token, next_url=next_url
             )
         self.kolibri_url = final_url
-        logging.info(f"Loading Kolibri at: {self.kolibri_origin}")
+        self.last_page.served_at(final_url)
+        logging.info(f"Loading Kolibri at: {self.last_page.origin}")
 
         # Show notification that server is ready
         if WINDOWS:

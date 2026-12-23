@@ -35,8 +35,13 @@
                     />
                   </DraggableHandle>
                   <KIcon
-                    :icon="tableRow.kind"
-                    :color="tableRow.link ? $themeTokens.link : null"
+                    v-if="tableRow.missing"
+                    icon="warning"
+                    class="resource-icon"
+                  />
+                  <LearningActivityIcon
+                    v-else
+                    :kind="tableRow.learning_activities || []"
                     class="resource-icon"
                   />
                   <KRouterLink
@@ -93,6 +98,7 @@
   import DraggableHandle from 'kolibri-common/components/draggable/DraggableHandle';
   import DragSortWidget from 'kolibri-common/components/draggable/DragSortWidget';
   import DraggableItem from 'kolibri-common/components/draggable/DraggableItem';
+  import LearningActivityIcon from 'kolibri-common/components/ResourceDisplayAndSearch/LearningActivityIcon';
   import { coachStrings } from '../../../common/commonCoachStrings';
   import CSVExporter from '../../../../csv/exporter';
   import * as csvFields from '../../../../csv/fields';
@@ -108,6 +114,7 @@
       DraggableHandle,
       DragSortWidget,
       DraggableItem,
+      LearningActivityIcon,
     },
     setup() {
       const { resourcesLabel$, removeAction$, progressLabel$ } = coreStrings;

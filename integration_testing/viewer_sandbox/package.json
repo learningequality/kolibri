@@ -4,8 +4,6 @@
   "private": true,
   "version": "0.0.1",
   "dependencies": {
-    "@khanacademy/perseus-core": "^39.2.2",
-    "@khanacademy/pure-markdown": "2.3.2",
     "kolibri": "workspace:*",
     "kolibri-app": "workspace:*",
     "kolibri-common": "workspace:*",

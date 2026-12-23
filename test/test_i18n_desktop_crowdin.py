@@ -15,7 +15,7 @@ def _crowdin_files():
     # python_version >= '3.8'; skip the config-consistency checks on the
     # 3.6/3.7 no-uv CI where it isn't installed.
     yaml = pytest.importorskip("yaml")
-    with open(os.path.join(REPO_ROOT, "crowdin.yml")) as f:
+    with open(os.path.join(REPO_ROOT, "crowdin.yml"), encoding="utf-8") as f:
         return yaml.safe_load(f)["files"]
 
 

@@ -4,6 +4,7 @@
     ref="sidePanel"
     tabindex="-1"
     role="presentation"
+    class="side-panel-modal"
     :class="{ 'is-rtl': isRtl, 'is-mobile': isMobile }"
     @keyup.esc="closePanel"
   >
@@ -13,7 +14,10 @@
         @shouldFocusLastEl="focusLastEl"
       >
         <section
+          ref="dialog"
           class="side-panel"
+          role="dialog"
+          aria-modal="true"
           :style="sidePanelStyles"
           :aria-label="ariaLabel"
         >
@@ -32,7 +36,7 @@
                 flexDirection: closeButtonIconType === 'close' ? 'row' : 'row-reverse',
               }"
             >
-              <div style="overflow: hidden">
+              <div style="overflow: hidden;">
                 <slot name="header"> </slot>
               </div>
               <KIconButton
@@ -78,12 +82,14 @@
 
 <script>
 
-  import { ref } from 'vue';
+  import { onMounted, onUpdated, ref } from 'vue';
   import { get } from '@vueuse/core';
   import throttle from 'lodash/throttle';
+  import uniqueId from 'lodash/uniqueId';
   import Backdrop from 'kolibri/components/Backdrop';
   import commonCoreStrings from 'kolibri/uiText/commonCoreStrings';
   import useKResponsiveWindow from 'kolibri-design-system/lib/composables/useKResponsiveWindow';
+  import useReturnFocusOnUnmount from 'kolibri-common/composables/useReturnFocusOnUnmount';
 
   export default {
     name: 'SidePanelModal',
@@ -91,7 +97,8 @@
       Backdrop,
     },
     mixins: [commonCoreStrings],
-    setup() {
+    setup(props) {
+      useReturnFocusOnUnmount();
       const { windowBreakpoint } = useKResponsiveWindow();
 
       const isScrolled = ref(false);
@@ -102,13 +109,33 @@
 
       const handleScroll = throttle(_handleScroll, 100);
 
+      const dialog = ref(null);
+      const fixedHeader = ref(null);
+
+      function labelByHeaderHeading() {
+        const heading =
+          !props.ariaLabel && fixedHeader.value.querySelector('h1, h2, h3, h4, h5, h6');
+        if (!heading) {
+          dialog.value.removeAttribute('aria-labelledby');
+          return;
+        }
+        if (!heading.id) {
+          heading.id = uniqueId('side-panel-title-');
+        }
+        dialog.value.setAttribute('aria-labelledby', heading.id);
+      }
+
+      onMounted(labelByHeaderHeading);
+      onUpdated(labelByHeaderHeading);
+
       return {
         /* Will be calculated in mounted() as it will get the height of the fixedHeader then */
         // @type {RefImpl<number>}
         windowBreakpoint,
-        lastFocus: null,
         isScrolled,
         handleScroll,
+        dialog,
+        fixedHeader,
       };
     },
     props: {
@@ -210,9 +237,6 @@
           : this.coreString('closeAction');
       },
     },
-    beforeMount() {
-      this.lastFocus = document.activeElement;
-    },
     /* this is the easiest way I could think to avoid having dual scroll bars and to avoid
      strange screen-squeezing behavior noted here:
      https://user-images.githubusercontent.com/79847249/164241012-b161bad7-8a46-4221-a391-a375899ed9a9.mp4 */
@@ -227,9 +251,6 @@
     beforeDestroy() {
       const htmlTag = window.document.getElementsByTagName('html')[0];
       htmlTag.style['overflow-y'] = 'auto';
-    },
-    destroyed() {
-      window.setTimeout(() => this.lastFocus.focus());
     },
     methods: {
       closePanel() {
@@ -254,6 +275,13 @@
 <style lang="scss" scoped>
 
   @import '~kolibri-design-system/lib/styles/definitions';
+
+  .side-panel-modal {
+    position: relative;
+
+    /* Above BottomNavigationBar's z-index: 20 in app mode */
+    z-index: 21;
+  }
 
   .header-content {
     display: flex;

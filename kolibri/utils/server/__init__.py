@@ -45,9 +45,18 @@ from kolibri.utils.android import on_android
 from kolibri.utils.constants import installation_types
 from kolibri.utils.logger import cleanup_queue_logging
 from kolibri.utils.logger import setup_queue_logging
+from kolibri.utils.port_election import bind_error
+from kolibri.utils.port_election import bind_failure
+from kolibri.utils.port_election import describe_failure
 from kolibri.utils.server.hooks import KolibriProcessHook
 from kolibri.utils.system import become_daemon
 from kolibri.utils.system import pid_exists
+
+try:
+    import kolibri.utils.pskolibri as psutil
+except NotImplementedError:
+    # This module can't work on this OS
+    psutil = None
 
 logger = logging.getLogger(__name__)
 
@@ -392,7 +401,7 @@ class PIDPlugin(SimplePlugin):
         contents = f"{os.getpid()}\n{self.bus.port}\n{self.bus.zip_port}\n{status}\n"
         tmp_pid_file = f"{self.bus.pid_file}.{os.getpid()}.{threading.get_ident()}.tmp"
         try:
-            with open(tmp_pid_file, "w") as f:
+            with open(tmp_pid_file, "w", encoding="utf-8") as f:
                 f.write(contents)
             deadline = time.monotonic() + PID_FILE_REPLACE_TIMEOUT
             while True:
@@ -402,7 +411,7 @@ class PIDPlugin(SimplePlugin):
                 except PermissionError:
                     # Windows refuses os.replace onto a file another handle holds open.
                     if time.monotonic() >= deadline:
-                        with open(self.bus.pid_file, "w") as f:
+                        with open(self.bus.pid_file, "w", encoding="utf-8") as f:
                             f.write(contents)
                         break
                     time.sleep(0.01)
@@ -485,13 +494,11 @@ def _port_check(port):
     # Bypass check when socket activation is used
     # https://manpages.debian.org/testing/libsystemd-dev/sd_listen_fds.3.en.html#ENVIRONMENT
     # Also bypass when the port is 0, as that will choose a port
-    if (
-        not os.environ.get("LISTEN_PID", None)
-        and port
-        and not port_is_available_on_host(
-            conf.OPTIONS["Deployment"]["LISTEN_ADDRESS"], int(port)
-        )
-    ):
+    if os.environ.get("LISTEN_PID", None) or not port:
+        return
+    address = conf.OPTIONS["Deployment"]["LISTEN_ADDRESS"]
+    port = int(port)
+    if not port_is_available_on_host(address, port):
         # Port is occupied
         logger.error(
             "Port %s is occupied.\n"
@@ -500,18 +507,22 @@ def _port_check(port):
             port,
         )
         raise PortOccupied(f"Port {port} is occupied.")
+    # wait_for_free_port only connects, so it cannot see a bind refused with EACCES.
+    error = bind_error(address, port)
+    if error is not None:
+        reason = describe_failure(bind_failure(error, port))
+        logger.error("Port %s is %s.", port, reason)
+        raise PortOccupied(f"Port {port} is {reason}.")
 
 
 class DaemonizePlugin(SimplePlugin):
-    def __init__(self, bus, check_ports):
-        self.check_ports = check_ports
+    def __init__(self, bus, serve_http):
+        self.serve_http = serve_http
         super().__init__(bus)
 
     def ENTER(self):
         self.bus.publish("log", "Running Kolibri as background process", 20)
-        if self.check_ports:
-            _port_check(self.bus.port)
-            _port_check(self.bus.zip_port)
+        if self.serve_http:
             if self.bus.port:
                 __, urls = get_urls(listen_port=self.bus.port)
                 for url in urls:
@@ -530,7 +541,7 @@ class DaemonizePlugin(SimplePlugin):
         kwargs = {}
         # Truncate the file
         if os.path.isfile(DAEMON_LOG):
-            with open(DAEMON_LOG, "w") as f:
+            with open(DAEMON_LOG, "w", encoding="utf-8") as f:
                 f.truncate()
         kwargs["out_log"] = DAEMON_LOG
         kwargs["err_log"] = DAEMON_LOG
@@ -615,7 +626,7 @@ class ProcessControlPlugin(Monitor):
         mtime = self.get_mtime()
         if mtime > self.mtime:
             # The file has been deleted or modified.
-            with open(PROCESS_CONTROL_FLAG) as f:
+            with open(PROCESS_CONTROL_FLAG, encoding="utf-8") as f:
                 try:
                     command = f.read().strip()
                 except OSError:
@@ -690,6 +701,32 @@ else:
     SIGKILL = signal.SIGKILL
 
 
+def remove_stale_pid_file():
+    """
+    :return: True if the PID file was older than the process it named, and was removed
+        after asking that process to stop
+    """
+    pid, _, _, _ = _read_pid_file(PID_FILE)
+    if psutil is None or not pid or not pid_exists(pid):
+        return False
+    try:
+        created = psutil.Process(pid).create_time()
+        written = os.path.getmtime(PID_FILE)
+    except (psutil.NoSuchProcess, psutil.common.AccessDenied, OSError):
+        return False
+    if created <= written:
+        return False
+    logger.info(
+        "Process with pid %s is newer than the PID file; removing stale PID file.", pid
+    )
+    # Linux derives create_time from the boot time, which moves when the clock is set,
+    # so a running server can look newer than its PID file.
+    signal_stop()
+    with contextlib.suppress(FileNotFoundError):
+        os.remove(PID_FILE)
+    return True
+
+
 def stop():
     """
     Stops the kolibri server
@@ -700,13 +737,22 @@ def stop():
     if not pid:
         return status
 
-    with open(PROCESS_CONTROL_FLAG, "w") as f:
+    with open(PROCESS_CONTROL_FLAG, "w", encoding="utf-8") as f:
         f.write(STOP)
     wait_for_status(STATUS_STOPPED, timeout=10)
+    if remove_stale_pid_file():
+        return STATUS_STOPPED
     if pid_exists(pid):
         logger.debug("Process wth pid %s still exists; attempting a SIGKILL.", pid)
         try:
             os.kill(pid, SIGKILL)
+        except PermissionError:
+            logger.error(
+                "Not permitted to stop the Kolibri process with pid %s; "
+                "run `kolibri stop` as the user that started it.",
+                pid,
+            )
+            return STATUS_UNCLEAN_SHUTDOWN
         except SystemError as e:
             logger.debug(
                 "Received an error while trying to kill the Kolibri process: %s", e
@@ -932,6 +978,14 @@ def start(port=0, zip_port=0, serve_http=True, background=False):
     # On Mac, Python crashes when forking the process, so prevent daemonization until we can figure out
     # a better fix. See https://github.com/learningequality/kolibri/issues/4821
     if background and sys.platform != "darwin":
+        if serve_http:
+            # magicbus catches exceptions raised by ENTER handlers and exits cleanly.
+            try:
+                _port_check(bus.port)
+                _port_check(bus.zip_port)
+            except PortOccupied:
+                bus.publish("EXIT")
+                raise
         daemonize_plugin = DaemonizePlugin(bus, serve_http)
         daemonize_plugin.subscribe()
 
@@ -940,7 +994,7 @@ def start(port=0, zip_port=0, serve_http=True, background=False):
 
 def _signal_process(command):
     try:
-        with open(PROCESS_CONTROL_FLAG, "w") as f:
+        with open(PROCESS_CONTROL_FLAG, "w", encoding="utf-8") as f:
             f.write(command)
     except OSError:
         return False
@@ -984,7 +1038,7 @@ def update_zeroconf_broadcast():
     """
     Updates the instance registered on the Zeroconf network
     """
-    with open(PROCESS_CONTROL_FLAG, "w") as f:
+    with open(PROCESS_CONTROL_FLAG, "w", encoding="utf-8") as f:
         f.write(UPDATE_ZEROCONF)
 
 
@@ -1005,7 +1059,7 @@ def _read_pid_file(filename):
         return None, None, None, STATUS_STOPPED
 
     try:
-        with open(filename) as f:
+        with open(filename, encoding="utf-8") as f:
             pid_file_lines = f.readlines()
         pid, port, zip_port, status = pid_file_lines
         pid = int(pid.strip())
@@ -1024,6 +1078,11 @@ def get_status_from_pid_file():
     """
     _, _, _, status = _read_pid_file(PID_FILE)
     return status
+
+
+def get_pid():
+    pid, _, _, _ = _read_pid_file(PID_FILE)
+    return pid
 
 
 def get_port():
@@ -1232,6 +1291,12 @@ def _get_listen_ips():
     return _get_local_ips() if listen_address == "0.0.0.0" else [listen_address]
 
 
+def get_local_origin(port):
+    listen_address = conf.OPTIONS["Deployment"]["LISTEN_ADDRESS"]
+    host = "127.0.0.1" if listen_address == "0.0.0.0" else listen_address
+    return _origin(host, port)
+
+
 def _is_lan_reachable(address):
     parsed = ip_address(address)
     return (parsed.is_private or parsed.is_global) and not (
@@ -1267,10 +1332,13 @@ def _advertised_port(bind_port):
     return conf.OPTIONS["Deployment"]["ADVERTISED_HTTP_PORT"] or bind_port
 
 
+def _origin(host, port):
+    return f"http://{host}" if port == 80 else f"http://{host}:{port}"
+
+
 def _urls_on_port(hosts, port, prefix):
-    port_suffix = "" if port == 80 else f":{port}"
     path = "/" + prefix.lstrip("/")
-    return [f"http://{host}{port_suffix}{path}" for host in hosts]
+    return [f"{_origin(host, port)}{path}" for host in hosts]
 
 
 def get_urls(listen_port=None, include_bound_port=False, advertise=True):

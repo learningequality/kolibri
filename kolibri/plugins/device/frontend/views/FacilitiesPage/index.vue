@@ -12,14 +12,14 @@
             <KButton
               v-if="isAnyFacilityRegistered"
               :text="$tr('syncAllAction')"
-              style="margin-top: 16px; margin-bottom: -16px"
+              style="margin-top: 16px; margin-bottom: -16px;"
               @click="showSyncAllModal = true"
             />
             <KButton
               hasDropdown
               :text="$tr('createFacilityLabel')"
               primary
-              style="margin-top: 16px; margin-bottom: -16px"
+              style="margin-top: 16px; margin-bottom: -16px;"
             >
               <template #menu>
                 <KDropdownMenu
@@ -50,20 +50,20 @@
             <template v-for="(facility, idx) in facilities">
               <tr
                 :key="idx"
-                style="border: 0 !important"
+                style="border: 0 !important;"
               >
                 <td>
                   <FacilityNameAndSyncStatus
                     :facility="facility"
                     :isSyncing="facilityIsSyncing(facility)"
                     :isDeleting="facilityIsDeleting(facility)"
-                    :syncHasFailed="facility.syncHasFailed"
+                    :syncTaskHasFailed="facilitySyncHasFailed(facility)"
                     :goToRoute="manageSync(facility.id)"
                   />
                 </td>
               </tr>
               <tr :key="idx + facilities.length">
-                <td style="padding: 0 0 16px">
+                <td style="padding: 0 0 16px;">
                   <!-- Gives most space possible to buttons and aligns them with text -->
                   <KButtonGroup class="mobile-button-group">
                     <KButton
@@ -102,7 +102,7 @@
                   :facility="facility"
                   :isSyncing="facilityIsSyncing(facility)"
                   :isDeleting="facilityIsDeleting(facility)"
-                  :syncHasFailed="facility.syncHasFailed"
+                  :syncTaskHasFailed="facilitySyncHasFailed(facility)"
                   :goToRoute="manageSync(facility.id)"
                 />
               </td>
@@ -313,11 +313,6 @@
                 this.showFacilityRemovedSnackbar(task.extra_metadata.facility_name);
               }
               this.taskIdsToWatch = this.taskIdsToWatch.filter(x => x !== task.id);
-            } else if (this.isSyncTask(task) && task.status === TaskStatuses.FAILED) {
-              const match = this.facilities.find(({ id }) => id === task.facility);
-              if (match) {
-                this.$set(match, 'syncHasFailed', true);
-              }
             }
           } else {
             // Add tasks that aren't being watched yet
@@ -494,8 +489,8 @@
   .button-col {
     padding: 4px;
     padding-top: 8px;
-    text-align: right;
     vertical-align: middle;
+    text-align: right;
 
     .sync {
       margin-right: 0;

@@ -1,3 +1,4 @@
+/* eslint-disable import-x/namespace -- it misses names @sentry/vue re-exports by `export *` */
 import * as Sentry from '@sentry/vue';
 import kolibri from 'kolibri';
 import plugin_data from 'kolibri-plugin-data';

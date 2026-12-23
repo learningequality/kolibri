@@ -15,7 +15,7 @@ def _android_entry():
     # PyYAML rides in transitively via drf-yasg (gated to python_version >=
     # '3.8'); skip on the 3.6/3.7 no-uv CI where it isn't installed.
     yaml = pytest.importorskip("yaml")
-    with open(os.path.join(REPO_ROOT, "crowdin.yml")) as f:
+    with open(os.path.join(REPO_ROOT, "crowdin.yml"), encoding="utf-8") as f:
         config = yaml.safe_load(f)
     entries = [e for e in config["files"] if e.get("source") == ANDROID_SOURCE]
     assert len(entries) == 1

@@ -41,7 +41,7 @@ class Command(BaseCommand):
         """
         parser.add_argument(
             "--manifest",
-            type=argparse.FileType("r"),
+            type=argparse.FileType("r", encoding="utf-8-sig"),
             default=None,
             required=False,
             dest="manifest",

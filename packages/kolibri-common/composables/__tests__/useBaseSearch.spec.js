@@ -12,6 +12,11 @@ import useBaseSearch, { injectBaseSearch } from '../useBaseSearch';
 
 const mockSendPoliteMessage = jest.fn();
 
+jest.mock('kolibri/utils/i18n', () => ({
+  ...jest.requireActual('kolibri/utils/i18n'),
+  currentLanguage: 'es-419',
+}));
+
 jest.mock('kolibri/composables/useUser');
 jest.mock('vue-router/composables', () => ({
   useRoute: jest.fn(),
@@ -41,10 +46,12 @@ function prep(query = {}, descendant = null, filters = null, options = {}) {
 
 function pendingResponse() {
   let resolve;
-  const promise = new Promise(r => {
-    resolve = r;
+  let reject;
+  const promise = new Promise((res, rej) => {
+    resolve = res;
+    reject = rej;
   });
-  return { promise, resolve };
+  return { promise, resolve, reject };
 }
 
 // injectBaseSearch's helpers are provide-only, so drive them from a child of
@@ -372,6 +379,48 @@ describe(`useBaseSearch`, () => {
         exclude_course_ancestry: true,
       });
     });
+    it('sends the interface language variant with base_languages', () => {
+      const { search } = prep({ categories: 'test1' }, null, { base_languages: 'es' });
+      ContentNodeResource.list.mockReturnValue(Promise.resolve({}));
+      search();
+      expect(ContentNodeResource.list).toHaveBeenCalledWith({
+        base_languages: 'es',
+        categories: ['test1'],
+        max_results: 25,
+        language_variant: 'es-419',
+        include_coach_content: false,
+        exclude_modalities: Modalities.COURSE,
+        exclude_course_ancestry: true,
+      });
+    });
+    it('sends no language variant on the labels-only request', () => {
+      const { search } = prep({}, null, { base_languages: 'es' });
+      ContentNodeResource.list.mockReturnValue(Promise.resolve({}));
+      search();
+      expect(ContentNodeResource.list).toHaveBeenCalledWith({
+        base_languages: 'es',
+        max_results: 1,
+        include_coach_content: false,
+        exclude_modalities: Modalities.COURSE,
+        exclude_course_ancestry: true,
+      });
+    });
+    it('sends the interface language variant to the progress fetch too', () => {
+      useUser.mockImplementation(() => useUserMock({ isUserLoggedIn: true }));
+      const fetchContentNodeProgress = jest.fn();
+      const { search } = prep(
+        { categories: 'test1' },
+        null,
+        { base_languages: 'es' },
+        {
+          fetchContentNodeProgress,
+        },
+      );
+      search();
+      expect(fetchContentNodeProgress).toHaveBeenCalledWith(
+        expect.objectContaining({ language_variant: 'es-419' }),
+      );
+    });
     it('should set results, labels, and more with returned data', async () => {
       const { labels, more, results, search } = prep({ categories: 'test1,test2' });
       const expectedLabels = {
@@ -395,6 +444,77 @@ describe(`useBaseSearch`, () => {
       expect(get(more)).toEqual(expectedMore);
     });
   });
+  describe('filters ref', () => {
+    it('sends the filters on a scoped label request with no search terms', () => {
+      const { search } = prep({}, null, ref({ base_languages: 'es' }));
+      ContentNodeResource.list.mockClear();
+      search();
+      expect(ContentNodeResource.list).toHaveBeenCalledWith({
+        max_results: 1,
+        base_languages: 'es',
+        include_coach_content: false,
+        exclude_modalities: Modalities.COURSE,
+        exclude_course_ancestry: true,
+      });
+    });
+
+    it('sends nothing and clears labels when the filters are empty and there is no search', () => {
+      const { search, labels } = prep({}, null, ref({}));
+      set(labels, ['test']);
+      ContentNodeResource.list.mockClear();
+      search();
+      expect(ContentNodeResource.list).not.toHaveBeenCalled();
+      expect(get(labels)).toBeNull();
+    });
+
+    it('sends the current filters after they change', () => {
+      const filters = ref({ base_languages: 'es' });
+      const { search } = prep({ keywords: 'math' }, null, filters);
+      set(filters, { base_languages: 'fr' });
+      ContentNodeResource.list.mockClear();
+      search();
+      expect(ContentNodeResource.list).toHaveBeenCalledWith(
+        expect.objectContaining({ question: 'math', max_results: 25, base_languages: 'fr' }),
+      );
+    });
+
+    it('stops loading and clears labels when the scoped label request fails', async () => {
+      const { search, labels, searchLoading } = prep({}, null, ref({ base_languages: 'es' }));
+      await global.flushPromises();
+      set(labels, ['test']);
+      ContentNodeResource.list.mockRejectedValueOnce(new Error('device unreachable'));
+      search();
+      await global.flushPromises();
+      expect(get(searchLoading)).toBe(false);
+      expect(get(labels)).toBeNull();
+    });
+
+    it('stops loading and drops the previous results when the search request fails', async () => {
+      const filters = ref({ base_languages: 'es' });
+      ContentNodeResource.list.mockResolvedValue({
+        results: [{ id: 'es1', content_id: 'es1' }],
+        more: { cursor: 'c', base_languages: 'es' },
+        labels: { categories: ['test'] },
+      });
+      const { search, searchLoading, results, more, labels } = prep(
+        { keywords: 'math' },
+        null,
+        filters,
+      );
+      search();
+      await global.flushPromises();
+      expect(get(results)).toHaveLength(1);
+      set(filters, { base_languages: 'fr' });
+      ContentNodeResource.list.mockRejectedValueOnce(new Error('device unreachable'));
+      search();
+      await global.flushPromises();
+      expect(get(searchLoading)).toBe(false);
+      expect(get(results)).toEqual([]);
+      expect(get(more)).toBeNull();
+      expect(get(labels)).toBeNull();
+    });
+  });
+
   describe('searchLevel', () => {
     it('gives the level a search response reports', async () => {
       const { search, searchLevel } = prep({ keywords: 'fractions' });
@@ -535,6 +655,30 @@ describe(`useBaseSearch`, () => {
       expect(get(moreLoading)).toBe(false);
     });
 
+    it('keeps loading the newer search when a replaced page of more results fails', async () => {
+      const { search, searchMore, searchLoading, mockRoute } = prep(
+        { keywords: 'fractions' },
+        null,
+        ref({ base_languages: 'es' }),
+      );
+      ContentNodeResource.list.mockResolvedValueOnce({
+        results: [{ id: 'fractions1', content_id: 'fractions1' }],
+        more: { cursor: 'fractions' },
+        labels: {},
+      });
+      search();
+      await nextTick();
+      const morePage = pendingResponse();
+      ContentNodeResource.list.mockReturnValueOnce(morePage.promise);
+      searchMore();
+      ContentNodeResource.list.mockReturnValueOnce(pendingResponse().promise);
+      mockRoute.query = {};
+      await nextTick();
+      morePage.reject(new Error('device unreachable'));
+      await global.flushPromises();
+      expect(get(searchLoading)).toBe(true);
+    });
+
     it('lets the newer search load more while a replaced page is still pending', async () => {
       const { search, searchMore, results, moreLoading, mockRoute } = prep({
         keywords: 'fractions',
@@ -571,6 +715,44 @@ describe(`useBaseSearch`, () => {
       await nextTick();
       expect(get(results)).toEqual([decimals1, decimals2]);
       expect(get(moreLoading)).toBe(false);
+    });
+
+    it('keeps the newer search results when an older search request fails', async () => {
+      const filters = ref({ base_languages: 'es' });
+      const { search, results, more, labels } = prep({ keywords: 'math' }, null, filters);
+      const older = pendingResponse();
+      ContentNodeResource.list.mockReturnValueOnce(older.promise);
+      search();
+      const newerResponse = {
+        results: [{ id: 'fr1', content_id: 'fr1' }],
+        more: { cursor: 'fr' },
+        labels: { available: ['fr'] },
+      };
+      ContentNodeResource.list.mockResolvedValueOnce(newerResponse);
+      set(filters, { base_languages: 'fr' });
+      search();
+      await global.flushPromises();
+      older.reject(new Error('device unreachable'));
+      await global.flushPromises();
+      expect(get(results)).toEqual(newerResponse.results);
+      expect(get(more)).toEqual(newerResponse.more);
+      expect(get(labels)).toEqual(newerResponse.labels);
+    });
+
+    it('keeps the newer labels when an older labels request fails', async () => {
+      const filters = ref({ base_languages: 'es' });
+      const { search, labels } = prep({}, null, filters);
+      const older = pendingResponse();
+      ContentNodeResource.list.mockReturnValueOnce(older.promise);
+      search();
+      const newerLabels = { available: ['fr'] };
+      ContentNodeResource.list.mockResolvedValueOnce({ labels: newerLabels });
+      set(filters, { base_languages: 'fr' });
+      search();
+      await global.flushPromises();
+      older.reject(new Error('device unreachable'));
+      await global.flushPromises();
+      expect(get(labels)).toEqual(newerLabels);
     });
   });
 
@@ -641,6 +823,27 @@ describe(`useBaseSearch`, () => {
       expect(get(labels)).toEqual(expectedLabels);
       expect(get(results)).toEqual(originalResults.concat(expectedResults));
       expect(get(more)).toEqual(expectedMore);
+    });
+    it('stops loading and keeps the loaded results when the request fails', async () => {
+      const { results, searchMore, search, searchLoading, moreLoading } = prep(
+        { keywords: 'x' },
+        null,
+        ref({ base_languages: 'es' }),
+      );
+      const originalResults = [{ id: 'originalId', content_id: 'first' }];
+      ContentNodeResource.list.mockResolvedValueOnce({
+        labels: {},
+        results: originalResults,
+        more: { cursor: 'c' },
+      });
+      search();
+      await global.flushPromises();
+      ContentNodeResource.list.mockRejectedValueOnce(new Error('device unreachable'));
+      searchMore();
+      await global.flushPromises();
+      expect(get(moreLoading)).toBe(false);
+      expect(get(searchLoading)).toBe(false);
+      expect(get(results)).toEqual(originalResults);
     });
   });
   describe('removeFilterTag method', () => {
@@ -750,11 +953,6 @@ describe(`useBaseSearch`, () => {
       return { getApi: () => api, ...utils };
     }
 
-    async function flush() {
-      await Promise.resolve();
-      await Promise.resolve();
-    }
-
     it('discards a label response for a baseurl that is no longer current', async () => {
       const resolvers = {};
       ContentNodeResource.list = jest.fn(
@@ -775,10 +973,10 @@ describe(`useBaseSearch`, () => {
 
       // The device's labels arrive first...
       resolvers[remoteBaseurl]({ labels: { learning_activities: [LearningActivities.CREATE] } });
-      await flush();
+      await global.flushPromises();
       // ...then the local ones land late and must not replace them.
       resolvers.local({ labels: { learning_activities: [LearningActivities.WATCH] } });
-      await flush();
+      await global.flushPromises();
 
       expect(get(getApi().availableLearningActivities)).toEqual({
         CREATE: LearningActivities.CREATE,
@@ -796,7 +994,7 @@ describe(`useBaseSearch`, () => {
       );
       const baseurl = ref(undefined);
       const { getApi } = mountWithBaseurl(baseurl);
-      await flush();
+      await global.flushPromises();
       expect(get(getApi().availableLearningActivities)).toEqual({
         WATCH: LearningActivities.WATCH,
       });
@@ -804,7 +1002,7 @@ describe(`useBaseSearch`, () => {
       set(baseurl, remoteBaseurl);
       await nextTick();
       rejectRemote(new Error('device unreachable'));
-      await flush();
+      await global.flushPromises();
 
       expect(get(getApi().availableLearningActivities)).toEqual({});
     });
@@ -816,6 +1014,16 @@ describe(`useBaseSearch`, () => {
     });
     afterEach(() => {
       jest.useRealTimers();
+    });
+
+    it('sends the filters on an autocomplete request', () => {
+      const api = mountSearch({ filters: ref({ base_languages: 'es' }) }).getApi();
+      ContentNodeResource.list.mockClear();
+      api.keyWordAutoCompleteHandler('math');
+      jest.advanceTimersByTime(300);
+      expect(ContentNodeResource.list).toHaveBeenCalledWith(
+        expect.objectContaining({ search: 'math', max_results: 3, base_languages: 'es' }),
+      );
     });
 
     it('discards a slower, older autocomplete response that resolves after a newer one', async () => {
@@ -854,6 +1062,26 @@ describe(`useBaseSearch`, () => {
       api.keyWordAutoCompleteHandler('Español');
 
       expect(get(api.autoCompleteSuggestions)).toEqual([]);
+    });
+
+    it.each([
+      [{ base_languages: 'es' }, { base_languages: 'es', language_variant: 'es-419' }],
+      [{}, {}],
+    ])('sends the language variant only with base_languages %o', (filters, expected) => {
+      const api = mountSearch({ filters }).getApi();
+      ContentNodeResource.list.mockClear();
+      ContentNodeResource.list.mockResolvedValue({ results: [] });
+      api.keyWordAutoCompleteHandler('fraction');
+      jest.advanceTimersByTime(300);
+      expect(ContentNodeResource.list).toHaveBeenCalledWith({
+        ...expected,
+        search: 'fraction',
+        max_results: 3,
+        kind: 'content',
+        include_coach_content: false,
+        exclude_modalities: Modalities.COURSE,
+        exclude_course_ancestry: true,
+      });
     });
 
     it('cancels the pending debounced fetch on unmount', () => {

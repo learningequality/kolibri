@@ -64,7 +64,7 @@ def main(title, message, link_text):
         # Note that `make i18n-extract-frontend` should have been run to generate the csv file.
         if lang_object[utils.KEY_INTL_CODE] == "en":
             file_path = file_path.replace("json", "csv")
-            with open(file_path) as f:
+            with open(file_path, encoding="utf-8") as f:
                 csv_reader = csv.DictReader(f)
                 for row in csv_reader:
                     identifier = row["Identifier"]
@@ -76,7 +76,7 @@ def main(title, message, link_text):
                         i18n[I18N_LINK_TEXT] = row["Source String"]
 
         else:
-            with open(file_path) as f:
+            with open(file_path, encoding="utf-8") as f:
                 input_data = json.load(f)
             if title in input_data:
                 i18n[I18N_TITLE] = input_data[title]

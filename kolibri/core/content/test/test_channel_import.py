@@ -484,7 +484,7 @@ class AliasReleaseTestCase(FrozenSchemaDBMixin, TestCase):
     def write_a_destination_that_is_not_a_database(self):
         # It opens as a database, so the constructor only fails once it queries,
         # which is after the alias is registered and the source is open.
-        with open(self.destination, "w") as f:
+        with open(self.destination, "w", encoding="utf-8") as f:
             f.write("not a database")
 
     def test_a_failing_import_releases_its_alias(self, tree_id_mock):

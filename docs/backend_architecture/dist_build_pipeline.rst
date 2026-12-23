@@ -32,6 +32,7 @@ Make targets
 
 - To build a wheel file, run ``make dist``
 - To build a pex file, run ``make pex`` after ``make dist``
+- To build the official Docker image, run ``make docker-build`` (see `docker/README.md <https://github.com/learningequality/kolibri/blob/develop/docker/README.md>`__)
 - Platform distributions are built with GitHub Actions:
   `pr_build_kolibri.yml <https://github.com/learningequality/kolibri/blob/develop/.github/workflows/pr_build_kolibri.yml>`__
   creates pull request artifacts and

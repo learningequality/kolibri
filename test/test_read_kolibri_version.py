@@ -16,7 +16,9 @@ SCM_VERSION_PY = (
 def test_reads_version_from_a_tree(tmp_path):
     package_dir = os.path.join(str(tmp_path), "kolibri")
     os.makedirs(package_dir)
-    with open(os.path.join(package_dir, "_version.py"), "w") as version_module:
+    with open(
+        os.path.join(package_dir, "_version.py"), "w", encoding="utf-8"
+    ) as version_module:
         version_module.write(SCM_VERSION_PY)
     assert read_version(str(tmp_path)) == VERSION
 

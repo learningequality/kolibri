@@ -191,7 +191,7 @@ def save_nginx_conf_port(port, zip_port, listen_address="0.0.0.0", nginx_conf=No
         "}\n"
     )
 
-    with open(nginx_conf, "w") as nginx_conf_file:
+    with open(nginx_conf, "w", encoding="utf-8") as nginx_conf_file:
         nginx_conf_file.write(configuration)
 
 

@@ -21,7 +21,7 @@
               <FacilityNameAndSyncStatus
                 :facility="selectedFacility"
                 :isSyncing="isSyncing"
-                :syncHasFailed="syncHasFailed"
+                :syncTaskHasFailed="syncHasFailed"
                 :goToRoute="manageSyncRoute"
               />
             </td>
@@ -29,7 +29,7 @@
               :style="tableCellStyle"
               class="button-col"
             >
-              <KButtonGroup style="margin-top: 12px; overflow: visible">
+              <KButtonGroup style="margin-top: 12px; overflow: visible;">
                 <KButton
                   appearance="raised-button"
                   :text="$tr('sync')"
@@ -237,6 +237,7 @@
             if (status === TaskStatuses.FAILED) {
               this.syncHasFailed = true;
             } else if (status === TaskStatuses.COMPLETED) {
+              this.syncHasFailed = false;
               this.fetchFacility();
             }
           } else if (this.syncTaskId) {

@@ -19,6 +19,7 @@ from kolibri.core.logger.models import ContentSummaryLog
 from kolibri.core.logger.models import MasteryLog
 from kolibri.core.logger.utils.quiz import annotate_response_summary
 
+from .filters import ContentNodeSearchFilter
 from .filters import OptionalPagination
 from .tree import TreeQueryMixin
 from .user import UserContentNodeFilter
@@ -35,7 +36,11 @@ _PROGRESS_VALUES = (
 
 
 class ContentNodeProgressViewset(TreeQueryMixin, GenericViewSet, ListModelMixin):
-    filter_backends = (DjangoFilterBackend, filters.OrderingFilter)
+    filter_backends = (
+        DjangoFilterBackend,
+        ContentNodeSearchFilter,
+        filters.OrderingFilter,
+    )
     ordering_fields: ClassVar[list] = ["last_interacted"]
     ordering = ("lft", "id")
     filterset_class = UserContentNodeFilter

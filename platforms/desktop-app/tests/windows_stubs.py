@@ -8,11 +8,15 @@ the code no longer uses.
 import ctypes
 import importlib
 import sys
+from contextlib import contextmanager
 from unittest.mock import MagicMock
 from unittest.mock import patch
 
 import kolibri_app.constants
-import kolibri_app.view
+
+# Load the view before WINDOWS is patched to True, or importing it pulls in
+# Windows-only modules that fail on other platforms.
+import kolibri_app.view  # noqa: F401
 
 
 class Win32Error(Exception):
@@ -62,8 +66,17 @@ _windows_modules = {
     "kolibri_app.windows_registry": MagicMock(),
 }
 
+_stubbed_imports = (
+    "kolibri_app.server_manager_windows",
+    "kolibri_app.windows.taskbar_icon",
+    "kolibri_app.windows_utils",
+    "kolibri_app.windows.stop_window",
+    "kolibri_app.application",
+)
+
 wx = sys.modules["wx"]
 
+_imported_before = {name: sys.modules.pop(name, None) for name in _stubbed_imports}
 sys.modules.update(_windows_modules)
 try:
     with (
@@ -84,3 +97,33 @@ try:
 finally:
     for _name in _windows_modules:
         del sys.modules[_name]
+    for _name, _module in _imported_before.items():
+        _parent_name, _, _child = _name.rpartition(".")
+        _parent = sys.modules[_parent_name]
+        if _module is None:
+            sys.modules.pop(_name, None)
+            if hasattr(_parent, _child):
+                delattr(_parent, _child)
+        else:
+            sys.modules[_name] = _module
+            setattr(_parent, _child, _module)
+
+
+def single_instance_checker(another_running):
+    checker = MagicMock()
+    checker.IsAnotherRunning.return_value = another_running
+    return checker
+
+
+@contextmanager
+def starting_app(app, checkers):
+    with (
+        patch.object(wx, "SingleInstanceChecker", side_effect=checkers),
+        patch.object(application, "KolibriTaskBarIcon", create=True) as tray,
+        patch.object(application, "WINDOWS", True),
+        patch.object(application, "ServerManager"),
+        patch.object(application.atexit, "register"),
+        patch.object(app, "create_hidden_window", create=True),
+        patch.object(app, "start_server"),
+    ):
+        yield tray

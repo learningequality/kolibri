@@ -12,6 +12,9 @@ const logger = require('kolibri-logging');
 const logging = logger.getLogger('Kolibri Compressor');
 
 function compressFile(input) {
+  if (statSync(input).size === 0) {
+    return Promise.resolve();
+  }
   return new Promise(resolve => {
     const gzip = createGzip({
       level: constants.Z_BEST_COMPRESSION,

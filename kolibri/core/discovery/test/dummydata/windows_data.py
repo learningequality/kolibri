@@ -1,6 +1,8 @@
 import os
 
-with open(os.path.join(os.path.dirname(__file__), "windows_wmic_output.csv")) as f:
+with open(
+    os.path.join(os.path.dirname(__file__), "windows_wmic_output.csv"), encoding="utf-8"
+) as f:
     wmic_csv = str(f.read())
 
 os_access_read = {"C:\\": True, "D:\\": True, "E:\\": False}

@@ -108,7 +108,7 @@ class Command(AsyncCommand):
         # set language for the translation of the messages
         locale = settings.LANGUAGE_CODE if not options["locale"] else options["locale"]
         translation.activate(locale)
-        self.overall_error = ""
+        self.overall_error = []
         job = get_current_job()
 
         start_date = options["start_date"]
@@ -124,13 +124,13 @@ class Command(AsyncCommand):
 
         facility = self.get_facility(options)
         if not facility:
-            self.overall_error = str(MESSAGES[NO_FACILITY])
+            self.overall_error = [str(MESSAGES[NO_FACILITY])]
 
         elif start_date is not None and not self.validate_date(start_date):
-            self.overall_error = str(MESSAGES[INVALID]).format("start_date")
+            self.overall_error = [str(MESSAGES[INVALID]).format("start_date")]
 
         elif end_date is not None and not self.validate_date(end_date):
-            self.overall_error = str(MESSAGES[INVALID]).format("end_date")
+            self.overall_error = [str(MESSAGES[INVALID]).format("end_date")]
 
         else:
             log_type = options["log_type"]
@@ -166,19 +166,20 @@ class Command(AsyncCommand):
                         overwrite=options["overwrite"],
                     ):
                         progress_update(1)
-                except (OSError, ValueError) as e:
-                    self.overall_error = str(MESSAGES[FILE_WRITE_ERROR].format(e))
+                except (OSError, ValueError):
+                    logger.exception("Could not write the %s log export", log_type)
+                    self.overall_error = [str(MESSAGES[FILE_WRITE_ERROR])]
 
         if job:
             job.extra_metadata["overall_error"] = self.overall_error
             self.job.extra_metadata["filename"] = ntpath.basename(filename)
             job.save_meta()
-        else:
-            if self.overall_error:
-                raise CommandError(self.overall_error)
-            logger.info("Created csv file %s with %s lines", filename, total_rows)
 
         translation.deactivate()
+
+        if self.overall_error:
+            raise CommandError(self.overall_error[0])
+        logger.info("Created csv file %s with %s lines", filename, total_rows)
 
         # create or update record of log request
         GenerateCSVLogRequest.objects.update_or_create(

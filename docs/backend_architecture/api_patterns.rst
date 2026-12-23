@@ -3,6 +3,46 @@ API Patterns
 
 This document describes common patterns and best practices for building APIs in Kolibri.
 
+API Input Validation
+--------------------
+
+Requesting-user fields
+~~~~~~~~~~~~~~~~~~~~~~
+
+Fields identifying the requesting user are server-controlled inputs. Declare them with ``HiddenField`` rather than assigning ``request.user`` in ``to_internal_value()``, ``validate()``, ``create()``, or assignment helpers. Pass the request in the serializer context; viewsets do this automatically.
+
+Use ``CurrentUserDefault`` for a field that should receive the requesting user on creation and full updates, such as a pinned device's ``user`` or an assignment's ``assigned_by``:
+
+.. code-block:: python
+
+    from rest_framework import serializers
+
+    class PinnedDeviceSerializer(serializers.ModelSerializer):
+        user = serializers.HiddenField(default=serializers.CurrentUserDefault())
+
+        class Meta:
+            model = PinnedDevice
+            fields = ("id", "instance_id", "user")
+
+For a creator that must remain unchanged on edits, wrap the default in ``CreateOnlyDefault``:
+
+.. code-block:: python
+
+    class AttendanceSessionSerializer(serializers.ModelSerializer):
+        created_by = serializers.HiddenField(
+            default=serializers.CreateOnlyDefault(serializers.CurrentUserDefault())
+        )
+
+        class Meta:
+            model = AttendanceSession
+            fields = ("id", "collection", "created_by")
+
+Both patterns ignore client-supplied values. ``HiddenField`` is write-only, so these fields are omitted from responses, including those derived by ``ValuesViewset``. They remain stored on the model.
+
+DRF skips defaults during partial updates (``PATCH``). When an edit creates new assignment records, validate those records with their own serializer and pass the parent's context. Use normal creation validation for the new assignments, even when the parent serializer has ``partial=True``. Their ``assigned_by`` default then identifies the editing user; existing assignments keep their original author.
+
+See DRF's `advanced field defaults <https://www.django-rest-framework.org/api-guide/validators/#advanced-field-defaults>`__.
+
 ValuesViewset Pattern
 ---------------------
 
@@ -61,7 +101,7 @@ From this, the viewset automatically derives:
 - **values tuple**: ``("id", "title", "description", "is_active", "created_by", "date_created")``
 - **field transformations**: Each field's ``to_representation()`` method handles type coercion where needed
 
-The model should define a default ``ordering`` in its ``Meta``, or the viewset's ``queryset`` should set an explicit ``order_by()`` — response ordering (and pagination) is nondeterministic otherwise.
+The model should define a default ``ordering`` in its ``Meta``, or the viewset's ``queryset`` should set an explicit ``order_by()`` — response ordering (and pagination) is nondeterministic otherwise. A queryset that aggregates (``annotate()`` with ``Count``, ``Sum``, etc.) needs the explicit ``order_by()``: Django leaves ``Meta.ordering`` out of any ``GROUP BY`` query.
 
 How Derivation Works
 ~~~~~~~~~~~~~~~~~~~~
@@ -306,14 +346,13 @@ Complete Example
               adhoc_assignments,
               learner_ids="collection__membership__user_id",
           )
-          adhoc_map = {
-              a["lesson"]: a
-              for a in adhoc_assignments.values("lesson", "learner_ids")
-          }
+          learner_ids_map = {}
+          for a in adhoc_assignments.values("lesson", "learner_ids"):
+              learner_ids_map.setdefault(a["lesson"], set()).update(a["learner_ids"])
 
           for item in items:
               item["classroom"] = classroom_map.get(item["collection"], [None])[0]
-              item["learner_ids"] = adhoc_map.get(item["id"], {}).get("learner_ids", [])
+              item["learner_ids"] = list(learner_ids_map.get(item["id"], ()))
 
           return items
 

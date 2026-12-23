@@ -216,6 +216,7 @@
       <SidePanelModal
         v-if="metadataSidePanelContent"
         alignment="right"
+        :ariaLabel="metadataSidePanelContent.title"
         @closePanel="metadataSidePanelContent = null"
         @shouldFocusFirstEl="findFirstEl()"
       >
@@ -453,7 +454,7 @@
           fetchChannels({ baseurl }),
         ]).then(([fetchedTopic]) => {
           if (shouldResolve()) {
-            const currentChannel = channelsMap[fetchedTopic.channel_id];
+            const currentChannel = get(channelsMap)[fetchedTopic.channel_id];
             if (!currentChannel) {
               router.replace({ name: PageNames.CONTENT_UNAVAILABLE });
               return;

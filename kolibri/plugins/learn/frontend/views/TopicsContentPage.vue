@@ -84,6 +84,7 @@
       v-if="sidePanelContent"
       ref="resourcePanel"
       alignment="right"
+      :ariaLabel="sidePanelContent.title"
       closeButtonIconType="close"
       @closePanel="sidePanelContent = null"
       @shouldFocusFirstEl="findFirstEl()"
@@ -119,12 +120,12 @@
       @shouldFocusFirstEl="findFirstEl()"
     >
       <template #header>
-        <h2 style="margin: 0">
+        <h2 style="margin: 0;">
           {{ viewResourcesTitle }}
         </h2>
       </template>
       <AlsoInThis
-        style="margin-top: 8px"
+        style="margin-top: 8px;"
         :contentNodes="viewResourcesContents"
         :moreContentNodesAvailable="moreResourcesContentAvailable"
         :moreContentNodesLoading="moreResourcesContentLoading"
@@ -243,7 +244,7 @@
         ]).then(
           ([fetchedContent]) => {
             if (shouldResolve()) {
-              const currentChannel = channelsMap[fetchedContent.channel_id];
+              const currentChannel = get(channelsMap)[fetchedContent.channel_id];
               if (!currentChannel) {
                 router.replace({ name: PageNames.CONTENT_UNAVAILABLE });
                 return;

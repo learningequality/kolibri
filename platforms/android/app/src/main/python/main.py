@@ -7,6 +7,7 @@ from Java via KolibriServerService.
 
 import logging
 import socket
+import threading
 
 from auth import get_os_user_auth_token
 from magicbus.plugins import SimplePlugin
@@ -19,11 +20,13 @@ from kolibri.utils.server import BaseKolibriProcessBus
 from kolibri.utils.server import KolibriServerPlugin
 from kolibri.utils.server import ZeroConfPlugin
 from kolibri.utils.server import ZipContentServerPlugin
+from kolibri.utils.server import get_local_origin
 
 logger = logging.getLogger(__name__)
 
 # Module-level reference to the running server bus (for shutdown)
 _server_bus = None
+_server_bus_lock = threading.Lock()
 
 
 class AppPlugin(SimplePlugin):
@@ -53,7 +56,7 @@ def get_initialize_url(next_url=None):
         raise RuntimeError("Server is not running")
     auth_token = get_os_user_auth_token()
     path = app_initialize_url(auth_token=auth_token, next_url=next_url)
-    return f"http://127.0.0.1:{_server_bus.port}" + path
+    return get_local_origin(_server_bus.port) + path
 
 
 def _resolve_server_port(port):
@@ -119,13 +122,16 @@ class AndroidKolibriProcessBus(BaseKolibriProcessBus):
         self.transition("EXITED")
 
 
-def start_server(port=0):
+def start_server(port, stop_requested):
     """
     Start the Kolibri HTTP server
     Called from Java KolibriServerService
 
     port is a port to try to reuse (the live page's); 0 means there is none, and the
     HTTP_PORT option decides.
+
+    stop_requested is the Java AtomicBoolean the service sets before calling
+    stop_server for this start.
 
     Runs HTTP server for both local WebView (via Service Worker)
     and remote peer connections. Blocks until server stops.
@@ -148,16 +154,21 @@ def start_server(port=0):
     # RunningException if that port is occupied.
     logger.info("Creating Kolibri server bus")
     bus = AndroidKolibriProcessBus(port=_resolve_server_port(port))
-    _server_bus = bus
+    with _server_bus_lock:
+        if stop_requested.get():
+            logger.info("Kolibri server stopped before it started")
+            return
+        _server_bus = bus
 
     try:
         logger.info("Starting Kolibri server")
         # Note: This blocks until server stops
         bus.run()
     finally:
-        _server_bus = None
-        # Reset server state in ViewModel
-        KolibriServerViewModel.getInstance().resetServerState()
+        with _server_bus_lock:
+            if _server_bus is bus:
+                _server_bus = None
+                KolibriServerViewModel.getInstance().resetServerState()
 
 
 def stop_server():
@@ -165,12 +176,13 @@ def stop_server():
     Stop the Kolibri HTTP server
     Called from Java KolibriServerService.onDestroy()
     """
-    global _server_bus
+    with _server_bus_lock:
+        bus = _server_bus
 
-    if _server_bus is not None:
+    if bus is not None:
         logger.info("Stopping Kolibri server")
         try:
-            _server_bus.stop()
+            bus.stop()
         except Exception as e:
             logger.exception("Error stopping server: %s", e)
     else:

@@ -34,6 +34,7 @@
       <p
         class="details-status"
         :style="{ color: 'var(--tokens-annotation)' }"
+        data-testid="task-status"
       >
         {{ statusMsg }}
       </p>

@@ -20,9 +20,9 @@ function mapNestedWidgets(widgetInfo, widgetCallback) {
   if (type === 'graded-group' && options) {
     return { ...widgetInfo, options: mapHint(options, widgetCallback) };
   }
-  if (type === 'graded-group-set' && options?.gradedGroups) {
-    const gradedGroups = options.gradedGroups.map(group =>
-      mapHint(mapWidgets(group, widgetCallback), widgetCallback),
+  if (type === 'graded-group-set' && Array.isArray(options?.gradedGroups)) {
+    const gradedGroups = options.gradedGroups.map(
+      group => group && mapHint(mapWidgets(group, widgetCallback), widgetCallback),
     );
     return { ...widgetInfo, options: { ...options, gradedGroups } };
   }
@@ -48,12 +48,12 @@ function mapItemWidgets(item, widgetCallback) {
   return {
     ...item,
     question: mapRenderer(item.question),
-    ...(item.hints && { hints: item.hints.map(mapRenderer) }),
+    ...(Array.isArray(item.hints) && { hints: item.hints.map(mapRenderer) }),
   };
 }
 
 // Perseus 78's number line drew decimal labels on every tick for "decimal ticks";
-// perseus-core 39 rejects that labelStyle.
+// perseus-core 42.5.1 rejects that labelStyle.
 function migrateDecimalTicks(widgetInfo) {
   if (widgetInfo.type === 'number-line' && widgetInfo.options?.labelStyle === 'decimal ticks') {
     return {
@@ -92,7 +92,7 @@ function isValidOption(key, value) {
   return value !== null;
 }
 
-// perseus-core 39 rejects these v0 input-number shapes, which Perseus 78 scored anyway:
+// perseus-core 42.5.1 rejects these v0 input-number shapes, which Perseus 78 scored anyway:
 // perseus-score 8.11.7 treated an unknown `simplify` as required, and Perseus 78 read
 // `inexact`/`rightAlign` by truthiness.
 function fillInputNumberDefaults(widgetInfo) {
@@ -129,6 +129,7 @@ function isKhanAcademyEmbed({ type, options }) {
 
 function retireKhanAcademyEmbed(widgetInfo) {
   if (KHAN_ACADEMY_PROGRAMS.includes(widgetInfo.type) || isKhanAcademyEmbed(widgetInfo)) {
+    // Perseus 95 registers no deprecated-standin widget, so it renders its unsupported notice.
     return { ...widgetInfo, type: 'deprecated-standin', options: {} };
   }
 }

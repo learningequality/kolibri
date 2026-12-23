@@ -398,7 +398,45 @@ describe('Viewer sandbox', () => {
     expect(screen.getByRole('textbox', { name: id })).toBeEnabled();
   });
 
-  it('limits answer rows to rendered widgets and applies one edit at a time', async () => {
+  it('exposes response editors for exactly the widgets perseus_viewer scores', async () => {
+    await openFixture();
+    const item = JSON.parse(fixture.item);
+    const graded = 'dropdown 2';
+    const ungraded = 'dropdown 1';
+    const program = 'python-program 1';
+    const options = { choices: [{ content: 'A', correct: true }] };
+    item.question.widgets[graded] = { type: 'dropdown', options };
+    item.question.widgets[ungraded] = { type: 'dropdown', graded: false, options };
+    item.question.widgets[program] = { type: 'python-program', options: { programID: '1' } };
+    item.question.content += `\n\n[[☃ ${graded}]] [[☃ ${ungraded}]] [[☃ ${program}]]`;
+    await fireEvent.update(
+      screen.getByRole('textbox', { name: labels.source }),
+      JSON.stringify(item),
+    );
+    expect(screen.getByRole('textbox', { name: graded })).toBeEnabled();
+    expect(screen.queryByRole('textbox', { name: ungraded })).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: program })).not.toBeInTheDocument();
+  });
+
+  it('rejects a malformed dropdown answer', async () => {
+    const dropdown = perseus.fixtures.find(item => item.category === 'Dropdown');
+    await setup({ params: { viewerId: perseus.id, itemId: dropdown.id } });
+    const { widgets } = JSON.parse(dropdown.item).question;
+    const id = Object.keys(widgets).find(key => key.startsWith('dropdown'));
+    const editor = screen.getByRole('textbox', { name: id });
+    for (const answer of [
+      { value: 'invalid' },
+      { value: widgets[id].options.choices.length + 1 },
+    ]) {
+      await fireEvent.update(editor, '{"value":0}');
+      expect(editor).not.toHaveAttribute('aria-invalid');
+      await fireEvent.update(editor, JSON.stringify(answer));
+      expect(editor).toHaveAttribute('aria-invalid', 'true');
+      expect(editor).toHaveAccessibleDescription(labels.invalidAnswer);
+    }
+  });
+
+  it('limits answer rows to scored widgets and applies one edit at a time', async () => {
     const dropdown = perseus.fixtures.find(item => item.category === 'Dropdown');
     const { viewer } = await setup({ params: { viewerId: perseus.id, itemId: dropdown.id } });
     const item = JSON.parse(dropdown.item);
@@ -413,7 +451,7 @@ describe('Viewer sandbox', () => {
     await fireEvent.update(screen.getByRole('textbox', { name: second }), '{"value":2}');
     await fireEvent.update(screen.getByRole('textbox', { name: first }), '{"value":1}');
     expect(viewer().answerState.userInput).toEqual({ [first]: { value: 1 } });
-    item.question.content = item.question.content.replace(`[[☃ ${first}]]`, `\`[[☃ ${first}]]\``);
+    item.question.content = item.question.content.replace(`[[☃ ${first}]]`, '');
     await fireEvent.update(
       screen.getByRole('textbox', { name: labels.source }),
       JSON.stringify(item),

@@ -31,6 +31,12 @@ class KolibriProcess(KolibriProcessBus):
         enable_plugin("kolibri_app")
         initialize()
 
+        # morango.models defines Django models, which need the settings and app
+        # registry that initialize() sets up.
+        from morango.models.fields.crypto import Key  # noqa: PLC0415
+
+        logging.info(f"Morango key backend: {Key.__name__}")
+
         super().__init__(port=port, zip_port=zip_port)
 
         logging.info(f"KolibriProcess initialized on port {self.port}")

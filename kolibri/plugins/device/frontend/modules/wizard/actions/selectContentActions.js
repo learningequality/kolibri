@@ -7,6 +7,7 @@ import { getChannelWithContentSizes } from '../apiChannelMetadata';
  * Loads channel metadata for the current transfer, downloading it if needed.
  * @param {object} store - The Vuex store instance with wizard state.
  * @returns {Promise<void>} Resolves when channel metadata has been loaded into the store.
+ * Rejects with `{ error }`, a ContentWizardErrors value, when the metadata cannot be downloaded.
  */
 export function loadChannelMetadata(store) {
   let dbPromise;
@@ -41,9 +42,9 @@ export function loadChannelMetadata(store) {
       });
     })
     .catch(err => {
-      // ignore cancellations and unhandled task exceptions
-      if (err && err.errorType !== 'CHANNEL_TASK_ERROR') {
-        store.commit('manageContent/wizard/SET_WIZARD_STATUS', err.errorType);
+      // ignore cancellations and failures to read the channel's sizes
+      if (err && err.error) {
+        return Promise.reject(err);
       }
     });
 }

@@ -7,6 +7,7 @@ from django.utils import timezone
 from le_utils.constants import content_kinds
 from le_utils.constants import exercises
 from le_utils.constants import modalities
+from parameterized import parameterized
 from rest_framework import status
 
 from kolibri.core.auth.constants import collection_kinds
@@ -15,6 +16,7 @@ from kolibri.core.auth.models import Classroom
 from kolibri.core.auth.models import Facility
 from kolibri.core.auth.models import FacilityUser
 from kolibri.core.auth.models import LearnerGroup
+from kolibri.core.auth.test.helpers import AdHocLearnersAPITestMixin
 from kolibri.core.auth.test.helpers import create_collections_outside_classroom
 from kolibri.core.auth.test.helpers import create_superuser
 from kolibri.core.auth.test.helpers import KolibriAPITestCase as APITestCase
@@ -28,6 +30,7 @@ from kolibri.core.logger.utils.pre_post_test import get_synthetic_content_id
 from kolibri.core.notifications.models import LearnerProgressNotification
 from kolibri.core.notifications.models import NotificationEventType
 from kolibri.core.notifications.models import NotificationObjectType
+from kolibri.core.test.helpers import lower_sqlite_variable_limit
 
 from .. import models
 from ..models import TestType
@@ -41,8 +44,41 @@ def raise_integrity_error(sender, **kwargs):
     raise IntegrityError
 
 
-class CourseSessionAPITestCase(APITestCase):
+class CourseSessionAPITestCase(AdHocLearnersAPITestMixin, APITestCase):
     databases = "__all__"
+    assignment_model = models.CourseSessionAssignment
+    parent_field = "course_session"
+    detail_url_name = "kolibri:core:coursesession-detail"
+
+    @property
+    def adhoc_item(self):
+        return self.courseSession
+
+    def post_item_for_learners(self, *learners):
+        response = self.client.post(
+            reverse("kolibri:core:coursesession-list"),
+            {
+                "active": True,
+                "collection": self.classroom.id,
+                "course": self.course.id,
+                "learner_ids": [learner.id for learner in learners],
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        return response.data["id"]
+
+    def test_update_assignments_keeps_every_adhoc_assignment(self):
+        learner_a, learner_b = self.create_classroom_learners("a", "b")
+        groups = [
+            self.assign_adhoc_group(learner_a),
+            self.assign_adhoc_group(learner_b),
+        ]
+        self.patch_item(self.courseSession.id, {"assignments": []})
+        self.assertCountEqual(
+            self.adhoc_group_ids(self.courseSession.id),
+            [group.id for group in groups],
+        )
 
     @classmethod
     def setUpTestData(cls):
@@ -105,6 +141,63 @@ class CourseSessionAPITestCase(APITestCase):
             title=cls.course.title,
             description=cls.course.description,
         )
+
+    @parameterized.expand(
+        [
+            (method, individual)
+            for method in ("patch", "put")
+            for individual in (False, True)
+        ]
+    )
+    def test_second_coach_preserves_creator_and_authors_new_assignments(
+        self, method, individual
+    ):
+        other_coach = FacilityUser.objects.create(
+            username="other_coach", facility=self.facility
+        )
+        self.classroom.add_coach(other_coach)
+        group = LearnerGroup.objects.create(name="Group", parent=self.classroom)
+        self.client.force_authenticate(self.coach)
+        payload = {
+            "collection": self.classroom.id,
+            "course": self.course.id,
+            "created_by": other_coach.id,
+            "assignments": [self.classroom.id],
+            "learner_ids": [self.classroom_learner.id] if individual else [],
+        }
+        response = self.client.post(
+            reverse("kolibri:core:coursesession-list"), payload, format="json"
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        session = models.CourseSession.objects.get(pk=response.data["id"])
+        self.assertEqual(session.created_by, self.coach)
+        self.assertNotIn("created_by", response.data)
+        original_ids = list(session.assignments.values_list("id", flat=True))
+        self.assertEqual(len(original_ids), 2 if individual else 1)
+        for assignment in session.assignments.all():
+            self.assertEqual(assignment.assigned_by, self.coach)
+
+        self.client.force_authenticate(other_coach)
+        payload.update(
+            active=True,
+            assignments=[self.classroom.id, group.id],
+            learner_ids=[self.classroom_learner.id],
+        )
+        response = getattr(self.client, method)(
+            reverse("kolibri:core:coursesession-detail", kwargs={"pk": session.id}),
+            payload,
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        session.refresh_from_db()
+        self.assertTrue(session.is_active)
+        self.assertEqual(session.created_by, self.coach)
+        self.assertEqual(session.assignments.count(), 3)
+        for assignment in session.assignments.all():
+            expected_author = (
+                self.coach if assignment.id in original_ids else other_coach
+            )
+            self.assertEqual(assignment.assigned_by, expected_author)
 
     def test_logged_in_user_course_session_no_delete(self):
         user = FacilityUser.objects.create(username="learner", facility=self.facility)
@@ -171,9 +264,12 @@ class CourseSessionAPITestCase(APITestCase):
             },
             format="json",
         )
-        created_by = response.data.get("created_by")
         self.assertEqual(response.status_code, 201)
-        self.assertEqual(created_by, self.admin.id)
+        self.assertNotIn("created_by", response.data)
+        self.assertEqual(
+            models.CourseSession.objects.get(pk=response.data["id"]).created_by,
+            self.admin,
+        )
 
     def test_logged_in_admin_course_session_create_with_assignments(self):
         self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
@@ -872,18 +968,21 @@ class CourseSessionAPITestCase(APITestCase):
         self.courseSession.refresh_from_db()
         self.assertFalse(self.courseSession.is_active)
 
-    def test_unauthenticated_user_cannot_create_course_session(self):
-        """Test that unauthenticated users get an error when trying to create a course session"""
+    def test_anonymous_cannot_create_course_session(self):
+        """Anonymous creation must return 403 without saving a course session."""
+        session_count = models.CourseSession.objects.count()
         response = self.client.post(
             reverse("kolibri:core:coursesession-list"),
             {
                 "active": True,
                 "collection": self.classroom.id,
                 "course": self.course.id,
+                "created_by": self.coach.id,
             },
             format="json",
         )
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(models.CourseSession.objects.count(), session_count)
 
     def test_unauthenticated_user_cannot_update_course_session(self):
         """Test that unauthenticated users get an error when trying to update a course session"""
@@ -994,13 +1093,14 @@ class CourseSessionAPITestCase(APITestCase):
             "active",
             "collection",
             "classroom",
-            "created_by",
             "date_created",
             "assignments",
             "missing_resource",
             "learner_ids",
         ):
             self.assertIn(field, cs, msg=f"Missing field: {field}")
+
+        self.assertNotIn("created_by", cs)
 
         # 'is_active' must not appear — should be renamed to 'active'
         self.assertNotIn("is_active", cs)
@@ -1223,6 +1323,31 @@ class CourseSessionProgressAPITestCase(APITestCase):
         self.assertEqual(progress["started"], 1)
         self.assertEqual(progress["notStarted"], 0)
         self.assertEqual(progress["total"], 2)
+
+    def test_active_test_progress_with_more_learners_than_variable_limit(self):
+        limit = 40
+        for i in range(limit - 1):
+            self.classroom.add_member(
+                FacilityUser.objects.create(username=f"l{i}", facility=self.facility)
+            )
+        self._create_test_assignment(TestType.Pre, closed=False)
+        synthetic_cid = get_synthetic_content_id(
+            str(self.course_session.id), str(self.unit.id), TestType.Pre
+        )
+        self._make_learner_log(self.learner1, synthetic_cid, True)
+
+        lower_sqlite_variable_limit(self, limit)
+        data = self._get_session_data()
+
+        self.assertEqual(
+            data["test_learner_progress"],
+            {
+                "completed": 1,
+                "started": 0,
+                "notStarted": limit,
+                "total": limit + 1,
+            },
+        )
 
     def test_log_without_pre_post_test_criterion_not_counted(self):
         self._create_test_assignment(TestType.Pre, closed=False)

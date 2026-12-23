@@ -6,6 +6,7 @@ from django.test import override_settings
 from django.urls import reverse
 from django.utils.timezone import now
 from le_utils.constants import content_kinds
+from parameterized import parameterized
 from rest_framework import status
 
 from kolibri.core import error_constants
@@ -15,17 +16,23 @@ from kolibri.core.auth.models import Facility
 from kolibri.core.auth.models import FacilityUser
 from kolibri.core.auth.models import LearnerGroup
 from kolibri.core.auth.models import Membership
+from kolibri.core.auth.test.helpers import AdHocLearnersAPITestMixin
 from kolibri.core.auth.test.helpers import create_collections_outside_classroom
 from kolibri.core.auth.test.helpers import create_superuser
 from kolibri.core.auth.test.helpers import KolibriAPITestCase as APITestCase
 from kolibri.core.auth.test.helpers import provision_device
+from kolibri.core.content.models import ContentNode
+from kolibri.core.content.models import File
+from kolibri.core.content.models import LocalFile
 from kolibri.core.exams.constants import MAX_QUESTIONS_PER_QUIZ_SECTION
 from kolibri.core.logger.models import ContentSummaryLog
 from kolibri.core.logger.models import MasteryLog
+from kolibri.core.test.helpers import lower_sqlite_variable_limit
 
 from .. import models
 
 DUMMY_PASSWORD = "password"
+VARIABLE_LIMIT = 40
 
 
 def raise_integrity_error(sender, **kwargs):
@@ -572,6 +579,33 @@ class BaseExamTest:
         )
         self.assertEqual(response.status_code, 200)
 
+    def test_quiz_size_with_more_exercises_than_variable_limit(self):
+        node = ContentNode.objects.create(
+            id=uuid.uuid4().hex,
+            channel_id=uuid.uuid4().hex,
+            content_id=uuid.uuid4().hex,
+            title="node",
+            available=True,
+        )
+        local_file = LocalFile.objects.create(
+            id=uuid.uuid4().hex, file_size=1000, extension="mp4", available=True
+        )
+        File.objects.create(
+            id=uuid.uuid4().hex, local_file=local_file, contentnode=node
+        )
+        questions = self.make_basic_questions(VARIABLE_LIMIT + 1)
+        questions[0]["exercise_id"] = node.id
+        self.exam.question_sources[0]["questions"] = questions
+        self.exam.save()
+        self.login_as_admin()
+
+        lower_sqlite_variable_limit(self, VARIABLE_LIMIT)
+        response = self.client.get(
+            reverse("kolibri:core:exam-size"), {"collection": self.classroom.id}
+        )
+
+        self.assertEqual(response.data, [{self.exam.id: 1000}])
+
     def test_quiz_section_with_no_question_succeds(self):
         self.login_as_admin()
         exam = self.make_basic_exam()
@@ -624,13 +658,14 @@ class BaseExamTest:
             "seed",
             "collection",
             "question_count",
-            "creator",
             "data_model_version",
             "learners_see_fixed_order",
             "instant_report_visibility",
             "date_created",
         ]:
             self.assertIn(field, response.data)
+
+        self.assertNotIn("creator", response.data)
 
     def test_anonymous_user_retrieve_exam_not_found(self):
         response = self.get_exam_detail(self.exam.id)
@@ -667,18 +702,47 @@ class BaseExamTest:
         self.assertEqual(response.data["id"], self.exam.id)
 
     def test_classroom_coach_can_create_exam(self):
-        self.login_as(self.create_classroom_coach())
-        response = self.post_new_exam(self.make_basic_exam())
+        coach = self.create_classroom_coach()
+        self.login_as(coach)
+        payload = self.make_basic_exam()
+        payload["creator"] = self.admin.id
+        response = self.post_new_exam(payload)
         self.assertEqual(response.status_code, 201)
         self.assertEqual(response.data["title"], "Exam")
         self.assertExamExists(id=response.data["id"])
+        self.assertEqual(
+            self.class_object.objects.get(pk=response.data["id"]).creator, coach
+        )
+        self.assertNotIn("creator", response.data)
 
-    def test_classroom_coach_can_update_exam(self):
-        self.login_as(self.create_classroom_coach())
-        response = self.patch_updated_exam(self.exam.id, {"title": "coach title"})
-        self.assertEqual(response.status_code, 200)
+    @parameterized.expand([("patch",), ("put",)])
+    def test_classroom_coach_can_update_exam(self, method):
+        creator = self.create_classroom_coach()
+        self.exam.creator = creator
+        self.exam.save()
+        other_coach = self.create_user("other_coach")
+        self.classroom.add_coach(other_coach)
+        self.login_as(other_coach)
+        response = getattr(self.client, method)(
+            reverse("kolibri:core:exam-detail", kwargs={"pk": self.exam.id}),
+            {
+                "title": "coach title",
+                "collection": self.classroom.id,
+                "assignments": [],
+                "draft": self.draft,
+                "creator": other_coach.id,
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(response.data["title"], "coach title")
         self.assertExamExists(id=self.exam.id, title="coach title")
+        self.exam.refresh_from_db()
+        self.assertEqual(self.exam.creator, creator)
+
+    def test_anonymous_cannot_create_exam(self):
+        response = self.post_new_exam(self.make_basic_exam())
+        self.assertEqual(response.status_code, 403)
 
     def test_post_exam_v2_model_fails(self):
         self.login_as_admin()
@@ -768,8 +832,60 @@ class BaseExamTest:
         self.assertExamExists(id=self.exam.id, instant_report_visibility=False)
 
 
-class ExamAPITestCase(BaseExamTest, APITestCase):
+class ExamAPITestCase(AdHocLearnersAPITestMixin, BaseExamTest, APITestCase):
     class_object = models.Exam
+    assignment_model = models.ExamAssignment
+    parent_field = "exam"
+    detail_url_name = "kolibri:core:exam-detail"
+
+    @property
+    def adhoc_item(self):
+        return self.exam
+
+    @parameterized.expand(
+        [
+            (method, individual)
+            for method in ("patch", "put")
+            for individual in (False, True)
+        ]
+    )
+    def test_second_coach_authors_new_assignments(self, method, individual):
+        coach = self.create_classroom_coach()
+        other_coach = self.create_user("other_coach")
+        self.classroom.add_coach(other_coach)
+        learner = self.create_classroom_learner()
+        group = LearnerGroup.objects.create(name="Group", parent=self.classroom)
+        self.login_as(coach)
+        payload = self.make_basic_exam()
+        payload.update(
+            assignments=[self.classroom.id],
+            learner_ids=[learner.id] if individual else [],
+        )
+        response = self.post_new_exam(payload)
+        self.assertEqual(response.status_code, 201, response.data)
+        exam = models.Exam.objects.get(pk=response.data["id"])
+        original_ids = list(exam.assignments.values_list("id", flat=True))
+        self.assertEqual(len(original_ids), 2 if individual else 1)
+        for assignment in exam.assignments.all():
+            self.assertEqual(assignment.assigned_by, coach)
+
+        self.login_as(other_coach)
+        payload.pop("question_sources")
+        payload.update(
+            assignments=[self.classroom.id, group.id], learner_ids=[learner.id]
+        )
+        response = getattr(self.client, method)(
+            reverse("kolibri:core:exam-detail", kwargs={"pk": exam.id}),
+            payload,
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        exam.refresh_from_db()
+        self.assertEqual(exam.creator, coach)
+        self.assertEqual(exam.assignments.count(), 3)
+        for assignment in exam.assignments.all():
+            expected_author = coach if assignment.id in original_ids else other_coach
+            self.assertEqual(assignment.assigned_by, expected_author)
 
     @override_settings(DEBUG=True)
     def test_retrieve_serializes_section_missing_optional_fields(self):
@@ -1114,6 +1230,8 @@ class ExamAPITestCase(BaseExamTest, APITestCase):
         self.assertEqual(response.status_code, 201)
         return response.data["id"]
 
+    post_item_for_learners = post_exam_for_learners
+
     def test_update_adds_learner_to_existing_adhoc_group(self):
         learner_a = self.create_classroom_learner("a")
         learner_b = self.create_classroom_learner("b")
@@ -1191,13 +1309,38 @@ class ExamDraftAPITestCase(BaseExamTest, APITestCase):
         response = self.get_exam_detail(self.exam.id)
         self.assertEqual(response.status_code, 404)
 
-    def test_classroom_coach_can_publish_draft(self):
-        self.login_as(self.create_classroom_coach())
-        response = self.patch_updated_exam(self.exam.id, {"draft": False})
+    @parameterized.expand([("patch",), ("put",)])
+    def test_classroom_coach_can_publish_draft(self, method):
+        creator = self.create_classroom_coach()
+        learner = self.create_classroom_learner()
+        self.exam.creator = creator
+        self.exam.assignments = [self.classroom.id]
+        self.exam.learner_ids = [learner.id]
+        self.exam.save()
+        other_coach = self.create_user("publishing_coach")
+        self.classroom.add_coach(other_coach)
+        self.login_as(other_coach)
+        payload = {"draft": False, "creator": other_coach.id}
+        if method == "put":
+            payload.update(
+                title=self.exam.title,
+                collection=self.classroom.id,
+                assignments=[self.classroom.id],
+            )
+        response = getattr(self.client, method)(
+            reverse("kolibri:core:exam-detail", kwargs={"pk": self.exam.id}),
+            payload,
+            format="json",
+        )
         self.assertEqual(response.status_code, 200)
         self.assertFalse(response.data["draft"])
         self.assertExamNotExist(id=self.exam.id)
         self.assertTrue(models.Exam.objects.filter(id=response.data["id"]).exists())
+        exam = models.Exam.objects.get(pk=response.data["id"])
+        self.assertEqual(exam.creator, creator)
+        self.assertEqual(exam.assignments.count(), 2)
+        for assignment in exam.assignments.all():
+            self.assertEqual(assignment.assigned_by, other_coach)
 
     def test_classroom_coach_publish_draft_drops_stored_other_classroom_assignment(
         self,
@@ -1337,6 +1480,58 @@ class ExamDraftAPITestCase(BaseExamTest, APITestCase):
         response = self.patch_updated_exam(self.exam.id, {"draft": False})
         self.assertEqual(response.status_code, 200)
         super().assertLearnerAssignments(response.data["id"], member)
+
+    def test_publish_draft_storing_more_learners_than_variable_limit(self):
+        # Django's bulk_create fills statements of 999 variables on SQLite.
+        member = self.create_classroom_learner()
+        self.exam.learner_ids = [
+            member.id,
+            *(uuid.uuid4().hex for _ in range(VARIABLE_LIMIT)),
+        ]
+        self.exam.save()
+        self.login_as_admin()
+
+        lower_sqlite_variable_limit(self, VARIABLE_LIMIT)
+        response = self.patch_updated_exam(self.exam.id, {"draft": False})
+
+        self.assertEqual(response.status_code, 200)
+        super().assertLearnerAssignments(response.data["id"], member)
+
+    def test_list_drafts_storing_more_learners_than_variable_limit(self):
+        learner_ids = [
+            self.create_classroom_learner(f"l{i}").id for i in range(VARIABLE_LIMIT + 1)
+        ]
+        self.exam.learner_ids = learner_ids
+        self.exam.save()
+        self.login_as_admin()
+
+        lower_sqlite_variable_limit(self, VARIABLE_LIMIT)
+        response = self.client.get(reverse("kolibri:core:exam-list"))
+
+        self.assertEqual([item["learner_ids"] for item in response.data], [learner_ids])
+
+    def test_list_drafts_in_more_classes_than_variable_limit(self):
+        learner = self.create_classroom_learner()
+        self.exam.learner_ids = [learner.id]
+        self.exam.save()
+        for i in range(VARIABLE_LIMIT):
+            models.DraftExam.objects.create(
+                title=f"draft{i}",
+                collection=Classroom.objects.create(
+                    name=f"class{i}", parent=self.facility
+                ),
+                creator=self.admin,
+            )
+        self.login_as_admin()
+
+        lower_sqlite_variable_limit(self, VARIABLE_LIMIT)
+        response = self.client.get(reverse("kolibri:core:exam-list"))
+
+        self.assertEqual(len(response.data), VARIABLE_LIMIT + 1)
+        learner_ids_by_draft = {
+            item["id"]: item["learner_ids"] for item in response.data
+        }
+        self.assertEqual(learner_ids_by_draft[self.exam.id], [learner.id])
 
     def test_retrieve_draft_lists_only_stored_learners_in_class(self):
         member = self.create_classroom_learner()

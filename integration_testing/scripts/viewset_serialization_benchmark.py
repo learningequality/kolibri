@@ -542,13 +542,13 @@ def build_report(
 
 
 def write_report(report, path):
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         json.dump(report, f, indent=2, default=str)
         f.write("\n")
 
 
 def load_report(path):
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         report = json.load(f)
     if report.get("schema_version") != SCHEMA_VERSION:
         logger.warning(

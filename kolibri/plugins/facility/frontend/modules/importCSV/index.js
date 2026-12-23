@@ -7,6 +7,7 @@ function defaultState() {
   return {
     taskId: '',
     status: CSVImportStatuses.NOT_STARTED,
+    startFailed: false,
     deleteUsers: false,
     filename: '',
     overall_error: [],
@@ -58,10 +59,15 @@ export default {
     START_VALIDATE_USERS(state, payload) {
       state.status = CSVImportStatuses.VALIDATING;
       state.taskId = payload.id;
+      state.startFailed = false;
     },
     START_SAVE_USERS(state, payload) {
       state.status = CSVImportStatuses.SAVING;
       state.taskId = payload.id;
+      state.startFailed = false;
+    },
+    SET_START_FAILED(state, failed) {
+      state.startFailed = failed;
     },
     SET_DELETE_USERS(state, payload) {
       state.deleteUsers = payload;

@@ -1,11 +1,13 @@
-import { emptyWidgetsFunctional } from '@khanacademy/perseus-score';
+import { emptyWidgetsFunctional, scoreQuestion } from '@khanacademy/perseus-score';
+import fixtures from '../../../../../integration_testing/viewer_sandbox/frontend/__fixtures__/perseus';
 import { localizeNumericResponses, readUserInput } from '../numericResponses';
-import { scoreItem } from '../scoring';
-import makeItem from '../testUtils/makeItem';
+import { scoreItem, scoredWidgetIds } from '../scoring';
+import makeItem, { migrated, renderer } from '../testUtils/makeItem';
+import widgetSolver from '../widgetSolver';
 
 // KA content in Kolibri channels predominantly uses the legacy input-number
-// widget. perseus-core 39 migrates its options to the numeric-input shape at
-// parse, and perseus-score 8.12.26 scores input-number with the numeric-input
+// widget. perseus-core 42.5.1 migrates its options to the numeric-input shape at
+// parse, and perseus-score 10.0.1 scores input-number with the numeric-input
 // scorer, so these tests guard the scoring path our checkAnswer() actually exercises.
 function makeInputNumberItem(options = {}) {
   return makeItem({
@@ -67,6 +69,23 @@ function makeGroupItem(answer = {}) {
         content: '[[☃ numeric-input 1]]',
         images: {},
         widgets: numericInputWidgets(answer),
+      },
+    },
+  });
+}
+
+function makePartlyPlacedGroupItem() {
+  return makeItem({
+    'group 1': {
+      type: 'group',
+      graded: true,
+      options: {
+        content: '[[☃ numeric-input 1]]',
+        images: {},
+        widgets: {
+          ...numericInputWidgets(),
+          'numeric-input 2': numericInputWidgets()['numeric-input 1'],
+        },
       },
     },
   });
@@ -156,6 +175,45 @@ describe('scoreItem', () => {
       );
       expect(isCorrect(scoreItem(item.question, userInput, 'ar-EG'))).toBe(true);
     });
+  });
+});
+
+function makeOrdererItem() {
+  const options = [{ content: '1' }, { content: '2' }];
+  return makeItem({
+    'orderer 1': {
+      type: 'orderer',
+      graded: true,
+      options: {
+        options,
+        correctOptions: options,
+        otherOptions: [],
+        height: 'normal',
+        layout: 'horizontal',
+      },
+    },
+  });
+}
+
+describe('scoreItem matches perseus-score scoreQuestion in English', () => {
+  const questions = [
+    ...fixtures.map(({ title, item }) => [title, migrated(JSON.parse(item)).question]),
+    ['partly placed group', makePartlyPlacedGroupItem().question],
+  ];
+
+  it.each([
+    ...questions.map(([title, question]) => [
+      `solved ${title}`,
+      question,
+      widgetSolver('group', question),
+    ]),
+    ...questions.map(([title, question]) => [`unanswered ${title}`, question, {}]),
+    // perseus-score 10's orderer validator reports an empty order invalid; its scorer, 0 points.
+    ['empty orderer', makeOrdererItem().question, { 'orderer 1': { current: [] } }],
+  ])('for %s', (_, question, userInput) => {
+    const expected = scoreQuestion(question, userInput, 'en');
+    delete expected.widgetScores;
+    expect(scoreItem(question, userInput, 'en')).toEqual(expected);
   });
 });
 
@@ -294,4 +352,39 @@ describe('other typed responses read in the content language', () => {
     const id = `${type} 1`;
     expect(readUserInput({ [id]: typed }, { [id]: { type } }, 'fa')[id]).toEqual(saved);
   });
+});
+
+describe('scoredWidgetIds', () => {
+  const dropdown = { type: 'dropdown', options: { choices: [] } };
+
+  it('returns ids in content order, each once', () => {
+    const question = {
+      ...renderer({ 'dropdown 2': dropdown, 'dropdown 1': dropdown }),
+      content: '[[☃ dropdown 2]] [[☃ dropdown 1]] [[☃ dropdown 2]]',
+    };
+    expect(scoredWidgetIds(question)).toEqual(['dropdown 2', 'dropdown 1']);
+  });
+
+  it('leaves out a widget that the content does not reference', () => {
+    const question = { ...renderer({ 'dropdown 1': dropdown }), content: '' };
+    expect(scoredWidgetIds(question)).toEqual([]);
+  });
+
+  it('keeps only widgets perseus-score would score', () => {
+    const question = renderer({
+      'image 1': { type: 'image', options: {} },
+      'dropdown 1': { ...dropdown, static: true },
+      'dropdown 2': { ...dropdown, graded: false },
+      'group 1': { type: 'group', options: renderer({}) },
+      'deprecated-standin 1': { type: 'deprecated-standin', options: {} },
+    });
+    expect(scoredWidgetIds(question)).toEqual(['group 1']);
+  });
+
+  it.each([{ widgets: {} }, { content: '[[☃ dropdown 1]]' }, {}])(
+    'returns no ids for %j',
+    question => {
+      expect(scoredWidgetIds(question)).toEqual([]);
+    },
+  );
 });

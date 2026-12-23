@@ -57,6 +57,7 @@
         :showAppNavView="isAppContextAndTouchDevice"
         @toggleSideNav="navShown = !navShown"
         @shouldFocusFirstEl="findFirstEl()"
+        @shouldFocusMenuButton="focusMenuButton"
       />
     </transition>
   </div>
@@ -221,6 +222,11 @@
       findFirstEl() {
         this.$nextTick(() => {
           this.$refs.sideNav.focusFirstEl();
+        });
+      },
+      focusMenuButton() {
+        this.$nextTick(() => {
+          this.$refs.appBar.focusMenuButton();
         });
       },
       handleScroll() {

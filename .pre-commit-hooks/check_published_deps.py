@@ -38,7 +38,7 @@ def manifests():
     """Every package.json under packages/, keyed by its path."""
     result = {}
     for path in sorted(glob.glob(os.path.join("packages", "*", "package.json"))):
-        with open(path) as handle:
+        with open(path, encoding="utf-8") as handle:
             result[path] = json.load(handle)
     return result
 
@@ -63,7 +63,7 @@ def failures(packages):
                 if name in private:
                     yield path, f"lists '{name}' under {field}", name
         for source in source_files(os.path.dirname(path)):
-            with open(source) as handle:
+            with open(source, encoding="utf-8") as handle:
                 specifiers = {s for _, s in SPECIFIER.findall(handle.read())}
             for specifier in sorted(specifiers):
                 # webpack's `~` prefix, which the stylesheet imports use to reach a package.

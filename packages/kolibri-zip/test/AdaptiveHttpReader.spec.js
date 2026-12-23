@@ -656,7 +656,24 @@ describe('AdaptiveHttpReader', () => {
         maxFullLoadSize: TEST_MAX_SIZE,
       });
 
-      await expect(reader.init()).rejects.toThrow('HTTP error: 404');
+      await expect(reader.init()).rejects.toMatchObject({
+        message: 'HTTP error: 404',
+        status: 404,
+      });
+    });
+
+    it('throws the HTTP error for an error body under maxFullLoadSize: 0', async () => {
+      xhrMock.reset();
+      const requests = [];
+      xhrMock.get('missing.zip', (req, res) => {
+        requests.push(req.header('Range'));
+        return res.status(404).header('Content-Length', '9').body('Not Found');
+      });
+
+      const reader = new AdaptiveHttpReader('missing.zip', { maxFullLoadSize: 0 });
+
+      await expect(reader.init()).rejects.toMatchObject({ status: 404 });
+      expect(requests).toEqual([null]);
     });
 
     it('throws on network error', async () => {
@@ -703,7 +720,10 @@ describe('AdaptiveHttpReader', () => {
       expect(reader.useLazyMode).toBe(true);
 
       // Range request should fail
-      await expect(reader.readUint8Array(1000, 500)).rejects.toThrow('HTTP error: 500');
+      await expect(reader.readUint8Array(1000, 500)).rejects.toMatchObject({
+        message: 'HTTP error: 500',
+        status: 500,
+      });
     });
 
     it('throws on network error during range request', async () => {

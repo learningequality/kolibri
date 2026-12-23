@@ -89,13 +89,12 @@ base = [
     "semver==2.13.0",
     "django-redis-cache==3.0.1",
     "redis==3.5.3",
-    "html5lib==1.1",
     "zeroconf-py2compat==0.19.17",
     "Click==8.0.4",
     "colorama==0.4.6",
     "whitenoise==5.3.0",
     "idna==3.7",
-    "ifaddr==0.1.7",
+    "ifaddr==0.2.0",
     "importlib-metadata==4.8.3",
     "importlib_resources==5.4.0",
     "json-schema-validator==2.4.1",
@@ -131,7 +130,7 @@ docs = [
     "sphinx>=7,<8; python_version >= '3.9'",
     "sphinx-intl; python_version >= '3.9'",
     "sphinx-rtd-theme~=3.0; python_version >= '3.9'",
-    "sphinx-autobuild; python_version >= '3.9'",
+    "sphinx-autobuild; python_version >= '3.10'",
     "myst-parser; python_version >= '3.9'",
     "sphinx-notfound-page; python_version >= '3.9'",
     "sphinx-llm[gen]==1.1.0; python_version >= '3.9'",
@@ -179,7 +178,12 @@ exclude = [
 ]
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "C90", "T20", "I", "UP015", "UP024", "UP026", "UP031", "UP032", "UP034", "PIE", "C4", "RET", "FLY", "G", "LOG", "B", "RUF", "SIM", "DTZ", "PLC0415"]
+# PLW1514 is preview-only. explicit-preview-rules stops preview from selecting
+# other rule codes, but preview also applies its semantics to the stable rules
+# selected here, so a ruff bump can change what they flag.
+preview = true
+explicit-preview-rules = true
+select = ["E", "F", "W", "C90", "T20", "I", "UP015", "UP024", "UP026", "UP031", "UP032", "UP034", "PIE", "C4", "RET", "FLY", "G", "LOG", "B", "RUF", "SIM", "DTZ", "PLC0415", "PLW1514"]
 ignore = ["E203", "E721", "E741", "SIM105", "SIM108", "SIM117"]
 # Exclude migrations from linting (auto-generated code) but still format them
 exclude = ["kolibri/*/migrations/*"]

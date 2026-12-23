@@ -7,12 +7,14 @@ from rest_framework import decorators
 from rest_framework import serializers
 from rest_framework import status
 from rest_framework import viewsets
+from rest_framework.exceptions import NotFound
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 
 from kolibri.core.tasks.exceptions import JobNotFound
 from kolibri.core.tasks.exceptions import JobNotRestartable
 from kolibri.core.tasks.exceptions import JobRunning
+from kolibri.core.tasks.job import Job
 from kolibri.core.tasks.job import State
 from kolibri.core.tasks.main import job_storage
 from kolibri.core.tasks.registry import TaskRegistry
@@ -42,6 +44,11 @@ class TasksSerializer(serializers.Serializer):
 @method_decorator(csrf_protect, name="dispatch")
 class TasksViewSet(viewsets.GenericViewSet):
     serializer_class = TasksSerializer
+
+    def handle_exception(self, exc):
+        if isinstance(exc, JobNotFound):
+            exc = NotFound("Job not found")
+        return super().handle_exception(exc)
 
     def get_queryset(self):
         """
@@ -82,8 +89,7 @@ class TasksViewSet(viewsets.GenericViewSet):
 
         return validated_jobs
 
-    def _job_to_response(self, job):
-        orm_job = job_storage.get_orm_job(job_id=job.job_id)
+    def _job_to_response(self, job, orm_job):
         return {
             "status": job.state,
             "type": job.func,
@@ -127,20 +133,21 @@ class TasksViewSet(viewsets.GenericViewSet):
             repeating=request.query_params.get("repeating", None)
         )
 
-        all_jobs = job_storage.get_all_jobs(queue=queue, repeating=repeating)
+        all_orm_jobs = job_storage.filter_orm_jobs(queue=queue, repeating=repeating)
 
         jobs_response = []
-        for job in all_jobs:
+        for orm_job in all_orm_jobs:
+            job = Job.from_orm(orm_job)
             try:
                 registered_task = TaskRegistry[job.func]
                 registered_task.check_job_permissions(request.user, job, self)
-                jobs_response.append(self._job_to_response(job))
+                jobs_response.append(self._job_to_response(job, orm_job))
             except KeyError:
                 # Note: Temporarily including unregistered tasks until we complete
                 # our transition to the new tasks API.
                 # After completing transition to the new tasks API, we won't be
                 # including unregistered tasks to the response list.
-                jobs_response.append(self._job_to_response(job))
+                jobs_response.append(self._job_to_response(job, orm_job))
             except PermissionDenied:
                 # `request.user` do not have permission for this job hence
                 # we will NOT append this job to the list.
@@ -152,7 +159,7 @@ class TasksViewSet(viewsets.GenericViewSet):
         """
         Enqueues job based on `enqueue_args` arguments.
         """
-        if enqueue_args.get("enqueue_at"):
+        if "enqueue_at" in enqueue_args:
             return job_storage.enqueue_at(
                 enqueue_args["enqueue_at"],
                 job,
@@ -163,7 +170,7 @@ class TasksViewSet(viewsets.GenericViewSet):
                 retry_interval=enqueue_args.get("retry_interval", None),
                 max_retries=enqueue_args.get("max_retries", None),
             )
-        if enqueue_args.get("enqueue_in"):
+        if "enqueue_in" in enqueue_args:
             return job_storage.enqueue_in(
                 enqueue_args["enqueue_in"],
                 job,
@@ -214,8 +221,9 @@ class TasksViewSet(viewsets.GenericViewSet):
                 registered_task, job, enqueue_args
             )
 
+            orm_job = job_storage.get_orm_job(job_id)
             enqueued_jobs_response.append(
-                self._job_to_response(job_storage.get_job(job_id))
+                self._job_to_response(Job.from_orm(orm_job), orm_job)
             )
 
         if len(enqueued_jobs_response) == 1:
@@ -224,30 +232,30 @@ class TasksViewSet(viewsets.GenericViewSet):
         return Response(enqueued_jobs_response)
 
     def _get_job_for_pk(self, request, pk):
+        if not isinstance(pk, str):
+            raise JobNotFound
+        orm_job = job_storage.get_orm_job(job_id=pk)
+        job = Job.from_orm(orm_job)
         try:
-            if not isinstance(pk, str):
-                raise JobNotFound
-            job = job_storage.get_job(job_id=pk)
             registered_task = TaskRegistry[job.func]
             registered_task.check_job_permissions(request.user, job, self)
-        except JobNotFound as e:
-            raise Http404(f"Job with {pk} not found") from e
         except KeyError as e:
             raise Http404(
                 f"Job with {pk} found but '{job.func}' is not registered."
             ) from e
-        return job
+        return job, orm_job
 
     def retrieve(self, request, pk=None):
         """
         Retrieve a task by id only if `request.user` has permissions for it otherwise
         raises `PermissionDenied`.
         """
-        return Response(self._job_to_response(self._get_job_for_pk(request, pk)))
+        job, orm_job = self._get_job_for_pk(request, pk)
+        return Response(self._job_to_response(job, orm_job))
 
     def update(self, request, *args, **kwargs):
         pk = kwargs.get("pk")
-        job = self._get_job_for_pk(request, pk)
+        job, _ = self._get_job_for_pk(request, pk)
         # Don't pass partial to the serializer, as for simplicity, we want to
         # require a complete set of arguments for updating the enqueue_args.
         serializer = EnqueueArgsSerializer(data=request.data.pop("enqueue_args"))
@@ -265,7 +273,7 @@ class TasksViewSet(viewsets.GenericViewSet):
         """
         Delete a task.
         """
-        job_to_clear = self._get_job_for_pk(request, pk)
+        job_to_clear, _ = self._get_job_for_pk(request, pk)
 
         if job_to_clear.state == State.RUNNING:
             raise serializers.ValidationError(
@@ -286,7 +294,7 @@ class TasksViewSet(viewsets.GenericViewSet):
         Restarts a job with its job id given in the url parameter.
         """
 
-        job_to_restart = self._get_job_for_pk(request, pk)
+        job_to_restart, _ = self._get_job_for_pk(request, pk)
 
         try:
             restarted_job_id = job_storage.restart_job(job_id=job_to_restart.job_id)
@@ -295,9 +303,8 @@ class TasksViewSet(viewsets.GenericViewSet):
                 f"Cannot restart job with state: {job_to_restart.state}"
             ) from e
 
-        job_response = self._job_to_response(
-            job_storage.get_job(job_id=restarted_job_id)
-        )
+        orm_job = job_storage.get_orm_job(job_id=restarted_job_id)
+        job_response = self._job_to_response(Job.from_orm(orm_job), orm_job)
         return Response(job_response)
 
     @decorators.action(methods=["post"], detail=True)
@@ -305,7 +312,7 @@ class TasksViewSet(viewsets.GenericViewSet):
         """
         Cancel a task with its job id given in the url parameter.
         """
-        job_to_cancel = self._get_job_for_pk(request, pk)
+        job_to_cancel, _ = self._get_job_for_pk(request, pk)
 
         if not job_to_cancel.cancellable:
             raise serializers.ValidationError(
@@ -321,7 +328,7 @@ class TasksViewSet(viewsets.GenericViewSet):
         """
         Delete a task that has succeeded, failed, or been cancelled.
         """
-        job_to_clear = self._get_job_for_pk(request, pk)
+        job_to_clear, _ = self._get_job_for_pk(request, pk)
 
         if job_to_clear.state not in State.FINISHED_STATES:
             raise serializers.ValidationError(

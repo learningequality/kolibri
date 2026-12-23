@@ -107,7 +107,7 @@ async function generateAssetComment(github, context) {
   }
 
   const screenshotArtifact = artifacts.find(
-    (artifact) => artifact.name === 'smoke_test_screenshot' && !artifact.expired
+    (artifact) => artifact.name === 'smoke_test_screenshot.png' && !artifact.expired
   )
   if (screenshotArtifact) {
     const screenshotUrl = `${repoHtmlUrl}/suites/${checkSuiteNumber}/artifacts/${screenshotArtifact.id.toString()}`

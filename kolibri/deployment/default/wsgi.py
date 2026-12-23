@@ -34,7 +34,7 @@ def generate_wsgi_application():
 
     # Must be imported after get_wsgi_application is called
     # as this depends on the NetworkClient (which depends on Django models)
-    from kolibri.utils.kolibri_whitenoise import DynamicWhiteNoise  # noqa: PLC0415
+    from kolibri.utils.kolibri_whitenoise.dynamic_whitenoise import DynamicWhiteNoise  # noqa: PLC0415
 
     # Mount static files
     return DynamicWhiteNoise(
@@ -44,6 +44,7 @@ def generate_wsgi_application():
             (base_content_path, content_dir) for content_dir in content_dirs
         ]
         + [(settings.MEDIA_URL, settings.MEDIA_ROOT)],
+        dynamic_cache_size=conf.OPTIONS["Cache"]["CACHE_MAX_ENTRIES"],
     )
 
 

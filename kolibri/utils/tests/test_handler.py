@@ -103,7 +103,7 @@ class KolibriTimedRotatingFileHandlerTestCase(TestCase):
             handler.emit(make_record("written anyway"))
         handler.flush()
 
-        with open(log_file) as f:
+        with open(log_file, encoding="utf-8") as f:
             self.assertIn("written anyway", f.read())
 
     def test_rollover_merges_into_an_archive_file_for_the_same_date(self):
@@ -118,9 +118,13 @@ class KolibriTimedRotatingFileHandlerTestCase(TestCase):
         log_dir = os.path.dirname(log_file)
         archive_dir = os.path.join(log_dir, "archive")
         os.makedirs(archive_dir)
-        with open(os.path.join(archive_dir, "kolibri-2026-10-21.txt"), "w") as f:
+        with open(
+            os.path.join(archive_dir, "kolibri-2026-10-21.txt"), "w", encoding="utf-8"
+        ) as f:
             f.write("archived first\n")
-        with open(os.path.join(log_dir, "kolibri.txt.2026-10-21"), "w") as f:
+        with open(
+            os.path.join(log_dir, "kolibri.txt.2026-10-21"), "w", encoding="utf-8"
+        ) as f:
             f.write("rotated again\n")
 
         with patch("os.rename", side_effect=windows_rename):
@@ -128,9 +132,11 @@ class KolibriTimedRotatingFileHandlerTestCase(TestCase):
         handler.flush()
 
         self.assertEqual(sorted(os.listdir(log_dir)), ["archive", "kolibri.txt"])
-        with open(os.path.join(archive_dir, "kolibri-2026-10-21.txt")) as f:
+        with open(
+            os.path.join(archive_dir, "kolibri-2026-10-21.txt"), encoding="utf-8"
+        ) as f:
             self.assertEqual(f.read(), "archived first\nrotated again\n")
-        with open(log_file) as f:
+        with open(log_file, encoding="utf-8") as f:
             self.assertIn("after rollover", f.read())
 
     def test_a_rotated_file_another_process_holds_open_is_archived_once(self):
@@ -138,12 +144,16 @@ class KolibriTimedRotatingFileHandlerTestCase(TestCase):
         log_dir = os.path.dirname(log_file)
         archive_dir = os.path.join(log_dir, "archive")
         os.makedirs(archive_dir)
-        with open(os.path.join(archive_dir, "kolibri-2026-10-21.txt"), "w") as f:
+        with open(
+            os.path.join(archive_dir, "kolibri-2026-10-21.txt"), "w", encoding="utf-8"
+        ) as f:
             f.write("archived first\n")
         held_open = os.path.join(log_dir, "kolibri.txt.2026-10-21")
-        with open(held_open, "w") as f:
+        with open(held_open, "w", encoding="utf-8") as f:
             f.write("rotated again\n")
-        with open(os.path.join(log_dir, "kolibri.txt.2026-10-22"), "w") as f:
+        with open(
+            os.path.join(log_dir, "kolibri.txt.2026-10-22"), "w", encoding="utf-8"
+        ) as f:
             f.write("next day\n")
 
         def refuse_held_open(real):
@@ -158,17 +168,21 @@ class KolibriTimedRotatingFileHandlerTestCase(TestCase):
             "os.rename", refuse_held_open(os.rename)
         ), patch("os.replace", refuse_held_open(os.replace)):
             handler.emit(make_record("while held open"))
-        with open(os.path.join(archive_dir, "kolibri-2026-10-22.txt")) as f:
+        with open(
+            os.path.join(archive_dir, "kolibri-2026-10-22.txt"), encoding="utf-8"
+        ) as f:
             self.assertEqual(f.read(), "next day\n")
         handler.rolloverAt = time() - 1
         handler.emit(make_record("after release"))
 
-        with open(os.path.join(archive_dir, "kolibri-2026-10-21.txt")) as f:
+        with open(
+            os.path.join(archive_dir, "kolibri-2026-10-21.txt"), encoding="utf-8"
+        ) as f:
             self.assertEqual(f.read(), "archived first\nrotated again\n")
 
     def test_file_rotated_by_another_process_is_not_rotated_again(self):
         handler, log_file = self._handler_due_for_rollover()
-        with open(log_file, "w") as f:
+        with open(log_file, "w", encoding="utf-8") as f:
             f.write("before rollover\n")
         other_process = KolibriTimedRotatingFileHandler(log_file, when="M")
         self.addCleanup(other_process.close)
@@ -181,9 +195,9 @@ class KolibriTimedRotatingFileHandlerTestCase(TestCase):
 
         archive_dir = os.path.join(os.path.dirname(log_file), "archive")
         (archived,) = os.listdir(archive_dir)
-        with open(os.path.join(archive_dir, archived)) as f:
+        with open(os.path.join(archive_dir, archived), encoding="utf-8") as f:
             self.assertEqual(f.read(), "before rollover\n")
-        with open(log_file) as f:
+        with open(log_file, encoding="utf-8") as f:
             self.assertEqual(f.read(), "other process\nthis process\n")
 
     def test_a_deleted_log_file_is_recreated_without_a_rollover(self):
@@ -193,7 +207,7 @@ class KolibriTimedRotatingFileHandlerTestCase(TestCase):
         handler.emit(make_record("after deletion"))
         handler.flush()
 
-        with open(log_file) as f:
+        with open(log_file, encoding="utf-8") as f:
             self.assertEqual(f.read(), "after deletion\n")
         self.assertFalse(
             os.path.exists(os.path.join(os.path.dirname(log_file), "archive"))

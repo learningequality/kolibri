@@ -13,6 +13,7 @@ from unittest import mock
 
 import pytz
 from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APITestCase
@@ -88,6 +89,22 @@ class ContentSummaryLogCSVExportTestCase(APITestCase):
                 log_type="summary", facility=self.facility.id
             ).exists()
         )
+
+    def test_csv_write_error_hides_os_error(self):
+        filepath = os.path.join(tempfile.mkdtemp(), "missing", "summary.csv")
+        with self.assertRaises(CommandError) as error, self.assertLogs(
+            "kolibri.core.logger.management.commands.exportlogs", "ERROR"
+        ) as logs:
+            call_command(
+                "exportlogs",
+                output_file=filepath,
+                log_type="summary",
+                overwrite=True,
+                start_date=self.start_date,
+                end_date=self.end_date,
+            )
+        self.assertEqual(str(error.exception), "Error trying to write csv file")
+        self.assertIsInstance(logs.records[0].exc_info[1], OSError)
 
     def test_csv_download_deleted_content(self):
         expected_count = ContentSummaryLog.objects.count()

@@ -34,14 +34,6 @@
           />
 
           <UiAlert
-            v-if="status !== ''"
-            type="error"
-            :dismissible="false"
-          >
-            {{ $tr('problemFetchingChannel') }}
-          </UiAlert>
-
-          <UiAlert
             v-if="contentTransferError"
             type="error"
             :dismissible="false"
@@ -354,10 +346,6 @@
       pageLoadError: {
         message: 'There was a problem loading this page…',
         context: 'Generic load error which may display if there is a problem retrieving channels.',
-      },
-      problemFetchingChannel: {
-        message: 'There was a problem getting the resources of this channel',
-        context: 'Error during channel import.',
       },
       problemTransferringContents: {
         message: 'There was a problem transferring the selected resources',

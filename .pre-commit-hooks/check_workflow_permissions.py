@@ -119,7 +119,7 @@ def load_workflows():
     workflows = {}
     for pattern in WORKFLOW_GLOBS:
         for path in glob.glob(pattern):
-            with open(path) as handle:
+            with open(path, encoding="utf-8") as handle:
                 workflows[path] = yaml.safe_load(handle) or {}
     return workflows
 

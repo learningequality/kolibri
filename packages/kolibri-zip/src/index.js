@@ -21,7 +21,9 @@ const MIMETYPE_OVERRIDES = {
 function supportsDeflateRawStreams() {
   // Chromium 80–102 ship both streams without 'deflate-raw' (added in 103).
   try {
+    // eslint-disable-next-line compat/compat
     new CompressionStream('deflate-raw');
+    // eslint-disable-next-line compat/compat
     new DecompressionStream('deflate-raw');
     return true;
   } catch {
@@ -340,6 +342,16 @@ export default class ZipFile {
     return files;
   }
 
+  async filenames() {
+    await this._fileLoadingPromise;
+    if (this._loadingError) {
+      throw this._loadingError;
+    }
+    return Object.values(this._entryMap)
+      .filter(entry => !entry.directory)
+      .map(entry => entry.filename);
+  }
+
   /**
    * Extract a single file by exact path.
    * @param {string} filename - Full path within the ZIP (e.g. 'assets/style.css')
@@ -390,6 +402,16 @@ export default class ZipFile {
       throw this._loadingError;
     }
     return this._getFiles(entry => entry.filename.endsWith(extension));
+  }
+
+  async getFileNames() {
+    await this._fileLoadingPromise;
+
+    if (this._loadingError) {
+      throw this._loadingError;
+    }
+
+    return Object.keys(this._entryMap);
   }
 
   /**

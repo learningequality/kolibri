@@ -4,6 +4,7 @@ from datetime import timedelta
 import pytz
 from django.urls import reverse
 from django.utils.timezone import now
+from parameterized import parameterized
 from rest_framework.test import APITestCase
 
 from kolibri.core.attendance.models import AttendanceRecord
@@ -14,6 +15,7 @@ from kolibri.core.auth.models import FacilityUser
 from kolibri.core.auth.models import Membership
 from kolibri.core.auth.test.helpers import DUMMY_PASSWORD
 from kolibri.core.auth.test.helpers import provision_device
+from kolibri.core.test.helpers import lower_sqlite_variable_limit
 
 
 def _session_list_url():
@@ -205,6 +207,7 @@ class AttendanceSessionAPITestCase(APITestCase):
         self.assertEqual(response.status_code, 201)
         session = AttendanceSession.objects.latest("date_created")
         self.assertEqual(session.created_by, self.coach)
+        self.assertNotIn("created_by", response.data)
 
     def test_create_session_creates_nested_records(self):
         self._login(self.coach)
@@ -278,6 +281,32 @@ class AttendanceSessionAPITestCase(APITestCase):
         self.assertEqual(response.status_code, 404)
 
     # ---- UPDATE (PUT/PATCH) ----
+
+    @parameterized.expand([("patch",), ("put",)])
+    def test_second_coach_preserves_creator_when_recording_attendance(self, method):
+        session = self._create_session()
+        other_coach = FacilityUser.objects.create(
+            username="other_coach", facility=self.facility
+        )
+        self.classroom.add_coach(other_coach)
+        self.client.force_authenticate(other_coach)
+        response = getattr(self.client, method)(
+            _session_detail_url(session.id),
+            {
+                "collection": self.classroom.id,
+                "created_by": other_coach.id,
+                "attendance_records": [{"user": self.learner.id, "present": True}],
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        session.refresh_from_db()
+        self.assertEqual(session.created_by, self.coach)
+        self.assertTrue(
+            AttendanceRecord.objects.get(
+                attendance_session=session, user=self.learner
+            ).present
+        )
 
     def test_coach_can_update_session_and_upsert_records(self):
         session = self._create_session()
@@ -680,6 +709,44 @@ class AttendanceRecordAPITestCase(APITestCase):
             AttendanceRecord.objects.get(
                 attendance_session=session, user=self.learner2
             ).present
+        )
+
+    def test_bulk_update_of_more_learners_than_variable_limit(self):
+        limit = 40
+        session = self._create_session()
+        learners = [
+            FacilityUser.objects.create(username=f"rec_{i}", facility=self.facility)
+            for i in range(limit + 1)
+        ]
+        for learner in learners:
+            AttendanceRecord.objects.create(
+                attendance_session=session, user=learner, present=False
+            )
+        learners.append(self.learner1)
+        self._login(self.coach)
+
+        lower_sqlite_variable_limit(self, limit)
+        response = self.client.post(
+            _record_bulk_update_url(),
+            {
+                "attendance_session": session.id,
+                "records": [
+                    {"user": learner.id, "present": True} for learner in learners
+                ],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        expected = [(learner.id, True) for learner in learners]
+        self.assertCountEqual(
+            [(record["user"], record["present"]) for record in response.data], expected
+        )
+        self.assertCountEqual(
+            AttendanceRecord.objects.filter(attendance_session=session).values_list(
+                "user_id", "present"
+            ),
+            expected,
         )
 
     def test_bulk_update_moves_session_date_modified_forward(self):

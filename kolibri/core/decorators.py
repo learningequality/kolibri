@@ -12,8 +12,11 @@ import time
 from copy import deepcopy
 from io import BytesIO
 
+from csp.decorators import csp_replace
+from django.conf import settings
 from django.core.handlers.wsgi import WSGIRequest
 from django.db import connections
+from django.http.request import split_domain_port
 from django.urls import get_resolver
 from django.urls import reverse
 from django.urls import URLResolver
@@ -399,6 +402,12 @@ class _CachedBody:
         self._dispatch = view_class.dispatch
 
     def __call__(self, view, request, *args, **kwargs):
+        # Only safe methods are served from the cache. The view's own dispatch
+        # answers any other method, so one it does not allow still gets a 405.
+        if request.method not in ("GET", "HEAD"):
+            response = self._dispatch(view, request, *args, **kwargs)
+            add_never_cache_headers(response)
+            return response
         # Drop the session so the session middleware does not add Vary: Cookie,
         # which would split the cache per user.
         del request.session
@@ -531,6 +540,23 @@ def cache_no_user_data(view_class):
     view_class.dispatch = dispatch
     # Marks the class as opted in, for the resolver walk in _cached_view_targets.
     view_class._cache_no_user_data = True
+    return view_class
+
+
+def connect_to_other_ports_of_request_host(view_class):
+    """
+    CSP's 'self' cannot name another port of the same host.
+    """
+    connect_src = getattr(settings, "CSP_CONNECT_SRC", settings.CSP_DEFAULT_SRC)
+    view_dispatch = view_class.dispatch
+
+    @functools.wraps(view_dispatch)
+    def dispatch(self, request, *args, **kwargs):
+        host, _ = split_domain_port(request.get_host())
+        allow_host = csp_replace(CONNECT_SRC=(*connect_src, f"http://{host}:*"))
+        return allow_host(view_dispatch)(self, request, *args, **kwargs)
+
+    view_class.dispatch = dispatch
     return view_class
 
 

@@ -367,7 +367,7 @@ def _gen_full_css_modern(lang_info):
     temp_path = os.path.join(OUTPUT_PATH, original_filename + ".tmp")
 
     # Write to temporary file
-    with open(temp_path, "w") as f:
+    with open(temp_path, "w", encoding="utf-8") as f:
         f.write(CSS_HEADER)
         f.write("".join(font_faces))
 
@@ -389,7 +389,7 @@ def _gen_full_css_basic(lang_info):
     temp_path = os.path.join(OUTPUT_PATH, original_filename + ".tmp")
 
     # Write to temporary file
-    with open(temp_path, "w") as f:
+    with open(temp_path, "w", encoding="utf-8") as f:
         f.write(CSS_HEADER)
         default_font = lang_info[utils.KEY_DEFAULT_FONT]
         for weight in noto_source.WEIGHTS:
@@ -522,7 +522,7 @@ def _generate_inline_font_css(name, font_family):
     temp_path = os.path.join(OUTPUT_PATH, original_filename + ".tmp")
 
     # Write to temporary file
-    with open(temp_path, "w") as f:
+    with open(temp_path, "w", encoding="utf-8") as f:
         f.write(CSS_HEADER)
         for weight in noto_source.WEIGHTS:
             font_path = _woff_font_path(name, weight)

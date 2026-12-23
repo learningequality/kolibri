@@ -1,5 +1,4 @@
-import { getWidgetIdsFromContent } from '@khanacademy/perseus-core';
-import { isWidgetScoreable } from '@khanacademy/perseus-score';
+import { scoredWidgetIds } from '../scoring';
 import categorizer from './categorizer';
 import dropdown from './dropdown';
 import expression from './expression';
@@ -19,7 +18,6 @@ import table from './table';
 
 const widgetSolvers = {
   categorizer,
-  'deprecated-standin': () => ({}),
   dropdown,
   expression,
   grapher,
@@ -45,11 +43,10 @@ function widgetSolver(type, rubric) {
   return widgetSolvers[type](rubric);
 }
 
-function solveWidgets({ content, widgets }) {
+function solveWidgets(renderer) {
+  const { widgets } = renderer;
   return Object.fromEntries(
-    getWidgetIdsFromContent(content)
-      .filter(id => isWidgetScoreable(widgets[id]))
-      .map(id => [id, widgetSolver(widgets[id].type, widgets[id].options)]),
+    scoredWidgetIds(renderer).map(id => [id, widgetSolver(widgets[id].type, widgets[id].options)]),
   );
 }
 

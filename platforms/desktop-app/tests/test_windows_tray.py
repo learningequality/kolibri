@@ -1,12 +1,19 @@
 import ctypes
+import os
 import time
 import unittest
+from unittest.mock import call
 from unittest.mock import MagicMock
 from unittest.mock import patch
 
 from windows_stubs import application
+from windows_stubs import single_instance_checker
+from windows_stubs import starting_app
 from windows_stubs import taskbar_icon
 from windows_stubs import wx
+from wx import html2
+
+from kolibri_app.webview_location import LastPage
 
 KOLIBRI_URL = "http://localhost:8080/app/api/initialize/token"
 TASKBAR_CREATED = 0xC123
@@ -105,6 +112,7 @@ def _app(**attributes):
     app.windows = []
     app.kolibri_url = None
     app.tray_only = True
+    app.last_page = LastPage(os.devnull)
     for name, value in attributes.items():
         setattr(app, name, value)
     return app
@@ -120,15 +128,9 @@ class TestRelaunch(_ShellTestCase):
 
     def test_relaunching_opens_the_kolibri_window(self):
         app = _app(task_bar_icon=self.tray, kolibri_url=KOLIBRI_URL)
-        with patch.object(app, "create_kolibri_window") as create:
-            app.on_relaunch()
-        create.assert_called_once_with(url=KOLIBRI_URL)
-
-
-def _checker(another_running):
-    checker = MagicMock()
-    checker.IsAnotherRunning.return_value = another_running
-    return checker
+        html2.WebView.New.reset_mock()
+        app.on_relaunch()
+        self.assertEqual(app.view.webview.LoadURL.call_args_list, [call(KOLIBRI_URL)])
 
 
 class _FakeInstanceWindow:
@@ -156,15 +158,9 @@ class TestSecondInstance(unittest.TestCase):
     def _launch(self, checkers, find_window, instance_window):
         app = _app()
         with (
-            patch.object(wx, "SingleInstanceChecker", side_effect=checkers),
-            patch.object(application, "KolibriTaskBarIcon", create=True) as tray,
-            patch.object(application, "WINDOWS", True),
+            starting_app(app, checkers) as tray,
             patch.object(application.win32gui, "FindWindow", side_effect=find_window),
             patch.object(ctypes, "windll", instance_window.windll, create=True),
-            patch.object(application, "ServerManager"),
-            patch.object(application.atexit, "register"),
-            patch.object(app, "create_hidden_window", create=True),
-            patch.object(app, "start_server"),
             patch.object(time, "sleep"),
         ):
             started = app.OnInit()
@@ -172,13 +168,15 @@ class TestSecondInstance(unittest.TestCase):
         return started
 
     def test_does_not_create_a_tray_icon(self):
-        started = self._launch([_checker(True)], [42], _FakeInstanceWindow(0))
+        started = self._launch(
+            [single_instance_checker(True)], [42], _FakeInstanceWindow(0)
+        )
         self.assertFalse(started)
         self.assertFalse(self.tray_created)
 
     def test_asks_an_instance_that_is_still_starting_to_show_the_ui(self):
         instance_window = _FakeInstanceWindow(0)
-        self._launch([_checker(True)] * 2, [0, 42], instance_window)
+        self._launch([single_instance_checker(True)] * 2, [0, 42], instance_window)
         self.assertEqual(
             instance_window.messages, [(42, application.WM_SHOW_KOLIBRI_UI)]
         )
@@ -186,7 +184,11 @@ class TestSecondInstance(unittest.TestCase):
     def test_starts_once_a_closing_instance_has_exited(self):
         closing_instance = _FakeInstanceWindow(None, application.RELAUNCH_REFUSED)
         started = self._launch(
-            [_checker(True), _checker(True), _checker(False)],
+            [
+                single_instance_checker(True),
+                single_instance_checker(True),
+                single_instance_checker(False),
+            ],
             [42, 42],
             closing_instance,
         )
@@ -212,12 +214,26 @@ class TestRelaunchWhileClosing(_ShellTestCase):
         )
 
 
-class TestOpenFromTray(unittest.TestCase):
-    def test_opens_a_window_on_kolibri_when_none_exists(self):
-        app = _app(kolibri_url=KOLIBRI_URL)
+class TestCloseWithAWindowOpen(_ShellTestCase):
+    def test_exits_the_main_loop(self):
+        app = _app(
+            windows=[MagicMock()],
+            task_bar_icon=self.tray,
+            server_manager=MagicMock(uses_service=True),
+        )
+        self.tray.app = app
         with (
-            patch.object(app, "create_kolibri_window") as create,
-            patch.object(taskbar_icon, "is_webview2_installed", return_value=True),
+            patch.object(app, "ExitMainLoop", create=True) as exit_main_loop,
+            patch.object(wx, "CallAfter"),
         ):
+            self.tray.on_close(None)
+        exit_main_loop.assert_called_once_with()
+
+
+class TestOpenFromTray(unittest.TestCase):
+    def test_the_window_opened_from_the_tray_loads_kolibri(self):
+        app = _app(kolibri_url=KOLIBRI_URL)
+        html2.WebView.New.reset_mock()
+        with patch.object(taskbar_icon, "is_webview2_installed", return_value=True):
             _tray(app).on_open_ui(None)
-        create.assert_called_once_with(url=KOLIBRI_URL)
+        self.assertEqual(app.view.webview.LoadURL.call_args_list, [call(KOLIBRI_URL)])

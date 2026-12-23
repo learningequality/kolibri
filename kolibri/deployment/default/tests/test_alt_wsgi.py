@@ -24,7 +24,7 @@ class AltWsgiSandboxPolyfillTestCase(TestCase):
             os.makedirs(POLYFILLS_DIR)
             self.addCleanup(os.rmdir, POLYFILLS_DIR)
         path = os.path.join(POLYFILLS_DIR, self.name)
-        with open(path, "w") as f:
+        with open(path, "w", encoding="utf-8") as f:
             f.write("/* polyfills */")
         self.addCleanup(os.remove, path)
 
@@ -59,3 +59,6 @@ class AltWsgiSandboxPolyfillTestCase(TestCase):
             url = FrontEndCoreAppAssetHook().plugin_data["urls"]["__sandboxPolyfillUrl"]
 
         self.assertEqual(self._get(url), "200 OK")
+
+    def test_path_outside_served_locations_returns_404(self):
+        self.assertEqual(self._get("/not-a-served-path/"), "404 Not Found")
