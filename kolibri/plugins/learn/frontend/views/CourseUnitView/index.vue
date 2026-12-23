@@ -980,14 +980,7 @@
         }
       });
 
-      watch(
-        () => props.courseId,
-        async () => {
-          await fetchCourseWithUnitsData();
-          checkRedirect();
-        },
-        { immediate: true },
-      );
+      fetchCourseWithUnitsData().then(checkRedirect);
 
       watch(
         () => props.unitId,
