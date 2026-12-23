@@ -20,6 +20,7 @@ from kolibri.core.auth.management.commands.bulkexportusers import CSV_EXPORT_FIL
 from kolibri.core.auth.test.helpers import DUMMY_PASSWORD
 from kolibri.core.auth.test.helpers import provision_device
 from kolibri.core.auth.test.test_api import FacilityFactory
+from kolibri.core.logger.models import GenerateCSVLogRequest
 from kolibri.core.logger.tasks import log_exports_cleanup
 from kolibri.core.logger.test.factory_logger import ContentSessionLogFactory
 from kolibri.core.logger.test.factory_logger import ContentSummaryLogFactory
@@ -39,7 +40,74 @@ def wsgi_get_status(path):
     return int(statuses[0].split()[0])
 
 
-class ContentSummaryLogCSVExportTestCase(APITestCase):
+def read_and_close(response):
+    # Windows cannot delete a file that an unread FileResponse holds open
+    return response.getvalue()
+
+
+class ExportWithMissingDateMixin:
+    def _export_and_login(self, **dates):
+        with mock.patch.object(log_exports_cleanup, "enqueue"):
+            call_command(
+                "exportlogs",
+                log_type=self.log_type,
+                use_storage=True,
+                overwrite=True,
+                **dates,
+            )
+        self.client.login(
+            username=self.admin.username,
+            password=DUMMY_PASSWORD,
+            facility=self.facility,
+        )
+
+    def _get_status(self):
+        response = self.client.get(
+            reverse(
+                "kolibri:kolibri.plugins.facility:exportedcsvinfo",
+                kwargs={"facility_id": self.facility.id},
+            )
+        )
+        self.assertEqual(response.status_code, 200)
+        return response.json()[self.log_type]
+
+    def test_export_with_missing_date_is_reported_and_downloaded(self):
+        for dates, suffix in (
+            ({}, "from_to"),
+            ({"start_date": "2023-03-05"}, "from2023-03-05_to"),
+            ({"end_date": "2023-03-15"}, "from_to2023-03-15"),
+        ):
+            with self.subTest(**dates):
+                self._export_and_login(**dates)
+                log_exports_cleanup()
+
+                self.assertIsNotNone(self._get_status())
+                response = self.client.get(
+                    reverse(
+                        "kolibri:kolibri.plugins.facility:download_csv_file",
+                        kwargs={
+                            "csv_type": self.log_type,
+                            "facility_id": self.facility.id,
+                        },
+                    )
+                )
+                self.assertEqual(response.status_code, 200)
+                read_and_close(response)
+                self.assertEqual(
+                    response.headers["Content-Disposition"],
+                    f"attachment; filename={self.facility.name}_{self.facility.id[:4]}"
+                    f"_content_{self.log_type}_logs_{suffix}.csv",
+                )
+
+    def test_dateless_export_without_request_is_not_reported(self):
+        self._export_and_login()
+        GenerateCSVLogRequest.objects.all().delete()
+
+        self.assertIsNone(self._get_status())
+
+
+class ContentSummaryLogCSVExportTestCase(ExportWithMissingDateMixin, APITestCase):
+    log_type = "summary"
     databases = "__all__"
 
     fixtures: ClassVar[list] = ["content_test.json"]
@@ -126,9 +194,11 @@ class ContentSummaryLogCSVExportTestCase(APITestCase):
             )
         )
         self.assertEqual(response.status_code, 200)
+        read_and_close(response)
 
 
-class ContentSessionLogCSVExportTestCase(APITestCase):
+class ContentSessionLogCSVExportTestCase(ExportWithMissingDateMixin, APITestCase):
+    log_type = "session"
     databases = "__all__"
 
     fixtures: ClassVar[list] = ["content_test.json"]
@@ -215,6 +285,7 @@ class ContentSessionLogCSVExportTestCase(APITestCase):
             )
         )
         self.assertEqual(response.status_code, 200)
+        read_and_close(response)
 
 
 class UserCSVExportTestCase(APITestCase):
@@ -279,6 +350,7 @@ class UserCSVExportTestCase(APITestCase):
             )
         )
         self.assertEqual(response.status_code, 200)
+        read_and_close(response)
 
     def test_csv_not_served_as_media(self):
         self.client.login(
@@ -293,6 +365,7 @@ class UserCSVExportTestCase(APITestCase):
             )
         )
         self.assertEqual(download.status_code, 200)
+        read_and_close(download)
 
         filename = CSV_EXPORT_FILENAMES["user"].format(
             self.facility.name, self.facility.id[:4]

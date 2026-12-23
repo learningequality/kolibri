@@ -22,6 +22,10 @@ def get_filepath(log_type, facility_id, start_date, end_date):
     )
 
 
+def format_log_request_date(date):
+    return "" if date is None else date.strftime("%Y-%m-%d")
+
+
 def get_valid_logs_csv_filenames():
     """
     Returns a set of valid filenames that should exist
@@ -34,8 +38,8 @@ def get_valid_logs_csv_filenames():
         full_path = get_filepath(
             log_request.log_type,
             log_request.facility_id,
-            log_request.selected_start_date.strftime("%Y-%m-%d"),
-            log_request.selected_end_date.strftime("%Y-%m-%d"),
+            format_log_request_date(log_request.selected_start_date),
+            format_log_request_date(log_request.selected_end_date),
         )
         valid_filenames_set.add(full_path)
     return valid_filenames_set
@@ -165,7 +169,10 @@ def log_exports_cleanup():
     related record in GenerateCSVLogRequest model
     """
     valid_filenames_set = get_valid_filenames()
-    _, files_in_storage = private_storage.listdir("log_export/")
+    try:
+        _, files_in_storage = private_storage.listdir("log_export/")
+    except FileNotFoundError:
+        return
     # Prefix the filenames with the directory name because that's what we'll
     # get from get_valid_filenames
     for filename in [f"log_export/{filename}" for filename in files_in_storage]:

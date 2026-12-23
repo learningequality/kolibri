@@ -24,6 +24,8 @@ from kolibri.core.logger.csv_export import (
 )
 from kolibri.core.logger.models import ContentSessionLog
 from kolibri.core.logger.models import GenerateCSVLogRequest
+from kolibri.core.logger.tasks import format_log_request_date
+from kolibri.core.logger.tasks import get_filepath
 from kolibri.core.storage import private_storage
 from kolibri.utils.time_utils import utc_now
 
@@ -96,23 +98,19 @@ def exported_csv_info(request, facility_id):
     """
     facility = _get_facility_check_permissions(request, facility_id)
 
-    csv_statuses = {}
+    csv_statuses = dict.fromkeys(CSV_EXPORT_FILENAMES)
 
     for log_type in CSV_EXPORT_FILENAMES:
         if log_type in ("summary", "session"):
             log_request = _get_log_request(log_type, facility_id)
-            if log_request is not None:
-                start = log_request.selected_start_date.isoformat()
-                end = log_request.selected_end_date.isoformat()
-                filename = CSV_EXPORT_FILENAMES[log_type].format(
-                    facility.name, facility.id[:4], start[:10], end[:10]
-                )
-            else:
-                start = ""
-                end = ""
-                filename = CSV_EXPORT_FILENAMES[log_type].format(
-                    facility.name, facility.id[:4], start[:10], end[:10]
-                )
+            if log_request is None:
+                continue
+            filename = get_filepath(
+                log_type,
+                facility.id,
+                format_log_request_date(log_request.selected_start_date),
+                format_log_request_date(log_request.selected_end_date),
+            )
         else:
             filename = CSV_EXPORT_FILENAMES[log_type].format(
                 facility.name, facility.id[:4]
@@ -122,8 +120,6 @@ def exported_csv_info(request, facility_id):
             csv_statuses[log_type] = private_storage.get_modified_time(
                 filename
             ).isoformat()
-        else:
-            csv_statuses[log_type] = None
 
     return HttpResponse(json.dumps(csv_statuses), content_type="application/json")
 
@@ -196,11 +192,9 @@ def download_csv_file(request, csv_type, facility_id):
         else:
             log_request = _get_log_request(csv_type, facility_id)
             if log_request:
-                start = log_request.selected_start_date.isoformat()
-                end = log_request.selected_end_date.isoformat()
-                filename = CSV_EXPORT_FILENAMES[csv_type].format(
-                    facility.name, facility.id[:4], start[:10], end[:10]
-                )
+                start = format_log_request_date(log_request.selected_start_date)
+                end = format_log_request_date(log_request.selected_end_date)
+                filename = get_filepath(csv_type, facility.id, start, end)
     else:
         filename = None
 
@@ -225,7 +219,7 @@ def download_csv_file(request, csv_type, facility_id):
     else:
         response.headers["Content-Disposition"] = "attachment; filename={}".format(
             str(csv_translated_filenames[csv_type]).format(
-                facility.name, facility.id[:4], start[:10], end[:10]
+                facility.name, facility.id[:4], start, end
             )
         )
     translation.deactivate()

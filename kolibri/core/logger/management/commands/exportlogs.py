@@ -12,15 +12,25 @@ from kolibri.core.auth.constants.commands_errors import INVALID
 from kolibri.core.auth.constants.commands_errors import MESSAGES
 from kolibri.core.auth.constants.commands_errors import NO_FACILITY
 from kolibri.core.auth.models import Facility
+from kolibri.core.fields import create_timezonestamp
+from kolibri.core.fields import parse_timezonestamp
 from kolibri.core.logger.csv_export import classes_info
 from kolibri.core.logger.csv_export import csv_file_generator
 from kolibri.core.logger.models import GenerateCSVLogRequest
+from kolibri.core.logger.tasks import format_log_request_date
+from kolibri.core.logger.tasks import get_filepath
 from kolibri.core.logger.tasks import log_exports_cleanup
 from kolibri.core.tasks.management.commands.base import AsyncCommand
 from kolibri.core.tasks.utils import get_current_job
 from kolibri.utils.time_utils import local_now
 
 logger = logging.getLogger(__name__)
+
+
+def _parse_date_as_saved(date_str):
+    if date_str is None:
+        return None
+    return parse_timezonestamp(create_timezonestamp(parser.parse(date_str)))
 
 
 class Command(AsyncCommand):
@@ -134,24 +144,30 @@ class Command(AsyncCommand):
         else:
             log_type = options["log_type"]
 
-            log_info = classes_info[log_type]
-
-            filename = log_info["filename"].format(
-                facility.name, facility.id[:4], start_date[:10], end_date[:10]
-            )
+            selected_start_date = _parse_date_as_saved(start_date)
+            selected_end_date = _parse_date_as_saved(end_date)
 
             storage_filepath = None
             local_filepath = None
 
             if use_storage:
+                filename = get_filepath(
+                    log_type,
+                    facility.id,
+                    format_log_request_date(selected_start_date),
+                    format_log_request_date(selected_end_date),
+                )
                 storage_filepath = filename
             else:
+                filename = get_filepath(
+                    log_type, facility.id, start_date or "", end_date or ""
+                )
                 local_filepath = (
                     output_file if output_file else filename.replace("log_export/", "")
                 )
                 local_filepath = os.path.join(os.getcwd(), local_filepath)
 
-            queryset = log_info["queryset"]
+            queryset = classes_info[log_type]["queryset"]
 
             total_rows = queryset.count()
 
@@ -186,12 +202,8 @@ class Command(AsyncCommand):
             log_type=log_type,
             facility=facility,
             defaults={
-                "selected_start_date": start_date
-                if start_date is None
-                else parser.parse(start_date),
-                "selected_end_date": end_date
-                if end_date is None
-                else parser.parse(end_date),
+                "selected_start_date": selected_start_date,
+                "selected_end_date": selected_end_date,
                 "date_requested": local_now(),
             },
         )
