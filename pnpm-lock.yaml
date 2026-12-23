@@ -1899,8 +1899,8 @@ importers:
   packages/kolibri-zip:
     dependencies:
       '@zip.js/zip.js':
-        specifier: ^2.8.11
-        version: 2.8.20
+        specifier: ^2.25.0
+        version: 2.27.0
       core-js:
         specifier: 'catalog:'
         version: 3.49.0
@@ -4578,8 +4578,8 @@ packages:
   '@xtuc/long@4.2.2':
     resolution: {integrity: sha512-NuHqBY1PB/D8xU6s/thBgOAiAP7HOYDQ32+BFZILJ8ivkUkAHQnWfn6WhL79Owj1qmUnoN/YPhktdIoucipkAQ==}
 
-  '@zip.js/zip.js@2.8.20':
-    resolution: {integrity: sha512-oJzVhK9gnSKD++WLG37QEgeTgm5W8XUYmNv0EhOxytSr85vXn9EMpOoKNTK3yWDLa55Z0MovKW/6RNeh9OUmnA==}
+  '@zip.js/zip.js@2.27.0':
+    resolution: {integrity: sha512-l+MBRJNN6a4wt2sVc/8Hl9kh/RqI2N9XZ1YxjB9o9OoJR8dTQpLITZrxYWfBe3cTYAIPhhe7rGLtcv/0A02LPg==}
     engines: {bun: '>=0.7.0', deno: '>=1.0.0', node: '>=18.0.0'}
 
   abbrev@1.1.1:
@@ -14001,7 +14001,7 @@ snapshots:
 
   '@xtuc/long@4.2.2': {}
 
-  '@zip.js/zip.js@2.8.20': {}
+  '@zip.js/zip.js@2.27.0': {}
 
   abbrev@1.1.1: {}
 

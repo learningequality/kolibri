@@ -19,6 +19,10 @@ if (!global.URL.revokeObjectURL) {
   global.URL.revokeObjectURL = () => {};
 }
 
+// zip.js, as of 2.25.0, opens an archive by reading this many bytes from its end: a 22-byte
+// end-of-central-directory record plus the longest archive comment, 65535 bytes.
+const ZIPJS_OPENING_READ = 22 + 65535;
+
 /**
  * Helper to create a zip file with specified contents
  * @param {object} files - Object mapping filenames to content strings
@@ -31,6 +35,22 @@ function createTestZip(files) {
   }
   return zipSync(zipContents);
 }
+
+// zip.js 2.8.20's own inflater corrupts this text, but not every word list (#16183).
+function pseudoRandomWords(count) {
+  const vocabulary = ['alpha', 'beta', 'gamma', 'delta', 'zz'];
+  let state = 12345;
+  return Array.from({ length: count }, () => {
+    state = (state * 1103515245 + 12345) & 0x7fffffff;
+    return vocabulary[state % 5] + (state % 7);
+  }).join(' ');
+}
+
+// inflate64 1.0.4's `Deflater` output for 1,001 × 'a', stored as `entry.bin` with method 9. Its
+// stream uses length symbol 285 with 16 extra bits, which Deflate64 defines and Deflate does not.
+const DEFLATE64_ZIP_BASE64 =
+  'UEsDBBQAAAAJAAAAAAAj1yRxBwAAAOkDAAAJAAAAZW50cnkuYmluS0wcJR8AAFBLAQIUABQAAAAJAAAAAAAj1yRx' +
+  'BwAAAOkDAAAJAAAAAAAAAAAAAAAAAAAAAABlbnRyeS5iaW5QSwUGAAAAAAEAAQA3AAAALgAAAAAA';
 
 /**
  * Setup xhr-mock to serve a zip file with range request support.
@@ -100,8 +120,8 @@ describe('ZipFile public API', () => {
   describe('native compression streams', () => {
     const content = 'Deflated content. '.repeat(100);
 
-    function openDeflatedZip() {
-      setupMockServer(createTestZip({ 'entry.txt': content }));
+    function openDeflatedZip(archive = createTestZip({ 'entry.txt': content })) {
+      setupMockServer(archive);
       let IsolatedZipFile;
       jest.isolateModules(() => {
         // eslint-disable-next-line import-x/no-commonjs
@@ -140,6 +160,34 @@ describe('ZipFile public API', () => {
       },
     );
 
+    describe('when neither stream supports deflate-raw', () => {
+      beforeEach(() => {
+        for (const stream of ['CompressionStream', 'DecompressionStream']) {
+          global[stream] = jest.fn(() => {
+            throw new TypeError('Unsupported compression format');
+          });
+        }
+      });
+
+      it('extracts a long deflated entry unchanged', async () => {
+        const text = pseudoRandomWords(100000);
+        const zip = openDeflatedZip(createTestZip({ 'entry.txt': text }));
+
+        const file = await zip.file('entry.txt');
+
+        expect(file.toString() === text).toBe(true);
+      });
+
+      it('extracts a Deflate64 entry', async () => {
+        const archive = Uint8Array.from(atob(DEFLATE64_ZIP_BASE64), c => c.charCodeAt(0));
+        const zip = openDeflatedZip(archive);
+
+        const file = await zip.file('entry.bin');
+
+        expect(file.toString()).toBe('a'.repeat(1001));
+      });
+    });
+
     it('extracts deflated content when WebAssembly is blocked', async () => {
       jest.spyOn(WebAssembly, 'instantiate').mockRejectedValue(new WebAssembly.CompileError());
 
@@ -174,9 +222,9 @@ describe('ZipFile public API', () => {
     });
   });
 
-  it('lists entry names without fetching file data', async () => {
+  it('lists entry names reading no more than the zip.js opening read', async () => {
     const archive = zipSync(
-      { 'index.html': new Uint8Array(10000), 'assets/app.js': strToU8('Runtime') },
+      { 'index.html': new Uint8Array(100000), 'assets/app.js': strToU8('Runtime') },
       { level: 0 },
     );
     const onRange = jest.fn();
@@ -184,8 +232,9 @@ describe('ZipFile public API', () => {
     const zip = new ZipFile('test.zip', { maxFullLoadSize: 0 });
 
     await expect(zip.filenames()).resolves.toEqual(['index.html', 'assets/app.js']);
-    expect(onRange).toHaveBeenCalled();
-    expect(Math.min(...onRange.mock.calls.map(([start]) => start))).toBeGreaterThan(8000);
+    expect(Math.min(...onRange.mock.calls.map(([start]) => start))).toBe(
+      archive.length - ZIPJS_OPENING_READ,
+    );
     await zip.close();
   });
 
@@ -1077,9 +1126,12 @@ describe('ZipFile lazy loading', () => {
   });
 
   describe('Chunked fetching integration', () => {
+    const rangeHeaders = () => requestLog.filter(r => r.range).map(r => r.range);
+    const paddedJson = index => `{"index": ${index}, "pad": "${'x'.repeat(3000)}"}`;
+
     it('issues no overlapping range requests while extracting every file', async () => {
-      // zip.js forces its own 64KB chunkSize, so >64KB of entry data is what gets a second
-      // chunk - and chunk boundaries are where the ranges used to overlap.
+      // >64KB of entry data gets a second chunk - and chunk boundaries are where the ranges
+      // used to overlap.
       const zipContents = {};
       for (let i = 0; i < 40; i++) {
         zipContents[`content/file${i}.json`] = strToU8(
@@ -1089,14 +1141,14 @@ describe('ZipFile lazy loading', () => {
       const zipData = zipSync(zipContents, { level: 0 });
       setupTrackingMockServer(zipData, 'overlap.zip');
 
-      const zip = new ZipFile('overlap.zip', { maxFullLoadSize: 1000 });
+      const zip = new ZipFile('overlap.zip', { maxFullLoadSize: 1000, chunkSize: 64 * 1024 });
       for (let i = 0; i < 40; i++) {
         await zip.file(`content/file${i}.json`);
       }
 
-      const ranges = requestLog.filter(r => r.range).map(r => r.range);
-      // More than tail + one chunk, so a chunk boundary was crossed and this is not vacuous.
-      expect(ranges.length).toBeGreaterThan(2);
+      const ranges = rangeHeaders();
+      // Tail + 3 chunks, so chunk boundaries were crossed and this is not vacuous.
+      expect(ranges).toHaveLength(4);
       expect(findRangeOverlaps(ranges)).toEqual([]);
     });
 
@@ -1104,7 +1156,7 @@ describe('ZipFile lazy loading', () => {
       // Create a zip with many small files (simulating H5P)
       const zipContents = {};
       for (let i = 0; i < 50; i++) {
-        zipContents[`content/file${i}.json`] = strToU8(`{"index": ${i}}`);
+        zipContents[`content/file${i}.json`] = strToU8(paddedJson(i));
       }
       const zipData = zipSync(zipContents, { level: 0 });
 
@@ -1121,26 +1173,26 @@ describe('ZipFile lazy loading', () => {
       }
 
       // Count requests
-      const rangeRequests = requestLog.filter(r => r.range !== null);
+      const rangeRequests = rangeHeaders();
       const fullRequests = requestLog.filter(r => r.fullRequest);
 
       // Expected requests:
       // - 1 full request (aborted when Content-Length > maxFullLoadSize)
-      // - 1 range request for tail (EOCD + CD, ~1KB from end)
-      // - 2 range requests for file chunks (files span multiple chunks)
-      // Note: The 50 files total ~4KB and are distributed across the zip.
-      // With 50KB chunk size, they form 2 chunks (the tail prefetch doesn't
-      // cover all files since it's based on CD size estimate, not file coverage)
+      // - 1 range request for tail (zip.js's opening read)
+      // - 2 range requests for file chunks
+      // Note: The 50 files total ~150KB. With 50KB chunk size they form 3 chunks, the last
+      // of which lies inside the tail.
       // Total: 1 full + 3 range = 4 requests
       expect(fullRequests).toHaveLength(1);
       expect(rangeRequests).toHaveLength(3);
+      expect(findRangeOverlaps(rangeRequests)).toEqual([]);
     });
 
     it('extracting many small files concurrently uses chunked fetching efficiently', async () => {
       // Create a zip with many small files
       const zipContents = {};
       for (let i = 0; i < 50; i++) {
-        zipContents[`content/file${i}.json`] = strToU8(`{"index": ${i}}`);
+        zipContents[`content/file${i}.json`] = strToU8(paddedJson(i));
       }
       const zipData = zipSync(zipContents, { level: 0 });
 
@@ -1160,30 +1212,31 @@ describe('ZipFile lazy loading', () => {
       expect(files).toHaveLength(50);
       files.forEach((file, i) => {
         expect(file).toBeDefined();
-        expect(file.toString()).toBe(`{"index": ${i}}`);
+        expect(file.toString()).toBe(paddedJson(i));
       });
 
       // Count requests
-      const rangeRequests = requestLog.filter(r => r.range !== null);
+      const rangeRequests = rangeHeaders();
       const fullRequests = requestLog.filter(r => r.fullRequest);
 
       // Concurrent extraction uses EXACTLY the same number of requests as sequential:
       // - 1 full request (aborted when Content-Length > maxFullLoadSize)
-      // - 1 range request for tail (EOCD + CD)
-      // - 2 range requests for file chunks (all 50 files fit in 2 chunks with 50KB chunkSize)
+      // - 1 range request for tail (zip.js's opening read)
+      // - 2 range requests for file chunks (the third 50KB chunk lies inside the tail)
       // The chunk.fetching promise deduplication ensures each chunk is fetched only once
       // even when 50 concurrent requests hit the same chunks simultaneously
       expect(fullRequests).toHaveLength(1);
       expect(rangeRequests).toHaveLength(3);
+      expect(findRangeOverlaps(rangeRequests)).toEqual([]);
     });
 
     it('concurrent extraction from different chunks fetches each chunk once', async () => {
       // Create a zip with files spread across multiple chunks
-      // Each file is ~507 bytes (7 bytes header + 500 bytes content)
-      // With 2KB chunkSize and greedy inclusion, files will group into chunks
+      // Each file is ~10KB, so with 20KB chunkSize and greedy inclusion they pair into
+      // ten chunks
       const zipContents = {};
       for (let i = 0; i < 20; i++) {
-        const content = `file${i}:` + 'x'.repeat(500);
+        const content = `file${i}:` + 'x'.repeat(10000);
         zipContents[`data/file${i}.txt`] = strToU8(content);
       }
       const zipData = zipSync(zipContents, { level: 0 });
@@ -1192,17 +1245,12 @@ describe('ZipFile lazy loading', () => {
 
       const zip = new ZipFile('multi-chunk-concurrent.zip', {
         maxFullLoadSize: 1000, // Force lazy mode
-        chunkSize: 2000, // 2KB chunks
+        chunkSize: 20000, // 20KB chunks
       });
 
-      // Wait for init to complete
-      await zip._fileLoadingPromise;
-
-      // Verify how many chunks were created
-      const numChunks = zip._reader._chunks.length;
-
-      // Extract files from different parts of the zip concurrently
-      const selectedFiles = [0, 5, 10, 15, 19];
+      // Extract files from different parts of the zip concurrently: two pairs that each share
+      // a chunk, and one file alone in its chunk
+      const selectedFiles = [0, 1, 6, 7, 12];
       const files = await Promise.all(selectedFiles.map(i => zip.file(`data/file${i}.txt`)));
 
       // All files should be extracted successfully
@@ -1213,20 +1261,19 @@ describe('ZipFile lazy loading', () => {
       });
 
       // Count requests
-      const rangeRequests = requestLog.filter(r => r.range !== null);
+      const rangeRequests = rangeHeaders();
       const fullRequests = requestLog.filter(r => r.fullRequest);
 
       // Exact request count:
       // - 1 full request (aborted)
-      // - 1 range request for tail (last 1KB - EOCD + partial CD)
-      // - 1 range request for remaining CD (our 3% tail estimate underestimates
-      //   for small zips with many files where CD is ~10% of total size)
-      // - numChunks range requests for file data (1 chunk in this case)
+      // - 1 range request for tail (zip.js's opening read)
+      // - 3 range requests for the selected files' chunks
       //
       // The key point: concurrent file requests don't cause duplicate chunk fetches.
       // Each chunk is fetched exactly once regardless of concurrent access.
       expect(fullRequests).toHaveLength(1);
-      expect(rangeRequests).toHaveLength(2 + numChunks); // tail + CD overflow + file chunks
+      expect(rangeRequests).toHaveLength(4);
+      expect(findRangeOverlaps(rangeRequests)).toEqual([]);
     });
 
     it('concurrent extraction with large and small files handles both correctly', async () => {
@@ -1273,6 +1320,9 @@ describe('ZipFile lazy loading', () => {
       expect(html.toString()).toContain('Main page');
       expect(css.toString()).toContain('.content');
       expect(json.toString()).toBe('{"key": "value"}');
+
+      expect(rangeHeaders()).toHaveLength(2);
+      expect(findRangeOverlaps(rangeHeaders())).toEqual([]);
     });
   });
 });
