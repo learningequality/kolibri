@@ -343,12 +343,6 @@ describe('LibraryPage', () => {
           translations.noOtherLibraries,
         );
       });
-      it('replaces the "no other" label when only the language filter hides the peers', async () => {
-        useDevices.mockImplementation(() => useDevicesMock({ isLanguageFilterEmpty: true }));
-        wrapper = await makeOtherLibrariesWrapper();
-        expect(wrapper.find('[data-testid="no-other"').isVisible()).toBe(false);
-        expect(wrapper.findComponent({ name: 'LanguageFilterEmptyMessage' }).exists()).toBe(true);
-      });
       it('display "pinned" label', async () => {
         usePinnedDevices.mockImplementation(() =>
           usePinnedDevicesMock({
@@ -1007,6 +1001,7 @@ describe('LibraryPage', () => {
         useDevices.mockImplementation(() => useDevicesMock({ isLanguageFilterEmpty }));
         await renderPage();
         expect(showAllLanguagesButton()).toBeInTheDocument();
+        expect(screen.getByTestId('no-other')).not.toBeVisible();
         expect(screen.getByTestId('nothing-in-lib-label')).toBeInTheDocument();
         isLanguageFilterEmpty.value = false;
         await flushPromises();

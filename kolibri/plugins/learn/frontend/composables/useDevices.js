@@ -13,12 +13,17 @@ import useUser from 'kolibri/composables/useUser';
 import { localeCompare } from 'kolibri/utils/i18n';
 import useChannels from 'kolibri-common/composables/useChannels';
 import plugin_data from 'kolibri-plugin-data';
+import logger from 'kolibri-logging';
 import { KolibriStudioId } from '../constants';
 import { learnStrings } from '../views/commonLearnStrings';
 import { currentDevice, currentDeviceData } from './currentDeviceData';
 import useLanguageFilter from './useLanguageFilter';
 
 const { kolibriLibrary$ } = learnStrings;
+
+const logging = logger.getLogger(__filename);
+
+const UNDETERMINED = null;
 
 const KolibriStudioDeviceData = {
   ...plugin_data.studioDevice,
@@ -84,44 +89,50 @@ export default function useDevices() {
   const isAwaitingDevices = ref(true);
   const unansweredRequests = ref({});
 
-  function fetchDeviceChannels(device, getBaseLanguageFilterParams) {
+  function requestDeviceChannels(device, languageFilterParams, readAnswer) {
     const id = device.instance_id;
     const request = Symbol(id);
-    const params = { baseurl: device.base_url, include_coach_content: get(hasRole) };
-    const languageFilterParams = getBaseLanguageFilterParams(device);
-
-    function isSuperseded() {
-      return get(unansweredRequests)[id] !== request;
-    }
-
-    function showChannels(channels, isEmptiedByLanguageFilter) {
-      if (isSuperseded()) {
-        return;
-      }
-      set(unansweredRequests, omit(get(unansweredRequests), id));
-      set(deviceChannelsMap, { ...get(deviceChannelsMap), [id]: channels });
-      set(devicesEmptiedByLanguageFilter, {
-        ...get(devicesEmptiedByLanguageFilter),
-        [id]: isEmptiedByLanguageFilter,
-      });
-    }
-
     set(unansweredRequests, { ...get(unansweredRequests), [id]: request });
-    fetchChannels({ ...params, ...languageFilterParams })
-      .then(channels => {
-        if (channels.length || isEmpty(languageFilterParams) || isSuperseded()) {
-          showChannels(channels, false);
-          return;
-        }
-        set(deviceChannelsMap, { ...get(deviceChannelsMap), [id]: [] });
-        return fetchChannels(params).then(allChannels => showChannels([], allChannels.length > 0));
-      })
-      .catch(() => {
+    fetchChannels({
+      baseurl: device.base_url,
+      include_coach_content: get(hasRole),
+      ...languageFilterParams,
+    })
+      .then(readAnswer)
+      .catch(error => {
         // If we fail to fetch channels, set the channels to an empty array
         // to avoid repeatedly polling devices that are returning an error
         // code.
-        showChannels([], false);
+        logging.warn(`Failed to fetch channels of device ${id}`, error);
+        return { channels: [], isEmptiedByLanguageFilter: false };
+      })
+      .then(({ channels, isEmptiedByLanguageFilter }) => {
+        if (get(unansweredRequests)[id] !== request) {
+          return;
+        }
+        set(unansweredRequests, omit(get(unansweredRequests), id));
+        set(deviceChannelsMap, { ...get(deviceChannelsMap), [id]: channels });
+        set(devicesEmptiedByLanguageFilter, {
+          ...get(devicesEmptiedByLanguageFilter),
+          [id]: isEmptiedByLanguageFilter,
+        });
       });
+  }
+
+  function fetchDeviceChannels(device, getBaseLanguageFilterParams) {
+    const languageFilterParams = getBaseLanguageFilterParams(device);
+    requestDeviceChannels(device, languageFilterParams, channels => ({
+      channels,
+      isEmptiedByLanguageFilter:
+        channels.length || isEmpty(languageFilterParams) ? false : UNDETERMINED,
+    }));
+  }
+
+  function checkDeviceWithoutLanguageFilter(device) {
+    requestDeviceChannels(device, {}, channels => ({
+      channels: [],
+      isEmptiedByLanguageFilter: channels.length > 0,
+    }));
   }
 
   function loadDeviceChannels(getBaseLanguageFilterParams) {
@@ -157,7 +168,8 @@ export default function useDevices() {
         }
       }
       networkDevices.value = newNetworkDevices;
-    } catch {
+    } catch (error) {
+      logging.warn('Failed to fetch the device list', error);
       // useTimeoutPoll schedules its next run only once this callback resolves.
       isAwaitingDevices.value = false;
     } finally {
@@ -183,6 +195,9 @@ export default function useDevices() {
         isAwaitingDevices.value = false;
       });
       watch(baseLanguages, () => reloadDeviceChannels(getBaseLanguageFilterParams));
+      watch(devicesToCheckWithoutLanguageFilter, devices =>
+        devices.forEach(checkDeviceWithoutLanguageFilter),
+      );
       onBeforeUnmount(() => set(unansweredRequests, {}));
     }
   }
@@ -201,18 +216,42 @@ export default function useDevices() {
       });
   });
 
+  const isAwaitingChannels = computed(
+    () =>
+      get(isAwaitingDevices) ||
+      Object.keys(get(networkDevices)).some(
+        id => get(unansweredRequests)[id] || !get(deviceChannelsMap)[id],
+      ),
+  );
+
+  const isAnyDeviceEmptiedByLanguageFilter = computed(() =>
+    Object.keys(get(networkDevices)).some(id => get(devicesEmptiedByLanguageFilter)[id]),
+  );
+
+  const devicesToCheckWithoutLanguageFilter = computed(() => {
+    if (
+      get(networkDevicesWithChannels).length ||
+      get(isAwaitingChannels) ||
+      get(isAnyDeviceEmptiedByLanguageFilter)
+    ) {
+      return [];
+    }
+    return Object.values(get(networkDevices)).filter(
+      device => get(devicesEmptiedByLanguageFilter)[device.instance_id] === UNDETERMINED,
+    );
+  });
+
   const isLoadingChannels = computed(
     () =>
       !get(networkDevicesWithChannels).length &&
-      (get(isAwaitingDevices) ||
-        Object.keys(get(networkDevices)).some(id => get(unansweredRequests)[id])),
+      (get(isAwaitingChannels) || get(devicesToCheckWithoutLanguageFilter).length > 0),
   );
 
   const isLanguageFilterEmpty = computed(
     () =>
       !get(isLoadingChannels) &&
       !get(networkDevicesWithChannels).length &&
-      Object.keys(get(networkDevices)).some(id => get(devicesEmptiedByLanguageFilter)[id]),
+      get(isAnyDeviceEmptiedByLanguageFilter),
   );
 
   return {

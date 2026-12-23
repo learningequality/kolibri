@@ -6,6 +6,7 @@ import ChannelResource from 'kolibri-common/apiResources/ChannelResource';
 import RemoteChannelResource from 'kolibri-common/apiResources/RemoteChannelResource';
 import useUser from 'kolibri/composables/useUser';
 import plugin_data from 'kolibri-plugin-data';
+import logger from 'kolibri-logging';
 import { currentDeviceData } from '../currentDeviceData';
 import useDevices, { setCurrentDevice } from '../useDevices';
 
@@ -23,6 +24,8 @@ const PEER_20 = {
 };
 
 const { canManageContent: mockCanManageContent, hasRole: mockHasRole } = useUser();
+
+const mockLogger = logger.getLogger();
 
 const mockStore = {};
 jest.mock('lockr', () => ({
@@ -42,6 +45,11 @@ jest.mock('kolibri-plugin-data', () => ({
     },
   },
 }));
+
+jest.mock('kolibri-logging', () => {
+  const mockedLogger = { warn: jest.fn() };
+  return { __esModule: true, default: { getLogger: () => mockedLogger } };
+});
 
 jest.mock('kolibri/composables/useUser', () => {
   const { ref } = jest.requireActual('vue');
@@ -213,18 +221,26 @@ describe('useDevices peer channel previews', () => {
   describe('isLanguageFilterEmpty', () => {
     beforeEach(() => hideChannelsByLanguage());
 
-    it('is false when another peer has channels', async () => {
-      ChannelResource.list.mockImplementation(({ base_languages }) =>
-        Promise.resolve(base_languages ? [] : [{ id: 'channel' }]),
-      );
+    it('is false once a peer with channels joins the peer that the filter emptied', async () => {
+      jest.useFakeTimers();
+      NetworkLocationResource.list.mockResolvedValue([PEER_21]);
       const { isLanguageFilterEmpty } = await loadPreviews();
+      expect(isLanguageFilterEmpty.value).toBe(true);
+      ChannelResource.list.mockResolvedValue([{ id: 'channel' }]);
+      NetworkLocationResource.list.mockResolvedValue([PEER_21, PEER_20]);
+      await pollDevices();
       expect(isLanguageFilterEmpty.value).toBe(false);
     });
 
     it('is false when the channel requests fail', async () => {
-      ChannelResource.list.mockRejectedValue(new Error('Peer unreachable'));
+      const error = new Error('Peer unreachable');
+      ChannelResource.list.mockRejectedValue(error);
       const { isLanguageFilterEmpty } = await loadPreviews();
       expect(isLanguageFilterEmpty.value).toBe(false);
+      expect(mockLogger.warn).toHaveBeenCalledWith(
+        expect.stringContaining(PEER_21.instance_id),
+        error,
+      );
     });
 
     it('is false once the peer that the filter emptied leaves the network', async () => {
@@ -259,6 +275,34 @@ describe('useDevices peer channel previews', () => {
       expect(unfilteredParams).not.toHaveProperty('base_languages');
     });
 
+    it('sends no unfiltered request while another peer has yet to answer', async () => {
+      const resolveHeld = holdChannelRequests();
+      const { isLoadingChannels } = await loadPreviews();
+      await resolveHeld(PEER_21, 'es', []);
+      expect(channelParamsFor(PEER_21.base_url)).toHaveLength(1);
+      expect(isLoadingChannels.value).toBe(true);
+      await resolveHeld(PEER_20, 'es', []);
+      expect(channelParamsFor(PEER_21.base_url)).toHaveLength(2);
+      expect(isLoadingChannels.value).toBe(true);
+    });
+
+    it('sends the unfiltered request only once the last peer with channels leaves', async () => {
+      jest.useFakeTimers();
+      ChannelResource.list.mockImplementation(({ base_languages }) =>
+        Promise.resolve(base_languages ? [] : [{ id: 'channel' }]),
+      );
+      const { isLanguageFilterEmpty, networkDevicesWithChannels } = await loadPreviews();
+      await pollDevices();
+      expect(networkDevicesWithChannels.value).toEqual([PEER_20]);
+      expect(channelParamsFor(PEER_21.base_url)).toHaveLength(1);
+      NetworkLocationResource.list.mockResolvedValue([PEER_21]);
+      await pollDevices();
+      expect(channelParamsFor(PEER_21.base_url)).toHaveLength(2);
+      expect(isLanguageFilterEmpty.value).toBe(true);
+      await pollDevices();
+      expect(channelParamsFor(PEER_21.base_url)).toHaveLength(2);
+    });
+
     it('is false when the unfiltered request of an emptied peer fails', async () => {
       hideChannelsByLanguage(() => Promise.reject(new Error('Peer unreachable')));
       const { isLanguageFilterEmpty, isLoadingChannels } = await loadPreviews();
@@ -284,10 +328,12 @@ describe('useDevices peer channel previews', () => {
     it('ends when the device list request fails, and shows peers once a later one succeeds', async () => {
       jest.useFakeTimers();
       ChannelResource.list.mockResolvedValue([{ id: 'channel' }]);
-      NetworkLocationResource.list.mockRejectedValueOnce(new Error('Server unreachable'));
+      const error = new Error('Server unreachable');
+      NetworkLocationResource.list.mockRejectedValueOnce(error);
       const { isLoading, isLoadingChannels, networkDevicesWithChannels } = await loadPreviews();
       expect(isLoading.value).toBe(false);
       expect(isLoadingChannels.value).toBe(false);
+      expect(mockLogger.warn).toHaveBeenCalledWith(expect.any(String), error);
       await pollDevices();
       expect(networkDevicesWithChannels.value).toHaveLength(2);
     });
