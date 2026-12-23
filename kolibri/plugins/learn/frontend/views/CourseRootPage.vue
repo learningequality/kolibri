@@ -1,6 +1,6 @@
 <template>
 
-  <router-view />
+  <router-view :key="$route.params.courseId || $route.params.courseSessionId" />
 
 </template>
 
