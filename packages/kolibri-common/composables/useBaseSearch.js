@@ -311,6 +311,9 @@ export default function useBaseSearch({
 
   function createSearchGetParams() {
     const getParams = createBaseSearchGetParams();
+    if (getParams.base_languages) {
+      getParams.language_variant = currentLanguage;
+    }
     const terms = get(searchTerms);
     for (const key of termKeys) {
       const keys = Object.keys(terms[key]);
@@ -432,6 +435,9 @@ export default function useBaseSearch({
       const getParams = createBaseSearchGetParams();
       getParams.search = keywordsValue;
       getParams.max_results = 3;
+      if (getParams.base_languages) {
+        getParams.language_variant = currentLanguage;
+      }
       getParams.kind = 'content';
       const data = await ContentNodeResource.list(getParams);
       if (requestId !== _suggestionsRequestId) {
