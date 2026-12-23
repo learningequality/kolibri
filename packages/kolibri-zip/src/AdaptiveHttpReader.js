@@ -9,10 +9,10 @@ const DEFAULT_CHUNK_SIZE = 500 * 1024; // 500KB
 // ZIP format constants (per PKWare APPNOTE.TXT specification)
 // Local file header is exactly 30 bytes before filename/extra fields
 const ZIP_LOCAL_HEADER_SIZE = 30;
-// Conservative estimate for extra field length (varies, typically 0-100 bytes).
-// ZIP64 extensions alone add 28 bytes, and tools may write timestamps, Unicode paths, etc.
+// Conservative allowance for what a local header's extra field holds beyond the central
+// directory's copy: ZIP64 extensions alone add 28 bytes, and tools may write fuller timestamps.
 // Overestimating wastes negligible bandwidth; underestimating risks missing chunk
-// coverage. Only the last entry relies on it; the rest are clamped to the next offset.
+// coverage. Every entry relies on it, clamped to the next entry's offset.
 const ZIP_EXTRA_FIELD_ESTIMATE = 100;
 
 // Tail prefetch heuristics for Central Directory estimation
@@ -486,7 +486,8 @@ export default class AdaptiveHttpReader extends Reader {
       const entryEnd = Math.min(
         entry.offset +
           ZIP_LOCAL_HEADER_SIZE +
-          entry.filename.length +
+          (entry.rawFilename ?? entry.filename).length +
+          (entry.rawExtraField?.length ?? 0) +
           ZIP_EXTRA_FIELD_ESTIMATE +
           entry.compressedSize,
         sorted[i + 1]?.offset ?? Infinity,

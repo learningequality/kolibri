@@ -1376,6 +1376,28 @@ describe('ZipFile lazy loading', () => {
       expect(findRangeOverlaps(rangeHeaders())).toEqual([]);
     });
 
+    it.each([
+      ['long non-ASCII names', '学'.repeat(60), {}],
+      ['long extra fields', 'image', { 0xcafe: new Uint8Array(150) }],
+    ])('extracts every entry of an archive with %s', async (_, prefix, extra) => {
+      const zipContents = {};
+      for (let i = 0; i < 20; i++) {
+        zipContents[`${prefix}${i}.png`] = [new Uint8Array(10000).fill(i + 1), { extra }];
+      }
+      setupTrackingMockServer(zipSync(zipContents, { level: 0 }), 'long-headers.zip');
+      const zip = new ZipFile('long-headers.zip', { maxFullLoadSize: 1000, chunkSize: 20000 });
+
+      const names = await zip.filenames();
+      expect(names).toEqual(Object.keys(zipContents));
+      const files = await Promise.all(names.map(name => zip.file(name)));
+
+      files.forEach((file, i) => {
+        expect(file.obj).toHaveLength(10000);
+        expect(file.obj.every(byte => byte === i + 1)).toBe(true);
+      });
+      expect(findRangeOverlaps(rangeHeaders())).toEqual([]);
+    });
+
     describe('when zip.js reads below the tail to find the central directory', () => {
       function prependBytes(archive, count) {
         const prepended = new Uint8Array(count + archive.length);
