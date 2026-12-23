@@ -72,6 +72,7 @@
         }"
         :allowMarkComplete="allowMarkComplete"
         @mounted="contentPageMounted = true"
+        @unmounted="contentPageMounted = false"
         @finished="$refs.activityBar && $refs.activityBar.animateNextSteps()"
         @error="onError"
       />

@@ -6,6 +6,7 @@ import router from 'kolibri/router';
 import { clearError, error } from 'kolibri/utils/appError';
 import { createTranslator } from 'kolibri/utils/i18n';
 import ContentNodeResource from 'kolibri-common/apiResources/ContentNodeResource';
+import TrackProgressResource from 'kolibri-common/apiResources/TrackProgressResource';
 /* eslint-disable import-x/named */
 import useChannels, { useChannelsMock } from 'kolibri-common/composables/useChannels';
 import { setCurrentDevice } from '../../composables/useDevices';
@@ -23,6 +24,7 @@ import TopicsContentPage from '../TopicsContentPage';
 jest.mock('kolibri/urls');
 jest.mock('kolibri/client');
 jest.mock('kolibri-common/apiResources/ContentNodeResource');
+jest.mock('kolibri-common/apiResources/TrackProgressResource');
 jest.mock('kolibri-common/composables/useChannels');
 jest.mock('../../composables/useCoreLearn');
 jest.mock('../../composables/useDevices');
@@ -98,6 +100,8 @@ describe('TopicsContentPage entered without base_languages', () => {
       (id, { params }) =>
         responses[`${id}@${params.baseurl}`] || responses[id] || Promise.resolve(makeResource(id)),
     );
+    TrackProgressResource.create.mockReset();
+    TrackProgressResource.create.mockResolvedValue({});
     fetchChannels = jest.fn(() => Promise.resolve([]));
     useChannels.mockImplementation(() =>
       useChannelsMock({
@@ -178,6 +182,21 @@ describe('TopicsContentPage entered without base_languages', () => {
     await flushPromises();
     expectResource('Resource b');
     expect(error.value).toBeNull();
+  });
+
+  it('renders the next resource when the progress session of the previous one starts late', async () => {
+    const session = pending();
+    const next = pending();
+    TrackProgressResource.create.mockReturnValueOnce(session.promise);
+    responses.b = next.promise;
+    await goToResource('a');
+    expectResource('Resource a');
+    await goToResource('b');
+    session.resolve({ session_id: 'session-a', time_spent: 5 });
+    await flushPromises();
+    next.resolve(makeResource('b'));
+    await flushPromises();
+    expectResource('Resource b');
   });
 
   it('loads the same resource again when the device changes', async () => {
