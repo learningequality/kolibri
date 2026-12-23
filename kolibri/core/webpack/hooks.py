@@ -14,6 +14,7 @@ import re
 import time
 from abc import abstractmethod
 from functools import partial
+from importlib.resources import files
 from typing import ClassVar
 from urllib.request import url2pathname
 
@@ -25,7 +26,6 @@ from django.utils.safestring import mark_safe
 from django.utils.translation import get_language
 from django.utils.translation import get_language_info
 from django.utils.translation import to_locale
-from importlib_resources import files
 
 from kolibri.plugins import hooks
 
