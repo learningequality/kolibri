@@ -22,7 +22,9 @@
       :route="back"
     >
       <main
+        ref="main"
         class="main-grid"
+        tabindex="-1"
         :aria-labelledby="displayingSearchResults ? null : 'library-channels-heading'"
       >
         <!--
@@ -113,6 +115,7 @@
             v-if="showOtherLibraries"
             data-testid="other-libraries"
             :injectedtr="injecttr"
+            :showAllLanguages="showAllLanguages"
             @availableNetworkDevices="availableNetworkDevices"
           />
         </div>
@@ -452,11 +455,12 @@
 
       showLibrary();
 
+      const main = ref(null);
       const searchBar = ref(null);
 
       function showAllLanguages() {
         setLanguagePreference('');
-        get(searchBar).focus();
+        (get(searchBar) || get(main)).focus();
       }
 
       return {
@@ -477,6 +481,7 @@
         rootNodesLoading,
         rootNodes,
         isLanguageFilterEmpty,
+        main,
         searchBar,
         showAllLanguages,
         pageLoading,

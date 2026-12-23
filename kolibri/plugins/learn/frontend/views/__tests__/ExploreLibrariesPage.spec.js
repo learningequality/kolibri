@@ -1,8 +1,15 @@
 import { createLocalVue, mount, shallowMount } from '@vue/test-utils';
+import { render, screen } from '@testing-library/vue';
+import userEvent from '@testing-library/user-event';
+import flushPromises from 'flush-promises';
 import Vuex, { Store } from 'vuex';
 import VueRouter from 'vue-router';
 import ExploreLibrariesPage from '../ExploreLibrariesPage';
+import { PageNames } from '../../constants';
 import usePinnedDevices from '../../composables/usePinnedDevices';
+// eslint-disable-next-line import-x/named
+import useDevices, { useDevicesMock } from '../../composables/useDevices';
+import { languageFilterEmptyMessageStrings } from '../LanguageFilterEmptyMessage';
 
 const localVue = createLocalVue();
 localVue.use(Vuex);
@@ -10,9 +17,14 @@ localVue.use(VueRouter);
 
 jest.mock('../../composables/useCardLayoutSpan');
 jest.mock('kolibri-common/composables/useChannels');
+jest.mock('../../composables/currentDeviceData');
 jest.mock('../../composables/useDevices');
 jest.mock('../../composables/useContentLink');
 jest.mock('../../composables/usePinnedDevices');
+
+const router = new VueRouter({
+  routes: [{ path: '/explore_libraries', name: PageNames.EXPLORE_LIBRARIES }],
+});
 
 function makeWrapper({ getters, options, fullMount = false } = {}) {
   const store = new Store({
@@ -22,9 +34,9 @@ function makeWrapper({ getters, options, fullMount = false } = {}) {
     },
   });
   if (fullMount) {
-    return mount(ExploreLibrariesPage, { store, localVue, ...options });
+    return mount(ExploreLibrariesPage, { store, localVue, router, ...options });
   } else {
-    return shallowMount(ExploreLibrariesPage, { store, localVue, ...options });
+    return shallowMount(ExploreLibrariesPage, { store, localVue, router, ...options });
   }
 }
 
@@ -91,6 +103,43 @@ describe('ExploreLibrariesPage', () => {
     await wrapper.vm.$nextTick();
     const libraryItems = wrapper.findAllComponents({ name: 'LibraryItem' });
     expect(libraryItems.length).toEqual(0);
+  });
+
+  describe('when no peer has channels to list', () => {
+    function renderPage(devices) {
+      useDevices.mockImplementation(() => useDevicesMock(devices));
+      render(ExploreLibrariesPage, { store: new Store({}), router });
+      return flushPromises();
+    }
+
+    function showAllLanguagesButton() {
+      return screen.queryByRole('button', {
+        name: languageFilterEmptyMessageStrings.showAllLanguagesAction$(),
+      });
+    }
+
+    beforeEach(() =>
+      router
+        .replace({ name: PageNames.EXPLORE_LIBRARIES, query: { base_languages: 'es' } })
+        .catch(() => {}),
+    );
+
+    afterEach(() => {
+      useDevices.mockImplementation(() => useDevicesMock());
+    });
+
+    it('removes the language filter and focuses the heading when the filter hid the peers', async () => {
+      await renderPage({ isLanguageFilterEmpty: true });
+      await userEvent.click(showAllLanguagesButton());
+      await flushPromises();
+      expect(router.currentRoute.query.base_languages).toBe('');
+      expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+    });
+
+    it('offers no language action when no peer is reachable', async () => {
+      await renderPage();
+      expect(showAllLanguagesButton()).not.toBeInTheDocument();
+    });
   });
 
   // Add more tests as needed for other functionality in the component

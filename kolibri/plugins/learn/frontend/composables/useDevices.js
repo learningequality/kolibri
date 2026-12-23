@@ -3,6 +3,7 @@
  */
 
 import { computed, ref, onBeforeUnmount, watch } from 'vue';
+import isEmpty from 'lodash/isEmpty';
 import omit from 'lodash/omit';
 import { NetworkLocationResource } from 'kolibri-common/apiResources/NetworkLocationResource';
 import RemoteChannelResource from 'kolibri-common/apiResources/RemoteChannelResource';
@@ -79,33 +80,47 @@ export default function useDevices() {
   const { instanceId, baseurl, deviceName } = currentDeviceData();
 
   const deviceChannelsMap = ref({});
+  const devicesEmptiedByLanguageFilter = ref({});
   const isAwaitingDevices = ref(true);
   const unansweredRequests = ref({});
 
   function fetchDeviceChannels(device, getBaseLanguageFilterParams) {
     const id = device.instance_id;
     const request = Symbol(id);
+    const params = { baseurl: device.base_url, include_coach_content: get(hasRole) };
+    const languageFilterParams = getBaseLanguageFilterParams(device);
 
-    function showChannels(channels) {
-      if (get(unansweredRequests)[id] !== request) {
+    function isSuperseded() {
+      return get(unansweredRequests)[id] !== request;
+    }
+
+    function showChannels(channels, isEmptiedByLanguageFilter) {
+      if (isSuperseded()) {
         return;
       }
       set(unansweredRequests, omit(get(unansweredRequests), id));
       set(deviceChannelsMap, { ...get(deviceChannelsMap), [id]: channels });
+      set(devicesEmptiedByLanguageFilter, {
+        ...get(devicesEmptiedByLanguageFilter),
+        [id]: isEmptiedByLanguageFilter,
+      });
     }
 
     set(unansweredRequests, { ...get(unansweredRequests), [id]: request });
-    fetchChannels({
-      baseurl: device.base_url,
-      ...getBaseLanguageFilterParams(device),
-      include_coach_content: get(hasRole),
-    })
-      .then(showChannels)
+    fetchChannels({ ...params, ...languageFilterParams })
+      .then(channels => {
+        if (channels.length || isEmpty(languageFilterParams) || isSuperseded()) {
+          showChannels(channels, false);
+          return;
+        }
+        set(deviceChannelsMap, { ...get(deviceChannelsMap), [id]: [] });
+        return fetchChannels(params).then(allChannels => showChannels([], allChannels.length > 0));
+      })
       .catch(() => {
         // If we fail to fetch channels, set the channels to an empty array
         // to avoid repeatedly polling devices that are returning an error
         // code.
-        showChannels([]);
+        showChannels([], false);
       });
   }
 
@@ -168,6 +183,7 @@ export default function useDevices() {
         isAwaitingDevices.value = false;
       });
       watch(baseLanguages, () => reloadDeviceChannels(getBaseLanguageFilterParams));
+      onBeforeUnmount(() => set(unansweredRequests, {}));
     }
   }
 
@@ -192,11 +208,19 @@ export default function useDevices() {
         Object.keys(get(networkDevices)).some(id => get(unansweredRequests)[id])),
   );
 
+  const isLanguageFilterEmpty = computed(
+    () =>
+      !get(isLoadingChannels) &&
+      !get(networkDevicesWithChannels).length &&
+      Object.keys(get(networkDevices)).some(id => get(devicesEmptiedByLanguageFilter)[id]),
+  );
+
   return {
     fetchDevices,
     deviceChannelsMap,
     keepDeviceChannelsUpdated,
     isLoadingChannels,
+    isLanguageFilterEmpty,
     isLoading,
     setCurrentDevice,
     instanceId,

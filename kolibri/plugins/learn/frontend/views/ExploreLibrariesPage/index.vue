@@ -21,6 +21,11 @@
     <div v-if="loading">
       <KCircularLoader />
     </div>
+    <LanguageFilterEmptyMessage
+      v-else-if="isLanguageFilterEmpty"
+      context="channels"
+      :showAllLanguages="showAllLanguages"
+    />
     <FadeInTransitionGroup v-else>
       <LibraryItem
         v-for="device in pinnedDevices"
@@ -79,12 +84,15 @@
   import { ref, watch } from 'vue';
   import ImmersivePage from 'kolibri/components/pages/ImmersivePage';
   import commonCoreStrings from 'kolibri/uiText/commonCoreStrings';
+  import { focusPageHeading } from 'kolibri/composables/usePageTitle';
   import { pageLoading } from 'kolibri-common/composables/usePageLoading';
   import commonLearnStrings from '../commonLearnStrings';
   import FadeInTransitionGroup from '../FadeInTransitionGroup';
+  import LanguageFilterEmptyMessage from '../LanguageFilterEmptyMessage';
   import useCardLayoutSpan from '../../composables/useCardLayoutSpan';
   import useContentLink from '../../composables/useContentLink';
   import useDevices from '../../composables/useDevices';
+  import useLanguageFilter from '../../composables/useLanguageFilter';
   import usePinnedDevices from '../../composables/usePinnedDevices';
   import LibraryItem from './LibraryItem';
 
@@ -95,6 +103,7 @@
     components: {
       FadeInTransitionGroup,
       ImmersivePage,
+      LanguageFilterEmptyMessage,
       LibraryItem,
     },
     mixins: [commonCoreStrings, commonLearnStrings],
@@ -104,6 +113,7 @@
         keepDeviceChannelsUpdated,
         deviceChannelsMap,
         isLoadingChannels,
+        isLanguageFilterEmpty,
       } = useDevices();
       const {
         handlePinToggle,
@@ -113,6 +123,7 @@
         pinnedDevicesExist,
       } = usePinnedDevices(networkDevicesWithChannels);
       const { back } = useContentLink();
+      const { setLanguagePreference } = useLanguageFilter();
       const { makeComputedCardCount } = useCardLayoutSpan();
       const moreDevices = ref(0);
 
@@ -133,6 +144,11 @@
 
       const cardsToDisplay = makeComputedCardCount(1, 3);
 
+      function showAllLanguages() {
+        setLanguagePreference('');
+        focusPageHeading();
+      }
+
       return {
         handlePinToggle,
         pinnedDevices,
@@ -142,6 +158,8 @@
         back,
         pageLoading,
         loading: isLoadingChannels,
+        isLanguageFilterEmpty,
+        showAllLanguages,
         moreDevices,
         cardsToDisplay,
       };

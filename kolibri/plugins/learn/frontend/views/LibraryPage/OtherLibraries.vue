@@ -58,7 +58,7 @@
             </span>
           </span>
           <span
-            v-show="!searchingOtherLibraries && !devicesWithChannelsExist"
+            v-show="!searchingOtherLibraries && !librariesAvailable"
             data-testid="no-other"
           >
             <span>
@@ -70,6 +70,12 @@
         </div>
       </KGridItem>
     </KGrid>
+
+    <LanguageFilterEmptyMessage
+      v-if="isLanguageFilterEmpty"
+      context="channels"
+      :showAllLanguages="showAllLanguages"
+    />
 
     <h3
       v-if="!threeLibrariesOrFewer && pinnedDevicesExist && unpinnedDevicesExist"
@@ -151,18 +157,21 @@
   import usePinnedDevices from '../../composables/usePinnedDevices';
   import LibraryItem from '../ExploreLibrariesPage/LibraryItem';
   import FadeInTransitionGroup from '../FadeInTransitionGroup';
+  import LanguageFilterEmptyMessage from '../LanguageFilterEmptyMessage';
   import UnPinnedDevices from './UnPinnedDevices';
 
   export default {
     name: 'OtherLibraries',
     components: {
       FadeInTransitionGroup,
+      LanguageFilterEmptyMessage,
       LibraryItem,
       UnPinnedDevices,
     },
     setup() {
       const {
         isLoadingChannels,
+        isLanguageFilterEmpty,
         networkDevicesWithChannels,
         keepDeviceChannelsUpdated,
         deviceChannelsMap,
@@ -185,6 +194,9 @@
       fetchPinsForUser();
 
       const devicesWithChannelsExist = computed(() => get(networkDevicesWithChannels).length > 0);
+      const librariesAvailable = computed(
+        () => get(devicesWithChannelsExist) || get(isLanguageFilterEmpty),
+      );
 
       // We want to display 2 rows of cards
       // but always display at least 3 cards, if available.
@@ -206,6 +218,8 @@
 
       return {
         devicesWithChannelsExist,
+        isLanguageFilterEmpty,
+        librariesAvailable,
         deviceChannelsMap,
         searchingOtherLibraries: isLoadingChannels,
         windowIsSmall,
@@ -225,9 +239,10 @@
     },
     props: {
       injectedtr: { type: Function, required: true },
+      showAllLanguages: { type: Function, required: true },
     },
     watch: {
-      devicesWithChannelsExist: {
+      librariesAvailable: {
         handler() {
           this.$nextTick(this.showDevices);
         },
@@ -242,7 +257,7 @@
         if (this.searchingOtherLibraries) {
           return;
         }
-        this.$emit('availableNetworkDevices', this.devicesWithChannelsExist);
+        this.$emit('availableNetworkDevices', this.librariesAvailable);
       },
     },
   };

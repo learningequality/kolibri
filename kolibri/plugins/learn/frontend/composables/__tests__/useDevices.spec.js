@@ -1,5 +1,5 @@
 import { reactive } from 'vue';
-import { render } from '@testing-library/vue';
+import { cleanup, render } from '@testing-library/vue';
 import flushPromises from 'flush-promises';
 import { NetworkLocationResource } from 'kolibri-common/apiResources/NetworkLocationResource';
 import ChannelResource from 'kolibri-common/apiResources/ChannelResource';
@@ -110,6 +110,14 @@ function pending() {
   return { promise, resolve };
 }
 
+function hideChannelsByLanguage(
+  answerUnfiltered = () => Promise.resolve(channelsFor(PEER_21, 'fr')),
+) {
+  ChannelResource.list.mockImplementation(({ base_languages, baseurl }) =>
+    base_languages || baseurl === PEER_20.base_url ? Promise.resolve([]) : answerUnfiltered(),
+  );
+}
+
 async function pollDevices() {
   jest.advanceTimersByTime(5000);
   await flushPromises();
@@ -202,14 +210,72 @@ describe('useDevices peer channel previews', () => {
     expect(deviceChannelsMap.value[PEER_21.instance_id]).toEqual(channelsFor(PEER_21, 'es'));
   });
 
+  describe('isLanguageFilterEmpty', () => {
+    beforeEach(() => hideChannelsByLanguage());
+
+    it('is false when another peer has channels', async () => {
+      ChannelResource.list.mockImplementation(({ base_languages }) =>
+        Promise.resolve(base_languages ? [] : [{ id: 'channel' }]),
+      );
+      const { isLanguageFilterEmpty } = await loadPreviews();
+      expect(isLanguageFilterEmpty.value).toBe(false);
+    });
+
+    it('is false when the channel requests fail', async () => {
+      ChannelResource.list.mockRejectedValue(new Error('Peer unreachable'));
+      const { isLanguageFilterEmpty } = await loadPreviews();
+      expect(isLanguageFilterEmpty.value).toBe(false);
+    });
+
+    it('is false once the peer that the filter emptied leaves the network', async () => {
+      jest.useFakeTimers();
+      const { isLanguageFilterEmpty } = await loadPreviews();
+      expect(isLanguageFilterEmpty.value).toBe(true);
+      NetworkLocationResource.list.mockResolvedValue([]);
+      await pollDevices();
+      expect(isLanguageFilterEmpty.value).toBe(false);
+    });
+
+    it('is false when the filtered peer has no channels in any language', async () => {
+      ChannelResource.list.mockResolvedValue([]);
+      const { isLanguageFilterEmpty, isLoadingChannels } = await loadPreviews();
+      expect(isLoadingChannels.value).toBe(false);
+      expect(isLanguageFilterEmpty.value).toBe(false);
+    });
+
+    it('waits for the unfiltered answer of a peer whose filtered answer is empty', async () => {
+      const unfiltered = pending();
+      hideChannelsByLanguage(() => unfiltered.promise);
+      const { deviceChannelsMap, isLanguageFilterEmpty, isLoadingChannels } = await loadPreviews();
+      expect(isLoadingChannels.value).toBe(true);
+      expect(isLanguageFilterEmpty.value).toBe(false);
+      unfiltered.resolve(channelsFor(PEER_21, 'fr'));
+      await flushPromises();
+      expect(isLoadingChannels.value).toBe(false);
+      expect(isLanguageFilterEmpty.value).toBe(true);
+      expect(deviceChannelsMap.value[PEER_21.instance_id]).toEqual([]);
+      const [, unfilteredParams] = channelParamsFor(PEER_21.base_url);
+      expect(unfilteredParams).toEqual(expect.objectContaining({ include_coach_content: false }));
+      expect(unfilteredParams).not.toHaveProperty('base_languages');
+    });
+
+    it('is false when the unfiltered request of an emptied peer fails', async () => {
+      hideChannelsByLanguage(() => Promise.reject(new Error('Peer unreachable')));
+      const { isLanguageFilterEmpty, isLoadingChannels } = await loadPreviews();
+      expect(isLoadingChannels.value).toBe(false);
+      expect(isLanguageFilterEmpty.value).toBe(false);
+    });
+  });
+
   describe('isLoadingChannels', () => {
-    beforeEach(() => ChannelResource.list.mockResolvedValue([]));
+    beforeEach(() => hideChannelsByLanguage());
 
     it('is true until the device list arrives', async () => {
       const deviceList = pending();
       NetworkLocationResource.list.mockReturnValue(deviceList.promise);
-      const { isLoadingChannels } = await loadPreviews();
+      const { isLanguageFilterEmpty, isLoadingChannels } = await loadPreviews();
       expect(isLoadingChannels.value).toBe(true);
+      expect(isLanguageFilterEmpty.value).toBe(false);
       deviceList.resolve([]);
       await flushPromises();
       expect(isLoadingChannels.value).toBe(false);
@@ -238,14 +304,15 @@ describe('useDevices peer channel previews', () => {
 
     it('stays true through a device poll while the refetch is unanswered', async () => {
       jest.useFakeTimers();
-      const { isLoadingChannels } = await loadPreviews();
-      expect(isLoadingChannels.value).toBe(false);
+      const { isLanguageFilterEmpty, isLoadingChannels } = await loadPreviews();
+      expect(isLanguageFilterEmpty.value).toBe(true);
       holdChannelRequests();
       mockRoute.query = { base_languages: 'fr' };
       await flushPromises();
       await pollDevices();
       expect(NetworkLocationResource.list).toHaveBeenCalledTimes(2);
       expect(isLoadingChannels.value).toBe(true);
+      expect(isLanguageFilterEmpty.value).toBe(false);
     });
 
     it('stays true when only the requests for a superseded language are answered', async () => {
@@ -265,6 +332,7 @@ describe('useDevices peer channel previews', () => {
       const { isLoadingChannels } = await loadPreviews();
       mockRoute.query = { base_languages: 'fr' };
       await flushPromises();
+      ChannelResource.list.mockResolvedValue([]);
       await resolveHeld(PEER_21, 'fr', []);
       await resolveHeld(PEER_20, 'fr', []);
       expect(isLoadingChannels.value).toBe(false);
@@ -293,7 +361,7 @@ describe('useDevices peer channel previews', () => {
     });
 
     it('returns to loading when the language changes, until a peer answers', async () => {
-      const { isLoadingChannels } = await loadPreviews();
+      const { isLanguageFilterEmpty, isLoadingChannels } = await loadPreviews();
       expect(isLoadingChannels.value).toBe(false);
       const resolveHeld = holdChannelRequests();
       mockRoute.query = { base_languages: 'fr' };
@@ -301,6 +369,7 @@ describe('useDevices peer channel previews', () => {
       expect(isLoadingChannels.value).toBe(true);
       await resolveHeld(PEER_21, 'fr');
       expect(isLoadingChannels.value).toBe(false);
+      expect(isLanguageFilterEmpty.value).toBe(false);
     });
 
     it('stays loading while one peer has failed and another has yet to answer', async () => {
@@ -367,6 +436,21 @@ describe('useDevices peer channel previews', () => {
       });
     });
 
+    it('removes an emptied preview before the unfiltered request answers', async () => {
+      const { deviceChannelsMap, isLoadingChannels, networkDevicesWithChannels } =
+        await loadPreviews();
+      const unfiltered = pending();
+      hideChannelsByLanguage(() => unfiltered.promise);
+      mockRoute.query = { base_languages: 'fr' };
+      await flushPromises();
+      expect(deviceChannelsMap.value[PEER_21.instance_id]).toEqual([]);
+      expect(networkDevicesWithChannels.value).toEqual([]);
+      expect(isLoadingChannels.value).toBe(true);
+      unfiltered.resolve([]);
+      await flushPromises();
+      expect(isLoadingChannels.value).toBe(false);
+    });
+
     it('keeps the new preview when an older request resolves after it', async () => {
       const resolveHeld = holdChannelRequests();
       const { deviceChannelsMap } = await loadPreviews();
@@ -375,6 +459,28 @@ describe('useDevices peer channel previews', () => {
       await resolveHeld(PEER_21, 'fr');
       await resolveHeld(PEER_21, 'es');
       expect(deviceChannelsMap.value[PEER_21.instance_id]).toEqual(channelsFor(PEER_21, 'fr'));
+    });
+
+    it('sends no unfiltered request after an empty answer for a superseded language', async () => {
+      const resolveHeld = holdChannelRequests();
+      await loadPreviews();
+      mockRoute.query = { base_languages: 'fr' };
+      await flushPromises();
+      await resolveHeld(PEER_21, 'es', []);
+      expect(channelParamsFor(PEER_21.base_url)).toEqual([
+        expect.objectContaining({ base_languages: 'es' }),
+        expect.objectContaining({ base_languages: 'fr' }),
+      ]);
+    });
+
+    it('sends no unfiltered request after an empty answer that arrives once unmounted', async () => {
+      const resolveHeld = holdChannelRequests();
+      await loadPreviews();
+      cleanup();
+      await resolveHeld(PEER_21, 'es', []);
+      expect(channelParamsFor(PEER_21.base_url)).toEqual([
+        expect.objectContaining({ base_languages: 'es' }),
+      ]);
     });
 
     it('asks a peer again when it returns after the language changed without it', async () => {

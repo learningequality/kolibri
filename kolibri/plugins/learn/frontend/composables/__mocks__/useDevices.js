@@ -41,6 +41,7 @@ const MOCK_DEFAULTS = {
   networkDevicesWithChannels: ref([]),
   keepDeviceChannelsUpdated: jest.fn(),
   isLoadingChannels: false,
+  isLanguageFilterEmpty: false,
   isLoading: false,
 };
 

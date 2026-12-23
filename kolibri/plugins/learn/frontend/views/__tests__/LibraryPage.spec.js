@@ -284,6 +284,7 @@ describe('LibraryPage', () => {
         ...options,
         propsData: {
           injectedtr: msgId => translations[msgId], // mock the translation function
+          showAllLanguages: jest.fn(),
         },
       });
       await flushPromises();
@@ -341,6 +342,12 @@ describe('LibraryPage', () => {
         expect(wrapper.find('[data-testid="no-other-label"').text()).toEqual(
           translations.noOtherLibraries,
         );
+      });
+      it('replaces the "no other" label when only the language filter hides the peers', async () => {
+        useDevices.mockImplementation(() => useDevicesMock({ isLanguageFilterEmpty: true }));
+        wrapper = await makeOtherLibrariesWrapper();
+        expect(wrapper.find('[data-testid="no-other"').isVisible()).toBe(false);
+        expect(wrapper.findComponent({ name: 'LanguageFilterEmptyMessage' }).exists()).toBe(true);
       });
       it('display "pinned" label', async () => {
         usePinnedDevices.mockImplementation(() =>
@@ -995,6 +1002,17 @@ describe('LibraryPage', () => {
         );
       });
 
+      it('points to the libraries around the user until the peer that the filter hid leaves', async () => {
+        const isLanguageFilterEmpty = ref(true);
+        useDevices.mockImplementation(() => useDevicesMock({ isLanguageFilterEmpty }));
+        await renderPage();
+        expect(showAllLanguagesButton()).toBeInTheDocument();
+        expect(screen.getByTestId('nothing-in-lib-label')).toBeInTheDocument();
+        isLanguageFilterEmpty.value = false;
+        await flushPromises();
+        expectEmptyLibraryPage();
+      });
+
       describe('after a peer with channels has answered', () => {
         const isLoadingChannels = ref(false);
 
@@ -1057,6 +1075,22 @@ describe('LibraryPage', () => {
         await renderPage();
         expect(showAllLanguagesButton()).not.toBeInTheDocument();
         expectEmptyLibraryPage();
+      });
+
+      it('shows the empty library page when no peer has channels once the filter is removed', async () => {
+        useDevices.mockImplementation(() =>
+          useDevicesMock({
+            isLanguageFilterEmpty: Boolean(viewRouter.currentRoute.query.base_languages),
+          }),
+        );
+        await renderPage();
+        await userEvent.click(showAllLanguagesButton());
+        await flushPromises();
+        expect(viewRouter.currentRoute.query.base_languages).toBe('');
+        expect(mockLockrStore[`languagePreference_${USER_ID}`]).toBe('');
+        expect(showAllLanguagesButton()).not.toBeInTheDocument();
+        expectEmptyLibraryPage();
+        expect(screen.getByRole('main')).toHaveFocus();
       });
     });
 
