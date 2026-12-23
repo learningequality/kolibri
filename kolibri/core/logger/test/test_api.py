@@ -42,7 +42,115 @@ from .factory_logger import FacilityUserFactory
 from .helpers import EvaluationMixin
 
 
-class ContentSummaryLogCSVExportTestCase(APITestCase):
+class ExportLogsDateRangeMixin:
+    def setUp(self):
+        super().setUp()
+        enqueue_patch = mock.patch.object(log_exports_cleanup, "enqueue")
+        enqueue_patch.start()
+        self.addCleanup(enqueue_patch.stop)
+
+    def _create_dated_log(self, day):
+        return self.log_factory.create(
+            user=self.user1,
+            content_id=uuid.uuid4().hex,
+            channel_id="6199dde695db4ee4ab392222d5af1e5c",
+            start_timestamp=datetime.datetime(2023, 3, day, tzinfo=pytz.UTC),
+        ).content_id
+
+    def _filename(self, start, end):
+        return (
+            f"{self.facility.name}_{self.facility.id[:4]}"
+            f"_content_{self.log_type}_logs_from_{start}_to_{end}.csv"
+        )
+
+    def _export_to_storage(self, **dates):
+        call_command(
+            "exportlogs",
+            log_type=self.log_type,
+            use_storage=True,
+            overwrite=True,
+            **dates,
+        )
+
+    def _exported_content_ids(self, filepath):
+        with open_csv_for_reading(local_filepath=filepath) as f:
+            return {row[str(labels["content_id"])] for row in csv.DictReader(f)}
+
+    def test_missing_date_leaves_that_side_unbounded(self):
+        early = self._create_dated_log(1)
+        late = self._create_dated_log(20)
+        recent = set(self.log_model.objects.values_list("content_id", flat=True)) - {
+            early,
+            late,
+        }
+        for dates, expected in (
+            ({}, recent | {early, late}),
+            ({"start_date": "2023-03-10"}, recent | {late}),
+            ({"end_date": "2023-03-10"}, {early}),
+        ):
+            with self.subTest(**dates), tempfile.TemporaryDirectory() as directory:
+                filepath = os.path.join(directory, "logs.csv")
+                call_command(
+                    "exportlogs",
+                    log_type=self.log_type,
+                    output_file=filepath,
+                    **dates,
+                )
+                self.assertEqual(self._exported_content_ids(filepath), expected)
+
+    def test_local_export_without_dates_then_cleanup_on_empty_storage(self):
+        expected = set(self.log_model.objects.values_list("content_id", flat=True))
+        with tempfile.TemporaryDirectory() as cwd, tempfile.TemporaryDirectory() as private_root:
+            with self.settings(
+                PRIVATE_FILE_STORAGE={
+                    "BACKEND": "django.core.files.storage.FileSystemStorage",
+                    "OPTIONS": {"location": private_root},
+                }
+            ):
+                with mock.patch("os.getcwd", return_value=cwd):
+                    call_command("exportlogs", log_type=self.log_type)
+                log_exports_cleanup()
+            self.assertEqual(
+                self._exported_content_ids(os.path.join(cwd, self._filename("", ""))),
+                expected,
+            )
+
+    def test_cleanup_keeps_latest_export_with_missing_date(self):
+        for dates, filename in (
+            ({}, self._filename("", "")),
+            ({"start_date": "2023-03-05"}, self._filename("2023-03-05", "")),
+            ({"end_date": "2023-03-15"}, self._filename("", "2023-03-15")),
+        ):
+            with self.subTest(**dates):
+                self._export_to_storage(start_date="2023-03-05", end_date="2023-03-15")
+                self._export_to_storage(**dates)
+                log_exports_cleanup()
+                _, stored = private_storage.listdir("log_export/")
+                self.assertIn(filename, stored)
+                self.assertNotIn(self._filename("2023-03-05", "2023-03-15"), stored)
+
+    def test_cleanup_keeps_export_whose_dates_are_normalized_when_saved(self):
+        for dates, filename in (
+            (
+                {"start_date": "2023-3-5", "end_date": "2023-3-10"},
+                self._filename("2023-03-05", "2023-03-10"),
+            ),
+            (
+                {"start_date": "2023-03-05T23:30:00-08:00"},
+                self._filename("2023-03-06", ""),
+            ),
+        ):
+            with self.subTest(**dates):
+                self._export_to_storage(**dates)
+                log_exports_cleanup()
+                _, stored = private_storage.listdir("log_export/")
+                self.assertIn(filename, stored)
+
+
+class ContentSummaryLogCSVExportTestCase(ExportLogsDateRangeMixin, APITestCase):
+    log_type = "summary"
+    log_model = ContentSummaryLog
+    log_factory = ContentSummaryLogFactory
     databases = "__all__"
 
     fixtures: ClassVar[list] = ["content_test.json"]
@@ -235,7 +343,10 @@ class ContentSummaryLogCSVExportTestCase(APITestCase):
         assert mock_enqueue.call_count == 2
 
 
-class ContentSessionLogCSVExportTestCase(APITestCase):
+class ContentSessionLogCSVExportTestCase(ExportLogsDateRangeMixin, APITestCase):
+    log_type = "session"
+    log_model = ContentSessionLog
+    log_factory = ContentSessionLogFactory
     databases = "__all__"
 
     fixtures: ClassVar[list] = ["content_test.json"]

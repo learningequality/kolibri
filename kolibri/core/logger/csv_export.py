@@ -233,7 +233,6 @@ classes_info = {
             most_recent_session_log_extra_fields=F("extra_fields"),
             **user_type_annotations,
         ),
-        "filename": CSV_EXPORT_FILENAMES["session"],
         "db_columns": (
             "user__username",
             "user__facility__name",
@@ -261,7 +260,6 @@ classes_info = {
             ),
             **user_type_annotations,
         ),
-        "filename": CSV_EXPORT_FILENAMES["summary"],
         "db_columns": (
             "user__username",
             "user__facility__name",
