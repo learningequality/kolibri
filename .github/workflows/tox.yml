@@ -134,10 +134,10 @@ jobs:
         uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: false
-      - name: Install Python 3.9
-        run: uv python install 3.9
+      - name: Install Python 3.10
+        run: uv python install 3.10
       - name: Install dependencies
-        run: uv sync --group test --extra postgres --python 3.9
+        run: uv sync --group test --extra postgres --python 3.10
       - name: Run tests
         run: |
           uv run python -O -m pytest kolibri --color=no
@@ -157,7 +157,7 @@ jobs:
     timeout-minutes: 20
     strategy:
       matrix:
-        python-version: ['3.9', '3.14']
+        python-version: ['3.10', '3.14']
     services:
       postgres:
         image: postgres:16
@@ -226,7 +226,7 @@ jobs:
     timeout-minutes: 60
     strategy:
       matrix:
-        python-version: [3.8]
+        python-version: ['3.10']
     steps:
       - uses: actions/checkout@v7.0.1
         with:
