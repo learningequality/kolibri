@@ -1,6 +1,7 @@
 import { useRoute } from 'vue-router/composables'; // eslint-disable-line
 import { NetworkLocationResource } from 'kolibri-common/apiResources/NetworkLocationResource';
-import { currentDeviceData, setCurrentDevice } from '../useDevices';
+import { currentDeviceData } from '../currentDeviceData';
+import { setCurrentDevice } from '../useDevices';
 
 jest.mock('vue-router/composables', () => ({
   useRoute: jest.fn(),

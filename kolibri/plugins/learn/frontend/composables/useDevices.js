@@ -3,7 +3,6 @@
  */
 
 import { computed, ref, onBeforeUnmount, watch } from 'vue';
-import { useRoute } from 'vue-router/composables';
 import { NetworkLocationResource } from 'kolibri-common/apiResources/NetworkLocationResource';
 import RemoteChannelResource from 'kolibri-common/apiResources/RemoteChannelResource';
 import { get, set, useTimeoutPoll } from '@vueuse/core';
@@ -14,12 +13,7 @@ import useChannels from 'kolibri-common/composables/useChannels';
 import plugin_data from 'kolibri-plugin-data';
 import { KolibriStudioId } from '../constants';
 import { learnStrings } from '../views/commonLearnStrings';
-
-/**
- * The ref is defined in the outer scope so it can be used as a shared store.
- * @type {import('vue').Ref<?object>}
- */
-const currentDevice = ref(null);
+import { currentDevice, currentDeviceData } from './currentDeviceData';
 
 const { kolibriLibrary$ } = learnStrings;
 
@@ -74,42 +68,6 @@ export function setCurrentDevice(id) {
     set(currentDevice, device);
     return device;
   });
-}
-
-/**
- * Build a computed ref that runs `callback` against the current device only when
- * the device's `id` or `instance_id` matches the routed device id.
- * @param {import('vue').Ref<?string>} routingDeviceId - Reactive device id from the route.
- * @param {(device: object) => unknown} callback - Selector applied to the matching device.
- * @returns {import('vue').ComputedRef<unknown>} Computed ref returning the selector's
- * result, or undefined when the current device is not the routed device.
- */
-function computedDevice(routingDeviceId, callback) {
-  return computed(() => {
-    const device = get(currentDevice);
-    const deviceId = get(routingDeviceId);
-    if (device && (device.id === deviceId || device.instance_id === deviceId)) {
-      return callback(device);
-    }
-    return undefined;
-  });
-}
-
-export function currentDeviceData() {
-  const route = useRoute();
-  const routingDeviceId = computed(() => route.params.deviceId);
-
-  const instanceId = computedDevice(routingDeviceId, device => device.instance_id);
-  const baseurl = computedDevice(routingDeviceId, device => device.base_url);
-  const deviceName = computedDevice(routingDeviceId, device => device.device_name);
-  const kolibriVersion = computedDevice(routingDeviceId, device => device.kolibri_version);
-
-  return {
-    instanceId,
-    baseurl,
-    deviceName,
-    kolibriVersion,
-  };
 }
 
 export default function useDevices() {

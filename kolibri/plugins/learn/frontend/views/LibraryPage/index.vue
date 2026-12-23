@@ -220,11 +220,8 @@
   import useContentLink from '../../composables/useContentLink';
   import useCoreLearn from '../../composables/useCoreLearn';
   import useDeviceSettings from '../../composables/useDeviceSettings';
-  import {
-    currentDeviceData,
-    setCurrentDevice,
-    StudioNotAllowedError,
-  } from '../../composables/useDevices';
+  import { currentDeviceData } from '../../composables/currentDeviceData';
+  import { setCurrentDevice, StudioNotAllowedError } from '../../composables/useDevices';
   import useSearch from '../../composables/useSearch';
   import useLanguageFilter from '../../composables/useLanguageFilter';
   import useLearnerResources from '../../composables/useLearnerResources';

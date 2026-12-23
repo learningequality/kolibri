@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router/composables';
 import useMinimumKolibriVersion from 'kolibri/composables/useMinimumKolibriVersion';
 import useLanguagePreference from 'kolibri-common/composables/useLanguagePreference';
 import { KolibriStudioId } from '../constants';
-import { currentDeviceData } from './useDevices';
+import { currentDeviceData } from './currentDeviceData';
 
 const { isMinimumKolibriVersion } = useMinimumKolibriVersion(0, 21);
 

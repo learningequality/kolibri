@@ -23,6 +23,7 @@ jest.mock('kolibri-common/apiResources/ContentNodeResource');
 jest.mock('../../composables/useDownloadRequests');
 jest.mock('kolibri-common/composables/useChannels');
 jest.mock('../../composables/useCoreLearn');
+jest.mock('../../composables/currentDeviceData');
 jest.mock('../../composables/useDevices');
 jest.mock('vue-router/composables', () => ({
   useRoute: jest.fn(() => ({ params: {}, query: {}, name: null })),

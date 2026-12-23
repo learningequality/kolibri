@@ -26,12 +26,9 @@ import SearchFiltersSidePanel from '../SearchFiltersSidePanel';
 import OtherLibraries from '../LibraryPage/OtherLibraries';
 /* eslint-disable import-x/named */
 import usePinnedDevices, { usePinnedDevicesMock } from '../../composables/usePinnedDevices';
-import useDevices, {
-  useDevicesMock,
-  currentDeviceData,
-  setCurrentDevice,
-} from '../../composables/useDevices';
+import useDevices, { useDevicesMock, setCurrentDevice } from '../../composables/useDevices';
 /* eslint-enable import-x/named */
+import { currentDeviceData } from '../../composables/currentDeviceData';
 import { setSeedingBaseLanguages } from '../../composables/useLanguageFilter';
 import { languageFilterEmptyMessageStrings } from '../LanguageFilterEmptyMessage';
 
@@ -71,6 +68,7 @@ const CHANNEL = {
 
 jest.mock('kolibri-common/composables/useChannels');
 jest.mock('../../composables/useCardLayoutSpan');
+jest.mock('../../composables/currentDeviceData');
 jest.mock('../../composables/useDevices');
 jest.mock('../../composables/useLearnerResources');
 jest.mock('kolibri-common/composables/useLearningActivities');
