@@ -22,6 +22,8 @@ if (!global.URL.revokeObjectURL) {
 // zip.js, as of 2.25.0, opens an archive by reading this many bytes from its end: a 22-byte
 // end-of-central-directory record plus the longest archive comment, 65535 bytes.
 const ZIPJS_OPENING_READ = 22 + 65535;
+// zip.js 2.8.20 searched this many bytes for an end-of-central-directory record.
+const MAX_APPENDED_DATA_SIZE = 1048560;
 
 /**
  * Helper to create a zip file with specified contents
@@ -244,6 +246,55 @@ describe('ZipFile public API', () => {
 
     await expect(zip.filenames()).resolves.toEqual(['lib/a.js', 'index.html']);
     await zip.close();
+  });
+
+  it('extracts entries from an archive with bytes after its end-of-central-directory record', async () => {
+    const index = new Uint8Array(1200000).fill(120);
+    const zipped = zipSync(
+      { 'index.html': index, 'assets/app.js': strToU8('Runtime') },
+      { level: 0 },
+    );
+    const archive = new Uint8Array(zipped.length + 70000);
+    archive.set(zipped);
+    const onRange = jest.fn();
+    setupMockServer(archive, 'test.zip', onRange);
+    const zip = new ZipFile('test.zip', { maxFullLoadSize: 0 });
+
+    await expect(zip.filenames()).resolves.toEqual(['index.html', 'assets/app.js']);
+    expect(Math.min(...onRange.mock.calls.map(([start]) => start))).toBe(
+      archive.length - (ZIPJS_OPENING_READ + MAX_APPENDED_DATA_SIZE),
+    );
+    const app = await zip.file('assets/app.js');
+    expect(app.toString()).toBe('Runtime');
+    const page = await zip.file('index.html', { replacePaths: false });
+    expect(page.toString() === 'x'.repeat(index.length)).toBe(true);
+    await zip.close();
+  });
+
+  it('extracts entries from an archive with an unsafe entry name', async () => {
+    const zip = setupZip({ 'ok.txt': 'fine', '../x.txt': 'up' });
+
+    await expect(zip.filenames()).resolves.toEqual(['ok.txt', '../x.txt']);
+    const ok = await zip.file('ok.txt');
+    expect(ok.toString()).toBe('fine');
+    const unsafe = await zip.file('../x.txt');
+    expect(unsafe.toString()).toBe('up');
+  });
+
+  it('extracts an entry whose local header CRC differs from its central entry', async () => {
+    const content = 'Local header. '.repeat(50);
+    const archive = createTestZip({ 'a.txt': content, 'b.txt': 'second' });
+    // fflate's `zipSync` writes the first entry's CRC-32 at bytes 14-17, with flag bit 3 clear.
+    for (let i = 14; i < 18; i++) {
+      archive[i] ^= 0xff;
+    }
+    setupMockServer(archive);
+    const zip = new ZipFile('test.zip');
+
+    const first = await zip.file('a.txt');
+    expect(first.toString()).toBe(content);
+    const second = await zip.file('b.txt');
+    expect(second.toString()).toBe('second');
   });
 
   describe('file() - single file extraction', () => {
