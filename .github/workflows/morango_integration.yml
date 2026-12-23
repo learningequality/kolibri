@@ -21,14 +21,14 @@ env:
   SETUPTOOLS_SCM_IGNORE_VCS_ROOTS: ${{ github.workspace }}
 jobs:
   morango_integration_tests_sqlite:
-    name: Morango Integration Tests for uv-supported Python versions
+    name: Morango Integration Tests with SQLite
     runs-on: ubuntu-latest
     timeout-minutes: 75
     env:
       INTEGRATION_TEST: 'true'
     strategy:
       matrix:
-        python-version: ['3.8', '3.9', '3.10', '3.11', '3.12', '3.13', '3.14']
+        python-version: ['3.10', '3.11', '3.12', '3.13', '3.14']
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -45,62 +45,6 @@ jobs:
           uv pip install -e .
       - name: Test with pytest
         run: uv run pytest kolibri/core/auth/test/test_morango_integration.py
-  morango_integration_tests_sqlite_no_uv:
-    name: Morango Integration Tests for Python versions without uv support
-    runs-on: ubuntu-latest
-    timeout-minutes: 75
-    env:
-      INTEGRATION_TEST: 'true'
-      PYTHONPATH: /home/runner/work/kolibri/kolibri
-      KOLIBRI_HOME: /tmp/.kolibri
-      DJANGO_SETTINGS_MODULE: kolibri.deployment.default.settings.test
-      KOLIBRI_RUN_MODE: test
-      SKIP_PY_CHECK: "1"
-    strategy:
-      matrix:
-        python-version: [3.6, 3.7]
-    container:
-      image: python:${{ matrix.python-version }}-buster
-    steps:
-      - name: Fix apt sources for archived Buster repos
-        run: |
-          echo "deb http://archive.debian.org/debian-archive/debian/ buster main" > /etc/apt/sources.list
-          echo "deb http://archive.debian.org/debian-archive/debian-security/ buster/updates main" >> /etc/apt/sources.list
-          # archive.debian.org regularly stalls mid-transfer, and apt bounds a
-          # single stalled connection but never its own total runtime — long
-          # enough to hold the job open for hours rather than failing it.
-          cat > /etc/apt/apt.conf.d/99archive <<'EOF'
-          Acquire::Check-Valid-Until "false";
-          Acquire::Retries "3";
-          Acquire::http::Timeout "30";
-          Acquire::https::Timeout "30";
-          EOF
-          timeout 300 apt-get -y -qq update
-          timeout 300 apt-get install -y git git-lfs
-      - uses: actions/checkout@v7.0.1
-        with:
-          fetch-depth: 0
-      # The buster container runs as root but the checkout is owned by the
-      # runner user, so git refuses to operate without this.
-      - name: Fix git safe directory
-        run: git config --global --add safe.directory /__w/kolibri/kolibri
-      - name: Set up uv
-        uses: astral-sh/setup-uv@v10.4.2
-        with:
-          enable-cache: false
-      - name: Install dependencies
-        run: |
-          uv pip install --system --group base --group test
-          uv pip install --system -r requirements/cext.txt
-          make set-no-uv-python-version-for-tests
-          # Create a kolibri CLI wrapper since pip install -e . can't work on 3.6
-          # (build backend requires Python 3.8+). The morango integration tests
-          # spawn kolibri as a subprocess.
-          echo '#!/usr/bin/env python' > /usr/local/bin/kolibri
-          echo 'from kolibri.utils.cli import main; main()' >> /usr/local/bin/kolibri
-          chmod +x /usr/local/bin/kolibri
-      - name: Test with pytest
-        run: python -m pytest kolibri/core/auth/test/test_morango_integration.py
   morango_integration_tests_postgres:
     name: Morango Integration Tests with PostgreSQL
     runs-on: ubuntu-latest
