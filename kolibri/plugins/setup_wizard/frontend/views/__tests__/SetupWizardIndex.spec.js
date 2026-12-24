@@ -52,19 +52,19 @@ describe('SetupWizardIndex', () => {
   });
 
   describe('SetupWizardIndex navigation', () => {
-    const usageHeading = { name: howAreYouUsingKolibri$() };
-    const languageHeading = { name: languageFormHeader$() };
-    const continueButton = { name: continueAction$() };
+    const usageHeading = () => ({ name: howAreYouUsingKolibri$() });
+    const languageHeading = () => ({ name: languageFormHeader$() });
+    const continueButton = () => ({ name: continueAction$() });
 
     it('starts on the usage step when opened at the language URL', async () => {
       window.history.replaceState(null, '', '#/default-language');
       renderWizard();
-      expect(await screen.findByRole('heading', usageHeading)).toBeInTheDocument();
+      expect(await screen.findByRole('heading', usageHeading())).toBeInTheDocument();
     });
 
     it('returns to the usage step after a restored hash and allows continuing', async () => {
       renderWizard();
-      await screen.findByRole('heading', usageHeading);
+      await screen.findByRole('heading', usageHeading());
       const originalHistoryLength = window.history.length;
       const restored = new Promise(resolve => {
         window.addEventListener('popstate', resolve, { once: true });
@@ -75,29 +75,29 @@ describe('SetupWizardIndex', () => {
 
       expect(window.location.hash).toBe('#/');
       expect(window.history.length).toBe(originalHistoryLength);
-      expect(screen.getByRole('heading', usageHeading)).toBeInTheDocument();
-      expect(screen.queryByRole('heading', languageHeading)).not.toBeInTheDocument();
+      expect(screen.getByRole('heading', usageHeading())).toBeInTheDocument();
+      expect(screen.queryByRole('heading', languageHeading())).not.toBeInTheDocument();
 
-      await fireEvent.click(screen.getByRole('button', continueButton));
-      expect(await screen.findByRole('heading', languageHeading)).toBeInTheDocument();
+      await fireEvent.click(screen.getByRole('button', continueButton()));
+      expect(await screen.findByRole('heading', languageHeading())).toBeInTheDocument();
     });
 
     it('focuses the language step heading after Continue is pressed by keyboard', async () => {
       const user = userEvent.setup();
       renderWizard();
-      await screen.findByRole('heading', usageHeading);
-      screen.getByRole('button', continueButton).focus();
+      await screen.findByRole('heading', usageHeading());
+      screen.getByRole('button', continueButton()).focus();
       await user.keyboard('{Enter}');
-      const heading = await screen.findByRole('heading', languageHeading);
+      const heading = await screen.findByRole('heading', languageHeading());
       await nextTick();
       expect(heading).toHaveFocus();
     });
 
     it('keeps the language step after restoring the usage hash', async () => {
       renderWizard();
-      await screen.findByRole('heading', usageHeading);
-      await fireEvent.click(screen.getByRole('button', continueButton));
-      await screen.findByRole('heading', languageHeading);
+      await screen.findByRole('heading', usageHeading());
+      await fireEvent.click(screen.getByRole('button', continueButton()));
+      await screen.findByRole('heading', languageHeading());
 
       const restored = new Promise(resolve => {
         window.addEventListener('popstate', resolve, { once: true });
@@ -107,21 +107,21 @@ describe('SetupWizardIndex', () => {
       await nextTick();
 
       expect(window.location.hash).toBe('#/default-language');
-      expect(screen.getByRole('heading', languageHeading)).toBeInTheDocument();
+      expect(screen.getByRole('heading', languageHeading())).toBeInTheDocument();
     });
 
     it('resumes the saved language step with empty route metadata', async () => {
       Lockr.set('savedState', State.from('defaultLanguage', wizardMachine.context));
       renderWizard();
 
-      expect(await screen.findByRole('heading', languageHeading)).toBeInTheDocument();
+      expect(await screen.findByRole('heading', languageHeading())).toBeInTheDocument();
     });
 
     it('starts fresh with the saved initialization marker', async () => {
       Lockr.set('savedState', 'initializeContext');
       renderWizard();
 
-      expect(await screen.findByRole('heading', usageHeading)).toBeInTheDocument();
+      expect(await screen.findByRole('heading', usageHeading())).toBeInTheDocument();
     });
 
     it('restores the saved group learning selection', async () => {
@@ -144,9 +144,9 @@ describe('SetupWizardIndex', () => {
       Lockr.set('savedState', wizardMachine.resolveState(savedState));
       renderWizard();
 
-      await screen.findByRole('heading', usageHeading);
-      await fireEvent.click(screen.getByRole('button', continueButton));
-      expect(await screen.findByRole('heading', languageHeading)).toBeInTheDocument();
+      await screen.findByRole('heading', usageHeading());
+      await fireEvent.click(screen.getByRole('button', continueButton()));
+      expect(await screen.findByRole('heading', languageHeading())).toBeInTheDocument();
     });
   });
 });

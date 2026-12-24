@@ -55,28 +55,28 @@ const timeLabel = (hours, minutes) => $formatTime(new Date(1981, 0, 4, hours, mi
 const weeklyScheduleCases = [
   {
     currentDate: new Date(1981, 0, 7, 8, 45),
-    targetDay: weekdayLabel(3),
+    targetDay: 3,
     targetHour: 8,
     targetMinute: 30,
     expected: new Date(1981, 0, 14, 8, 30),
   },
   {
     currentDate: new Date(1981, 0, 7, 8, 15),
-    targetDay: weekdayLabel(3),
+    targetDay: 3,
     targetHour: 8,
     targetMinute: 30,
     expected: new Date(1981, 0, 7, 8, 30),
   },
   {
     currentDate: new Date(1981, 0, 7, 8, 15),
-    targetDay: weekdayLabel(6),
+    targetDay: 6,
     targetHour: 23,
     targetMinute: 0,
     expected: new Date(1981, 0, 10, 23, 0),
   },
   {
     currentDate: new Date(1981, 0, 10, 23, 45),
-    targetDay: weekdayLabel(3),
+    targetDay: 3,
     targetHour: 0,
     targetMinute: 0,
     expected: new Date(1981, 0, 14, 0, 0),
@@ -354,7 +354,7 @@ describe('EditDeviceSyncSchedule', () => {
 
       await screen.findByText(device.device_name);
       await selectKSelectOption(frequency$(), everyWeek$());
-      await selectKSelectOption(day$(), targetDay);
+      await selectKSelectOption(day$(), weekdayLabel(targetDay));
       await selectKSelectOption(time$(), timeLabel(targetHour, targetMinute));
       await fireEvent.click(screen.getByRole('button', { name: coreStrings.saveAction$() }));
 
