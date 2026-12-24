@@ -7,7 +7,7 @@
 # ///
 """
 For usage instructions, see:
-    https://kolibri-dev.readthedocs.io/en/develop/references/i18n.html
+    https://kolibri-dev.readthedocs.io/en/develop/i18n.html
 """
 
 import argparse

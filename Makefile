@@ -153,7 +153,7 @@ release:
 	@ls -l dist/
 	@echo "Release process documentation:"
 	@echo ""
-	@echo "http://kolibri-dev.readthedocs.io/en/develop/references/release_process.html"
+	@echo "http://kolibri-dev.readthedocs.io/en/develop/release_process.html"
 	@echo ""
 	@echo ""
 	@echo "Quick check list:"
