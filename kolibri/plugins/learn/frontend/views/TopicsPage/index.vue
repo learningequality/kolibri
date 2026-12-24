@@ -881,7 +881,7 @@
           const isCurrentRequest = this.currentTopicRequestCheck();
           return ContentNodeResource.fetchTree(more)
             .then(data => {
-              if (!isCurrentRequest()) {
+              if (!isCurrentRequest() || parent.children.more !== more) {
                 return;
               }
               const { results = [], more: nextMore = null } = data.children || {};
@@ -906,7 +906,9 @@
       handleLoadMoreInSubtopic(topicId) {
         this.subTopicLoading = topicId;
         this.loadMoreContents(topicId).then(() => {
-          this.subTopicLoading = null;
+          if (this.subTopicLoading === topicId) {
+            this.subTopicLoading = null;
+          }
         });
       },
       loadMoreTopics() {

@@ -830,6 +830,42 @@ describe('TopicsPage', () => {
       expect(topics.queryByRole('button', viewMore)).not.toBeInTheDocument();
     });
 
+    describe('while more resources of an opened subfolder load', () => {
+      const more = { id: 'es-id', params: { base_languages: 'es', next__gt: 1 } };
+      let esMore;
+
+      function openSubfolder(subtopic) {
+        return goTo({ base_languages: 'es' }, { subtopic });
+      }
+
+      beforeEach(async () => {
+        esMore = pending();
+        ContentNodeResource.fetchTree
+          .mockResolvedValueOnce(folderOf([subfolder('es', { more }), subfolder('other')]))
+          .mockReturnValue(esMore.promise);
+        await renderPage();
+        await openSubfolder('es-id');
+      });
+
+      it('offers "View more" only once they land', async () => {
+        const topics = within(screen.getByTestId('topics'));
+        expect(ContentNodeResource.fetchTree).toHaveBeenLastCalledWith(more);
+        expect(topics.queryByText(coreString('viewMoreAction'))).not.toBeInTheDocument();
+        esMore.resolve(subfolder('late', { more: { ...more } }));
+        await flushPromises();
+        expect(topics.getByText(coreString('viewMoreAction'))).toBeInTheDocument();
+      });
+
+      it('lists them once when the subfolder is left and reopened', async () => {
+        await openSubfolder('other-id');
+        await openSubfolder('es-id');
+        esMore.resolve(subfolder('late'));
+        await flushPromises();
+        const cards = within(screen.getByTestId('children-cards-grid'));
+        expect(cards.getAllByRole('link')).toHaveLength(2);
+      });
+    });
+
     it('keeps the resources of the open subfolder when no later one is in the language', async () => {
       const more = { id: 'es-id', params: { base_languages: 'es', next__gt: 1 } };
       ContentNodeResource.fetchTree
