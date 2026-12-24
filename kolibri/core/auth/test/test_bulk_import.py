@@ -827,19 +827,8 @@ class ImportTestCase(TestCase):
 
     def test_role_only_change_counts_user_as_updated(self):
         user = self._create_user("bob", role_kinds.COACH)
-        for args in (("--dryrun",), ()):
-            with self.subTest(args=args):
-                with self.assertLogs(
-                    "kolibri.core.auth.utils.bulk_import", level="INFO"
-                ) as logs:
-                    self._import_user_type(user, "LEARNER", *args)
 
-                users_report = next(
-                    record.args
-                    for record in logs.records
-                    if record.msg == "Users report: %s"
-                )
-                self.assertEqual(users_report["updated"], 1)
+        self._check_reports([self._class_row(user)], users={"updated": 1})
 
     def test_row_shorter_than_header_creates_user(self):
         _, csv_filename = tempfile.mkstemp(suffix=".csv")
@@ -994,6 +983,50 @@ class ImportTestCase(TestCase):
             ast.literal_eval(line)
             for line in Path(errorlines).read_text(encoding="utf-8").splitlines()
         ]
+
+    def _class_row(self, user, enrolled_in="", assigned_to="", user_type="LEARNER"):
+        row = self._learner_row(user.id, user.username, user.full_name)
+        row[4] = user_type
+        row[8:] = [enrolled_in, assigned_to]
+        return row
+
+    def _check_reports(self, rows, *args, users=None, classes=None):
+        expected = {
+            "Users report: %s": {
+                "created": 0,
+                "updated": 0,
+                "deleted": 0,
+                **(users or {}),
+            },
+            "Classes report: %s": {
+                "created": 0,
+                "updated": 0,
+                "cleared": 0,
+                **(classes or {}),
+            },
+        }
+        for dryrun in (["--dryrun"], []):
+            with self.subTest(dryrun=dryrun):
+                with self.assertLogs(
+                    "kolibri.core.auth.utils.bulk_import", level="INFO"
+                ) as logs:
+                    self._import_rows(rows, *args, *dryrun)
+                reports = {
+                    record.msg: record.args
+                    for record in logs.records
+                    if record.msg in expected
+                }
+                self.assertEqual(reports, expected)
+
+    def _create_ann_in_a_and_bob_in_b(self):
+        ann, bob = self._create_user("ann"), self._create_user("bob")
+        classrooms = [
+            Classroom.objects.create(name=name, parent=self.facility)
+            for name in ("A", "B", "Empty")
+        ]
+        classrooms[0].add_member(ann)
+        classrooms[1].add_member(bob)
+        return (ann, bob, *classrooms)
 
     def _create_bob(self, **kwargs):
         return FacilityUser.objects.create(
@@ -1369,3 +1402,122 @@ class ImportTestCase(TestCase):
                 parent=self.facility, name__in=("South", "East")
             ).exists()
         )
+
+    def test_restored_unchanged_soft_deleted_user_is_undeleted(self):
+        ann, bob, a, _, _ = self._create_ann_in_a_and_bob_in_b()
+        ann.date_deleted = timezone.now()
+        ann.save()
+
+        self._check_reports(
+            [self._class_row(ann, "A"), self._class_row(bob, "B")],
+            users={"updated": 1},
+            classes={"updated": 1},
+        )
+
+        self.assertCountEqual(a.get_members(), [ann])
+
+    def test_unchanged_user_gets_new_enrollment(self):
+        ann, _, a, b, _ = self._create_ann_in_a_and_bob_in_b()
+
+        self._check_reports(
+            [self._class_row(ann, "A,B")],
+            users={"updated": 1},
+            classes={"updated": 1},
+        )
+
+        self.assertIn(ann, a.get_members())
+        self.assertIn(ann, b.get_members())
+
+    def test_unchanged_user_gets_new_assignment(self):
+        coach = self._create_user("coach", role_kinds.COACH)
+        classroom = Classroom.objects.create(name="A", parent=self.facility)
+
+        self._check_reports(
+            [self._class_row(coach, "", "A", "FACILITY_COACH")],
+            users={"updated": 1},
+            classes={"updated": 1},
+        )
+
+        self.assertCountEqual(classroom.get_coaches(), [coach])
+
+    def test_cleared_enrollment_counts_user_and_unnamed_class(self):
+        ann, bob, a, _, _ = self._create_ann_in_a_and_bob_in_b()
+
+        self._check_reports(
+            [self._class_row(ann), self._class_row(bob, "B")],
+            users={"updated": 1},
+            classes={"updated": 1},
+        )
+
+        self.assertCountEqual(a.get_members(), [])
+
+    def test_removed_assignment_counts_only_class_that_loses_coach(self):
+        coach = self._create_user("coach", role_kinds.COACH)
+        a, b = (
+            Classroom.objects.create(name=name, parent=self.facility) for name in "AB"
+        )
+        a.add_coach(coach)
+        b.add_coach(coach)
+
+        self._check_reports(
+            [self._class_row(coach, "", "A", "FACILITY_COACH")],
+            users={"updated": 1},
+            classes={"updated": 1},
+        )
+
+        self.assertCountEqual(a.get_coaches(), [coach])
+        self.assertCountEqual(b.get_coaches(), [])
+
+    def test_class_named_only_by_rejected_row_is_not_counted(self):
+        ann, *_ = self._create_ann_in_a_and_bob_in_b()
+        rejected = self._class_row(ann, "A")
+        rejected[1] = "bob"
+
+        self._check_reports([rejected])
+
+    def test_file_that_changes_nothing_reports_no_change(self):
+        ann, bob, *_ = self._create_ann_in_a_and_bob_in_b()
+        rows = [self._class_row(ann, "A"), self._class_row(bob, "B")]
+
+        for args in ((), ("--delete",)):
+            with self.subTest(args=args):
+                self._check_reports(rows, *args)
+
+    def test_delete_counts_changed_classes_as_cleared_or_updated(self):
+        ann, bob, _, b, _ = self._create_ann_in_a_and_bob_in_b()
+        b.add_member(self._create_user("omitted"))
+
+        self._check_reports(
+            [self._class_row(ann, "New"), self._class_row(bob, "B")],
+            "--delete",
+            users={"updated": 1, "deleted": 1},
+            classes={"created": 1, "updated": 1, "cleared": 1},
+        )
+
+    def test_delete_counts_class_losing_only_its_coach_as_cleared(self):
+        coach = self._create_user("coach", role_kinds.COACH)
+        bob = self._create_user("bob")
+        Classroom.objects.create(name="A", parent=self.facility).add_coach(coach)
+
+        self._check_reports(
+            [self._class_row(bob)],
+            "--delete",
+            users={"deleted": 1},
+            classes={"cleared": 1},
+        )
+
+    def test_delete_does_not_count_class_of_soft_deleted_user_as_cleared(self):
+        ann, bob, *_ = self._create_ann_in_a_and_bob_in_b()
+        ann.date_deleted = timezone.now()
+        ann.save()
+
+        self._check_reports(
+            [self._class_row(bob, "B")], "--delete", users={"deleted": 1}
+        )
+
+    def test_new_user_with_class_is_not_counted_as_updated(self):
+        Classroom.objects.create(name="A", parent=self.facility)
+        row = self._learner_row("", "new", "New", password="pw")
+        row[8] = "A"
+
+        self._check_reports([row], users={"created": 1}, classes={"updated": 1})

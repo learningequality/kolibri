@@ -578,6 +578,7 @@ class BulkUserImportManager(JobProgressMixin):
             "birth_year": birth_year,
             "id_number": id_number,
             "full_name": full_name,
+            "date_deleted": None,
         }
 
     def compare_fields(self, user_obj, values):
@@ -606,9 +607,6 @@ class BulkUserImportManager(JobProgressMixin):
             id=values["uuid"], facility=self.default_facility
         )
         restoring = user_obj.date_deleted is not None
-        # If user was soft-deleted, un-delete them
-        if restoring:
-            user_obj.date_deleted = None
         # check for duplicated username in the facility
         if (restoring or user_obj.username != username) and (
             FacilityUser.objects.is_username_taken(
@@ -675,7 +673,7 @@ class BulkUserImportManager(JobProgressMixin):
     def build_users_objects(self, users, users_roles):
         new_users = []
         update_users = []
-        keeping_users = []
+        accepted_users = {}
         users_kinds = []
         rejected_usernames = set()
         per_line_errors = []
@@ -717,9 +715,9 @@ class BulkUserImportManager(JobProgressMixin):
                 per_line_errors += errors
                 rejected_usernames.add(username)
                 continue
+            accepted_users[username] = user_obj
             kinds = users_roles.get(username, [])
             if existing:
-                keeping_users.append(user_obj)
                 changed = changed or set(kinds) != existing_kinds[user_obj.id]
             if changed:
                 (update_users if existing else new_users).append(user_obj)
@@ -728,7 +726,7 @@ class BulkUserImportManager(JobProgressMixin):
         return (
             new_users,
             update_users,
-            keeping_users,
+            accepted_users,
             users_kinds,
             rejected_usernames,
             per_line_errors,
@@ -754,18 +752,18 @@ class BulkUserImportManager(JobProgressMixin):
     def build_classes_objects(self, classes, rejected_usernames):
         """
         Using current database info, builds the list of classes to be
-        updated or created.
+        created, and the list of existing classes the file names.
         It also returns an updated classes list, using the case insensitive
         names of the classes that were already in the database
         `classes` - Tuple containing two dictionaries: enrolled classes + assigned classes
         Returns:
         new_classes - List of database objects of classes to be created
-        update_classes - List of database objects of classes to be updated
+        named_classes - List of database objects of existing classes named in the file
         fixed_classes - Same original classes tuple, but with the names normalized
 
         """
         new_classes = []
-        update_classes = []
+        named_classes = []
         total_classes = {*classes[0], *classes[1]}
         existing_classes = (
             Classroom.objects.filter(parent=self.default_facility)
@@ -780,7 +778,7 @@ class BulkUserImportManager(JobProgressMixin):
                 class_obj = Classroom.objects.get(
                     name=real_name, parent=self.default_facility
                 )
-                update_classes.append(class_obj)
+                named_classes.append(class_obj)
                 if real_name != classroom:
                     if classroom in classes[0]:
                         classes[0][real_name] = classes[0].pop(classroom)
@@ -796,7 +794,7 @@ class BulkUserImportManager(JobProgressMixin):
                 class_obj.id = class_obj.calculate_uuid()
                 new_classes.append(class_obj)
         self.progress_update(1)
-        return (new_classes, update_classes, classes)
+        return (new_classes, named_classes, classes)
 
     def get_number_lines(self, local_filepath=None, storage_filepath=None):
         try:
@@ -809,7 +807,7 @@ class BulkUserImportManager(JobProgressMixin):
             self.append_error(MESSAGES[FILE_READ_ERROR].format(e))
         return number_lines
 
-    def get_delete(self, listed_user_ids, update_classes):
+    def get_delete(self, listed_user_ids, named_classes):
         if not self.delete:
             return ([], [])
         users_not_to_delete = list(listed_user_ids)
@@ -822,7 +820,7 @@ class BulkUserImportManager(JobProgressMixin):
         ).exclude(id__inline_in=users_not_to_delete)
         # Classes not included in the csv will be cleared of users,
         # but not deleted to keep possible lessons and quizzes created for them:
-        classes_not_to_clear = [c.id for c in update_classes]
+        classes_not_to_clear = [c.id for c in named_classes]
         classes_to_clear = (
             Classroom.objects.filter(parent=self.default_facility)
             .exclude(id__inline_in=classes_not_to_clear)
@@ -839,34 +837,75 @@ class BulkUserImportManager(JobProgressMixin):
         for classroom in classes:
             Membership.objects.filter(collection=classroom).delete()
 
-    def get_user(self, username, users):
-        user = users.get(username, None)
-        if not user:  # the user has not been created nor updated:
-            user = FacilityUser.all_objects.get(
-                username=username, facility=self.default_facility
+    def compare_classes(self, classes, users, db_classes):
+        """
+        `classes` - Tuple containing two dictionaries: enrolled classes + assigned classes
+        `users` - Accepted users, by the username in their row
+        `db_classes` - Classes the file names, existing or to be created
+        Returns:
+        class_changes - List of (user, model, names of classes to add, ids of classes to
+                        remove), only for users whose memberships or roles change
+        changed_class_ids - Ids of the classes that gain or lose a user who isn't soft-deleted
+        """
+        class_ids = {c.name: c.id for c in db_classes}
+        user_ids = [user.id for user in users.values() if not user._state.adding]
+        class_changes = []
+        changed_class_ids = set()
+        for model, usernames_by_class in zip((Membership, Role), classes):
+            stored = defaultdict(set)
+            visible = defaultdict(set)
+            for user_id, class_id, date_deleted in model.objects.filter(
+                user_id__inline_in=user_ids, collection__kind=CLASSROOM
+            ).values_list("user_id", "collection_id", "user__date_deleted"):
+                stored[user_id].add(class_id)
+                if date_deleted is None:
+                    visible[user_id].add(class_id)
+            names_by_username = reverse_dict(usernames_by_class)
+            for username, user in users.items():
+                named = {
+                    class_ids[name]: name
+                    for name in names_by_username.get(username, [])
+                }
+                to_add = [named[i] for i in named.keys() - stored[user.id]]
+                to_remove = stored[user.id] - named.keys()
+                if to_add or to_remove:
+                    class_changes.append((user, model, to_add, to_remove))
+                changed_class_ids |= visible[user.id] ^ named.keys()
+        return class_changes, changed_class_ids
+
+    def get_classes_losing_unlisted_users(
+        self, users_to_delete, classes_to_clear, listed_user_ids
+    ):
+        class_ids = set()
+        for losses in (
+            Membership.objects.filter(user__in=users_to_delete),
+            Role.objects.filter(user__in=users_to_delete),
+            self.get_memberships_to_clear(classes_to_clear, listed_user_ids),
+        ):
+            class_ids.update(
+                losses.filter(
+                    collection__kind=CLASSROOM, user__date_deleted__isnull=True
+                ).values_list("collection_id", flat=True)
             )
-        return user
+        return class_ids
 
-    def add_classes_memberships(self, classes, users, db_classes):
-        enrolled = classes[0]
-        assigned = classes[1]
-        classes = {k.name: k for k in db_classes}
+    def get_memberships_to_clear(self, classes_to_clear, listed_user_ids):
+        return Membership.objects.filter(collection__in=classes_to_clear).exclude(
+            user_id__inline_in=listed_user_ids
+        )
 
-        for classroom in enrolled:
-            db_class = classes[classroom]
-            for username in enrolled[classroom]:
-                # db validation might have rejected a csv validated user:
-                if username in users:
-                    user = self.get_user(username, users)
-                    if not user.is_member_of(db_class):
-                        db_class.add_member(user)
-        for classroom in assigned:
-            db_class = classes[classroom]
-            for username in assigned[classroom]:
-                # db validation might have rejected a csv validated user:
-                if username in users:
-                    user = self.get_user(username, users)
-                    db_class.add_coach(user)
+    def add_to_classes(self, class_changes, db_classes):
+        classes = {c.name: c for c in db_classes}
+        for user, model, to_add, _to_remove in class_changes:
+            for name in to_add:
+                if model is Membership:
+                    classes[name].add_member(user)
+                else:
+                    classes[name].add_coach(user)
+
+    def remove_from_classes(self, class_changes):
+        for user, model, _to_add, to_remove in class_changes:
+            model.objects.filter(user=user, collection_id__inline_in=to_remove).delete()
 
     def set_facility_roles(self, users_kinds):
         for user, kinds in users_kinds:
@@ -904,34 +943,6 @@ class BulkUserImportManager(JobProgressMixin):
                 self.job.save_meta()
             raise BulkUserImportError(f"File errors: {self.overall_error}")
         return
-
-    def remove_memberships(self, users, enrolled, assigned, db_classes):
-        class_ids = {c.name: c.id for c in db_classes}
-        users_enrolled = reverse_dict(enrolled)
-        users_assigned = reverse_dict(assigned)
-        for user in users:
-            # enrolled:
-            to_remove = user.memberships.filter(collection__kind=CLASSROOM)
-            username = user.username
-            if username in users_enrolled:
-                to_remove.exclude(
-                    collection_id__inline_in=[
-                        class_ids[name] for name in users_enrolled[username]
-                    ]
-                ).delete()
-            else:
-                to_remove.delete()
-
-            # assigned:
-            to_remove = user.roles.filter(collection__kind=CLASSROOM)
-            if username in users_assigned:
-                to_remove.exclude(
-                    collection_id__inline_in=[
-                        class_ids[name] for name in users_assigned[username]
-                    ]
-                ).delete()
-            else:
-                to_remove.delete()
 
     def write_error_report(self, per_line_errors):
         if not self.errorlines:
@@ -993,7 +1004,7 @@ class BulkUserImportManager(JobProgressMixin):
 
         # initialize stats data structures:
         db_new_classes = []
-        db_update_classes = []
+        db_named_classes = []
         classes_to_clear = []
         db_new_users = []
         db_update_users = []
@@ -1029,7 +1040,7 @@ class BulkUserImportManager(JobProgressMixin):
             (
                 db_new_users,
                 db_update_users,
-                keeping_users,
+                accepted_users,
                 users_kinds,
                 rejected_usernames,
                 more_line_errors,
@@ -1040,31 +1051,52 @@ class BulkUserImportManager(JobProgressMixin):
             )
             (
                 db_new_classes,
-                db_update_classes,
+                db_named_classes,
                 fixed_classes,
             ) = self.build_classes_objects(classes, rejected_usernames)
             classes = fixed_classes
             users_to_delete, classes_to_clear = self.get_delete(
-                listed_user_ids, db_update_classes
+                listed_user_ids, db_named_classes
             )
             # progress = 91%
             per_line_errors += self.db_validate_list(db_new_classes)
-            per_line_errors += self.db_validate_list(db_update_classes)
+            per_line_errors += self.db_validate_list(db_named_classes)
 
             for line in per_line_errors:
                 line["message"] = str(line["message"])
             self.write_error_report(per_line_errors)
 
+            class_changes, changed_class_ids = self.compare_classes(
+                classes, accepted_users, db_new_classes + db_named_classes
+            )
+            changed_class_ids |= self.get_classes_losing_unlisted_users(
+                users_to_delete, classes_to_clear, listed_user_ids
+            )
+            changed_class_ids -= {c.id for c in db_new_classes}
+            cleared_class_ids = changed_class_ids.intersection(classes_to_clear)
+            classes_report = {
+                "created": len(db_new_classes),
+                "updated": len(changed_class_ids - cleared_class_ids),
+                "cleared": len(cleared_class_ids),
+            }
+            updated_user_ids = {user.id for user in db_update_users} | {
+                user.id for user, *_ in class_changes if not user._state.adding
+            }
+            users_report = {
+                "created": len(db_new_users),
+                "updated": len(updated_user_ids),
+                "deleted": len(users_to_delete),
+            }
+
             if not self.dryrun:
                 self.delete_users(users_to_delete)
                 # clear users from classes not included in the csv:
-                Membership.objects.filter(collection__in=classes_to_clear).exclude(
-                    user_id__inline_in=listed_user_ids
+                self.get_memberships_to_clear(
+                    classes_to_clear, listed_user_ids
                 ).delete()
 
                 # bulk_create and bulk_update are not possible with current Morango:
-                db_users = db_new_users + db_update_users
-                for user in db_users:
+                for user in db_new_users + db_update_users:
                     user.save()
 
                 db_created_classes = []
@@ -1077,24 +1109,10 @@ class BulkUserImportManager(JobProgressMixin):
                 # hack to get ids created by Morango:
                 db_new_classes = db_created_classes
 
-                db_classes = db_new_classes + db_update_classes
-                self.remove_memberships(
-                    keeping_users, classes[0], classes[1], db_classes
-                )
+                self.remove_from_classes(class_changes)
                 # assign roles to users:
                 self.set_facility_roles(users_kinds)
-                users_data = {u.username: u for u in db_users}
-                self.add_classes_memberships(classes, users_data, db_classes)
-            classes_report = {
-                "created": len(db_new_classes),
-                "updated": len(db_update_classes),
-                "cleared": len(classes_to_clear),
-            }
-            users_report = {
-                "created": len(db_new_users),
-                "updated": len(db_update_users),
-                "deleted": len(users_to_delete),
-            }
+                self.add_to_classes(class_changes, db_new_classes + db_named_classes)
 
             self.output_messages(
                 per_line_errors,
