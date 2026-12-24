@@ -878,7 +878,8 @@
           if (this.isUserLoggedIn && !this.deviceId) {
             this.fetchContentNodeTreeProgress(more);
           }
-          const isCurrentRequest = this.currentTopicRequestCheck();
+          const isTopicCurrent = this.currentTopicRequestCheck();
+          const isCurrentRequest = () => isTopicCurrent() && parent.children.more === more;
           return ContentNodeResource.fetchTree(more)
             .then(data => {
               if (!isCurrentRequest()) {
@@ -906,7 +907,9 @@
       handleLoadMoreInSubtopic(topicId) {
         this.subTopicLoading = topicId;
         this.loadMoreContents(topicId).then(() => {
-          this.subTopicLoading = null;
+          if (this.subTopicLoading === topicId) {
+            this.subTopicLoading = null;
+          }
         });
       },
       loadMoreTopics() {
