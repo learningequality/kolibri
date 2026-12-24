@@ -5,10 +5,10 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "{{ package_dir }}"
 version = "0.1.0"
-description = "{{ description }}"
+description = {{ description_toml }}
 requires-python = ">=3.6, <3.15"
 license = "MIT"
-authors = [{ name = "{{ author }}", email = "{{ email }}" }]
+authors = [{ name = {{ author_toml }}, email = {{ email_toml }} }]
 dependencies = [
     "kolibri>=0.20",
 ]
