@@ -365,8 +365,12 @@ def test_package_json_falls_back_to_pins_outside_a_workspace(tmp_path):
     assert deps["kolibri-design-system"] == "^5.9.0"
     assert deps["vue"] == "^2.7.16"
 
+
 def test_package_mode_escapes_metadata_in_json_and_toml(tmp_path):
-    description = 'A "quoted" description with a backslash \\ and a newline\nand café'
+    description = (
+        'A "quoted" description with a backslash \\ and a newline\n'
+        "and café"
+    )
     author = 'O\'Brien "Research" \\ Group'
     email = "plugins+tests@example.org"
 
