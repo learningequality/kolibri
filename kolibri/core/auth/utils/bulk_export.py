@@ -6,7 +6,6 @@ from functools import partial
 
 from django.conf import settings
 from django.db.models import OuterRef
-from django.db.models import Subquery
 from django.utils import translation
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import pgettext_lazy
@@ -22,6 +21,7 @@ from kolibri.core.auth.utils.bulk_import import FILE_WRITE_ERROR
 from kolibri.core.auth.utils.bulk_import import get_bulk_user_facility
 from kolibri.core.auth.utils.bulk_import import MESSAGES
 from kolibri.core.query import GroupConcatSubquery
+from kolibri.core.serializers import split_text
 from kolibri.core.tasks.utils import JobProgressMixin
 from kolibri.core.utils.csv import open_csv_for_writing
 from kolibri.core.utils.csv import output_mapper
@@ -166,10 +166,11 @@ def csv_file_generator(
         query = (
             queryset.values("pk")
             .annotate(
-                kind=Subquery(
-                    Role.objects.filter(collection_id=facility.id)
-                    .values("kind")
-                    .filter(user_id=OuterRef("id"))
+                kind=GroupConcatSubquery(
+                    Role.objects.filter(
+                        collection_id=facility.id, user_id=OuterRef("id")
+                    ).values("kind"),
+                    field="kind",
                 )
             )
             .annotate(
@@ -191,8 +192,10 @@ def csv_file_generator(
         )
 
         for item in query.values(*db_columns):
-            if item["kind"] == role_kinds.ADMIN:
+            kinds = split_text(item["kind"])
+            if kinds == [role_kinds.ADMIN]:
                 continue
+            item["kind"] = next((kind for kind in roles_map if kind in kinds), None)
             if item["username"] not in usernames:
                 item["password"] = "*"
                 writer.writerow(map_output(item))

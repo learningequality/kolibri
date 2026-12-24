@@ -10,6 +10,7 @@ function defaultState() {
     startFailed: false,
     deleteUsers: false,
     filename: '',
+    removesOwnAdminRole: false,
     overall_error: [],
     per_line_errors: [],
     classes_report: {
@@ -42,6 +43,9 @@ export default {
       return (
         state.status === CSVImportStatuses.VALIDATING || state.status === CSVImportStatuses.SAVING
       );
+    },
+    willBeLoggedOut(state) {
+      return state.status === CSVImportStatuses.SAVING && state.removesOwnAdminRole;
     },
     importedOrValidated(state) {
       return (
@@ -94,6 +98,9 @@ export default {
       state.classes_report = task.extra_metadata.classes;
       TaskResource.clear(state.taskId);
       state.taskId = '';
+    },
+    SET_REMOVES_OWN_ADMIN_ROLE(state, removesOwnAdminRole) {
+      state.removesOwnAdminRole = removesOwnAdminRole;
     },
     SET_FAILED(state, task) {
       state.status = CSVImportStatuses.ERRORS;
