@@ -150,8 +150,7 @@ def start_server(port, stop_requested):
     kolibri_logger._queue_logging_initialized_for_process = False
 
     # Resolve before constructing, not inside the bus: PIDPlugin writes bus.port to the
-    # PID file during construction, and KolibriServerPlugin reads it back and raises
-    # RunningException if that port is occupied.
+    # PID file during construction.
     logger.info("Creating Kolibri server bus")
     bus = AndroidKolibriProcessBus(port=_resolve_server_port(port))
     with _server_bus_lock:

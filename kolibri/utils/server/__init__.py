@@ -212,24 +212,6 @@ class ServerPlugin(BaseServerPlugin):
 
 
 class KolibriServerPlugin(ServerPlugin):
-    def __init__(self, bus, port):
-        # Check if there are other kolibri instances running
-        # If there are, then we need to stop users from starting kolibri again.
-        pid, port, _, status = _read_pid_file(bus.pid_file)
-        if (
-            status in IS_RUNNING
-            and pid_exists(pid)
-            and not port_is_available_on_host(
-                conf.OPTIONS["Deployment"]["LISTEN_ADDRESS"], port
-            )
-        ):
-            logger.error(
-                "There is another Kolibri server running. "
-                "Please use `kolibri stop` and try again."
-            )
-            raise RunningException("There is another Kolibri server running.")
-        super().__init__(bus, port)
-
     @property
     def application(self):
         # Importing the wsgi module sets up Django.
@@ -701,20 +683,27 @@ else:
     SIGKILL = signal.SIGKILL
 
 
+def _process_predates_file(pid, filename):
+    """
+    :return: None if the process's creation time could not be read
+    """
+    if psutil is None:
+        return None
+    try:
+        return psutil.Process(pid).create_time() <= os.path.getmtime(filename)
+    except (psutil.NoSuchProcess, psutil.common.AccessDenied, OSError):
+        return None
+
+
 def remove_stale_pid_file():
     """
     :return: True if the PID file was older than the process it named, and was removed
         after asking that process to stop
     """
     pid, _, _, _ = _read_pid_file(PID_FILE)
-    if psutil is None or not pid or not pid_exists(pid):
+    if not pid or not pid_exists(pid):
         return False
-    try:
-        created = psutil.Process(pid).create_time()
-        written = os.path.getmtime(PID_FILE)
-    except (psutil.NoSuchProcess, psutil.common.AccessDenied, OSError):
-        return False
-    if created <= written:
+    if _process_predates_file(pid, PID_FILE) is not False:
         return False
     logger.info(
         "Process with pid %s is newer than the PID file; removing stale PID file.", pid
@@ -769,6 +758,18 @@ def stop():
     return STATUS_STOPPED
 
 
+def _is_kolibri_running(pid_file):
+    pid, port, zip_port, status = _read_pid_file(pid_file)
+    if status not in IS_RUNNING or pid == os.getpid() or not pid_exists(pid):
+        return False
+    has_served_http = zip_port and status != STATUS_STARTING_UP
+    if has_served_http:
+        return not port_is_available_on_host(
+            conf.OPTIONS["Deployment"]["LISTEN_ADDRESS"], port
+        )
+    return bool(_process_predates_file(pid, pid_file))
+
+
 class BaseKolibriProcessBus(ProcessBus):
     extra_channels = ("SERVING", "ZIP_SERVING")
 
@@ -794,6 +795,15 @@ class BaseKolibriProcessBus(ProcessBus):
         self.thread_wait.unsubscribe()
         self.thread_wait = ThreadWait(self)
         self.thread_wait.subscribe()
+        # Check if there are other kolibri instances running
+        # If there are, then we need to stop users from starting kolibri again.
+        if _is_kolibri_running(self.pid_file):
+            logger.error(
+                "There is another Kolibri server running. "
+                "Please use `kolibri stop` and try again."
+            )
+            raise RunningException("There is another Kolibri server running.")
+
         # Setup plugin for handling PID file cleanup
         # Do this first to obtain a PID file lock as soon as
         # possible and reduce the risk of competing servers
@@ -972,20 +982,21 @@ def start(port=0, zip_port=0, serve_http=True, background=False):
     else:
         bus = KolibriServicesProcessBus(
             port=port,
-            zip_port=zip_port,
+            zip_port=0,
         )
+
+    if serve_http:
+        # magicbus catches exceptions raised by ENTER handlers and exits cleanly.
+        try:
+            _port_check(bus.port)
+            _port_check(bus.zip_port)
+        except PortOccupied:
+            bus.publish("EXIT")
+            raise
 
     # On Mac, Python crashes when forking the process, so prevent daemonization until we can figure out
     # a better fix. See https://github.com/learningequality/kolibri/issues/4821
     if background and sys.platform != "darwin":
-        if serve_http:
-            # magicbus catches exceptions raised by ENTER handlers and exits cleanly.
-            try:
-                _port_check(bus.port)
-                _port_check(bus.zip_port)
-            except PortOccupied:
-                bus.publish("EXIT")
-                raise
         daemonize_plugin = DaemonizePlugin(bus, serve_http)
         daemonize_plugin.subscribe()
 
