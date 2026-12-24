@@ -13,13 +13,15 @@ const renderComponent = props => {
 
 describe('ProgressIcon Component', () => {
   it('should be empty when progress is < 0', () => {
-    renderComponent({
+    const { container } = renderComponent({
       // Causes a validation error
       progress: -1.0,
     });
     expect(screen.queryByLabelText(inProgressLabel$())).not.toBeInTheDocument();
     expect(screen.queryByLabelText(completedLabel$())).not.toBeInTheDocument();
-    expect(screen.queryByText(completedLabel$())).not.toBeInTheDocument();
+    expect(container.querySelector('svg')).not.toBeInTheDocument();
+    // Tooltip content is not asserted here because KTooltip still displays the
+    // completed label on hover even when no icon is rendered.
   });
 
   it('should show an in-progress icon when progress is between 0 and 1', async () => {

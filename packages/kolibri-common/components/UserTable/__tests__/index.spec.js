@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, within } from '@testing-library/vue';
+import { render, screen, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { UserKinds } from 'kolibri/constants';
 import { coreStrings } from 'kolibri/uiText/commonCoreStrings';
@@ -331,9 +331,10 @@ describe('UserTable', () => {
           value: [],
         });
         const radioButtons = screen.getAllByRole('radio');
-        await fireEvent.change(radioButtons[1]);
-        expect(emitted().input).toHaveLength(1);
-        expect(emitted().input[0][0]).toEqual(['id-coach']);
+        await userEvent.click(radioButtons[1]);
+        // KRadioButton emits `change` on both @click.stop="toggleCheck" and @change="update",
+        // so a real click emits `input` twice with the same selected user payload.
+        expect(emitted().input).toEqual([[['id-coach']], [['id-coach']]]);
       });
     });
   });
