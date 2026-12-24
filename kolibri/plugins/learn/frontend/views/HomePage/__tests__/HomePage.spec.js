@@ -15,8 +15,10 @@ import { ref } from 'vue';
 import useChannels, { useChannelsMock } from 'kolibri-common/composables/useChannels';
 import { pageLoading } from 'kolibri-common/composables/usePageLoading';
 import { handleApiError } from 'kolibri/utils/appError';
+import pending from '../../../__tests__/utils/pending';
 import { inClasses } from '../../../composables/useCoreLearn';
 import { ClassesPageNames, PageNames } from '../../../constants';
+import store from '../../../store';
 import AssignedLessonsCards from '../../classes/AssignedLessonsCards';
 import AssignedQuizzesCards from '../../classes/AssignedQuizzesCards';
 import YourClasses from '../../YourClasses';
@@ -85,7 +87,7 @@ function renderPage() {
     ],
   });
 
-  render(HomePage, {
+  const { unmount } = render(HomePage, {
     routes: router,
     store: {
       state: { core: {}, welcomeModalVisible: false },
@@ -94,7 +96,7 @@ function renderPage() {
       },
     },
   });
-  return { router };
+  return { router, unmount };
 }
 
 function querySectionHeading(name) {
@@ -534,6 +536,73 @@ describe(`HomePage`, () => {
         reloadOnReconnect: true,
         shouldThrow: false,
       });
+    });
+  });
+
+  describe(`when the page is left while channels are loading`, () => {
+    let channels;
+
+    beforeEach(() => {
+      channels = pending();
+      useChannels.mockImplementation(() =>
+        useChannelsMock({ fetchChannels: jest.fn(() => channels.promise) }),
+      );
+      set(pageLoading, true);
+    });
+
+    afterEach(() => {
+      set(pageLoading, false);
+    });
+
+    it(`does not redirect the next page to the library`, async () => {
+      const { router, unmount } = renderPage();
+      await router.push({ name: PageNames.TOPICS_TOPIC });
+      await flushPromises();
+      unmount();
+      channels.resolve([]);
+      await flushPromises();
+      expect(router.currentRoute.name).toBe(PageNames.TOPICS_TOPIC);
+      expect(pageLoading.value).toBe(true);
+    });
+
+    it(`does not report a failure over the next page`, async () => {
+      const { unmount } = renderPage();
+      await flushPromises();
+      unmount();
+      channels.reject(new Error('Channel list failed'));
+      await flushPromises();
+      expect(handleApiError).not.toHaveBeenCalled();
+      expect(pageLoading.value).toBe(true);
+    });
+  });
+
+  describe(`when the page is left while its class data is loading`, () => {
+    let hydration;
+
+    beforeEach(() => {
+      hydration = pending();
+      client.mockReturnValue(hydration.promise);
+      set(pageLoading, true);
+    });
+
+    afterEach(() => {
+      set(pageLoading, false);
+      client.__reset();
+    });
+
+    it(`leaves the next page's name and loader alone`, async () => {
+      const { unmount } = renderPage();
+      await flushPromises();
+      expect(client).toHaveBeenCalled();
+      store.commit('SET_PAGE_NAME', PageNames.LIBRARY);
+      unmount();
+      hydration.resolve({
+        data: { classrooms: [], resumable_resources: [], resumable_resources_progress: [] },
+      });
+      await flushPromises();
+      expect(handleApiError).not.toHaveBeenCalled();
+      expect(store.state.pageName).toBe(PageNames.LIBRARY);
+      expect(pageLoading.value).toBe(true);
     });
   });
 });
