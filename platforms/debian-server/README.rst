@@ -58,7 +58,12 @@ Releases are published to Launchpad by the ``platform-debian-server-release.yml`
 #. Waits for all copy builds to complete
 #. Promotes packages from ``kolibri-proposed`` to the ``kolibri`` PPA
 
-The ``.deb`` version is bound to the Kolibri version, so there is no separate release tag to validate against. Each ``kolibri`` ``.deb`` ``Breaks`` any older ``kolibri-server``, so apt keeps a server on its installed Kolibri until the matching ``kolibri-server`` is promoted. ``release_kolibri.yml`` publishes the ``.deb`` to the self-hosted APT repo; see ``platforms/apt-repo/README.md``.
+The ``.deb`` version is bound to the Kolibri version, so there is no separate release tag to validate against. ``release_kolibri.yml`` publishes the ``.deb`` to the self-hosted APT repo; see ``platforms/apt-repo/README.md``.
+
+Each ``kolibri`` ``.deb`` ``Breaks`` any older ``kolibri-server``:
+
+* ``apt upgrade`` holds both packages until the matching ``kolibri-server`` is promoted. On distros with Python below 3.10, it holds them until the OS is upgraded.
+* ``apt full-upgrade`` and ``apt install kolibri`` remove ``kolibri-server`` when no matching version can be installed. Removal deletes ``/etc/kolibri/nginx.d``.
 
 Launchpad credentials setup
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
