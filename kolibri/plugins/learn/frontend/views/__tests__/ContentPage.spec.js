@@ -22,7 +22,6 @@ jest.mock('../../composables/currentDeviceData');
 
 const ANSWER = 'Answer';
 const BREAK = 'Break';
-const RESOURCE_COMPLETED = learnStrings.resourceCompletedLabel$();
 
 const ContentViewerStub = {
   name: 'ContentViewer',
@@ -145,7 +144,9 @@ describe('ContentPage after a renderer error', () => {
       await waitFor(() => expect(sessionUpdates()).toHaveLength(updatesBeforeSubmit + 1));
       const submission = sessionUpdates()[updatesBeforeSubmit];
       expect(submission.data.progress_delta).toBe(0.999);
-      expect(await screen.findByRole('dialog', { name: RESOURCE_COMPLETED })).toBeInTheDocument();
+      expect(
+        await screen.findByRole('dialog', { name: learnStrings.resourceCompletedLabel$() }),
+      ).toBeInTheDocument();
     });
 
     it('emits the error once', async () => {

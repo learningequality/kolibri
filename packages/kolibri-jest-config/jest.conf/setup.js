@@ -131,6 +131,4 @@ global.flushPromises = function flushPromises() {
 };
 /* eslint-enable vue/one-component-per-file */
 
-module.exports = async () => {
-  await i18nSetup(true);
-};
+global.beforeAll(() => i18nSetup(true));
