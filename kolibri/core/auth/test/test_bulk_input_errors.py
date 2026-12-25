@@ -281,7 +281,9 @@ class BulkInputErrorsTest(TestCase):
 
     def enqueue_csv_job(self, task, content=None, **kwargs):
         if content is not None:
-            filepath = private_storage.save("temp/review.csv", ContentFile(content))
+            filepath = private_storage.save(
+                "temp/review.csv", ContentFile(content.encode("utf-8"))
+            )
             self.addCleanup(private_storage.delete, filepath)
             kwargs["filepath"] = filepath
         job_id = job_storage.enqueue_job(
