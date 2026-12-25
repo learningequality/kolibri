@@ -420,3 +420,28 @@ class TestSqliteForeignKeyCheck(unittest.TestCase):
 
         # This should not raise any exceptions
         sqlite_check_foreign_keys([nonexistent_path])
+
+    def test_foreign_key_check_closes_every_connection(self):
+        self._create_test_db_with_foreign_key_violations()
+        clean_db_path = os.path.join(self.temp_dir, "clean.sqlite3")
+        sqlite3.connect(clean_db_path).close()
+        connect = sqlite3.connect
+        connections = []
+
+        def recording_connect(*args, **kwargs):
+            connections.append(connect(*args, **kwargs))
+            return connections[-1]
+
+        with patch(
+            "kolibri.utils.database.default_backup_folder",
+            return_value=os.path.join(self.temp_dir, "backups"),
+        ), patch(
+            "kolibri.utils.database.sqlite3.connect",
+            side_effect=recording_connect,
+        ):
+            sqlite_check_foreign_keys([self.db_path, clean_db_path])
+
+        self.assertEqual(len(connections), 2)
+        for connection in connections:
+            with self.assertRaises(sqlite3.ProgrammingError):
+                connection.execute("SELECT 1;")
