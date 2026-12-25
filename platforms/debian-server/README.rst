@@ -47,7 +47,7 @@ Releasing
 Release workflow
 ~~~~~~~~~~~~~~~~
 
-Releases are published to Launchpad by the ``platform-debian-server-release.yml`` workflow ("Release kolibri-server"), run manually via ``workflow_dispatch``. It:
+Releases are published to Launchpad by the ``platform-debian-server-release.yml`` workflow ("Release kolibri-server"). ``release_kolibri.yml`` calls it on every final release and promotes ``kolibri`` only after it succeeds; it can also be run manually via ``workflow_dispatch``. It:
 
 #. Requests manual approval via the ``release`` environment at workflow start; promotion waits for it
 #. Resolves the workspace Kolibri version and refuses to publish a dev/local build — only real releases and pre-releases reach the PPA
