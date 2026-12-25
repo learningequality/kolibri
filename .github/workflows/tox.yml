@@ -244,7 +244,9 @@ jobs:
         run: uv python install ${{ matrix.python-version }}
       - name: Install dependencies
         run: uv sync --group test --python ${{ matrix.python-version }}
+      # The default shell here, pwsh, exits with the last command's status only.
       - name: Run tests
+        shell: bash
         run: |
           uv run python -O -m pytest kolibri --color=no
           uv run python -O -m pytest --color=no -p no:django test
