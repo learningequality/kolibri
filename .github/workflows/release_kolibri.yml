@@ -317,7 +317,7 @@ jobs:
   deb_release_ppa:
     name: Release Kolibri PPA
     if: ${{ !github.event.release.prerelease }}
-    needs: [deb_prerelease, block_release_step]
+    needs: [deb_prerelease, block_release_step, server_release]
     uses: ./.github/workflows/platform-debian-release_ppa.yml
     with:
       version: ${{ needs.deb_prerelease.outputs.version }}
