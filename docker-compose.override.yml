@@ -2,13 +2,19 @@
 # worktree, `state` and `cache` itself.
 services:
   web:
-    ports:
+    ports: &dev-ports
       - "8000:8000"
       - "3000:3000"
       - "8001:8001"
     volumes:
       - .:/workspace:z
       - web-home:/kolibri
+      - web-cache:/cache
+  server:
+    ports: *dev-ports
+    volumes:
+      - .:/workspace:z
+      - server-home:/kolibri
       - web-cache:/cache
   lod:
     ports:
@@ -18,3 +24,4 @@ services:
 volumes:
   web-home:
   web-cache:
+  server-home:
