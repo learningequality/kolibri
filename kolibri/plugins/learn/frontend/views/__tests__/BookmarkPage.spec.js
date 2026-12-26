@@ -1,61 +1,92 @@
-import flushPromises from 'flush-promises';
+import { render, screen } from '@testing-library/vue';
+import userEvent from '@testing-library/user-event';
+import VueRouter from 'vue-router';
 import client from 'kolibri/client';
 import urls from 'kolibri/urls';
+import { coreStrings } from 'kolibri/uiText/commonCoreStrings';
+import { createTranslator } from 'kolibri/utils/i18n';
 import ContentNodeResource from 'kolibri-common/apiResources/ContentNodeResource';
-import { enableAutoDestroy, shallowMount } from '@vue/test-utils';
 import BookmarkPage from '../BookmarkPage';
 import makeStore from '../../__tests__/utils/makeStore';
 
 jest.mock('../../composables/useContentNodeProgress');
 jest.mock('../../composables/useContentLink');
+jest.mock('../../composables/useDownloadRequests');
 jest.mock('kolibri/client');
 jest.mock('kolibri/urls');
 jest.mock('kolibri-common/apiResources/ContentNodeResource');
 
-describe('Bookmark Page', () => {
-  enableAutoDestroy(afterEach);
+const { bookmarksHeader$, noBookmarks$ } = createTranslator(BookmarkPage.name, BookmarkPage.$trs);
+const { removeFromBookmarks$, viewMoreAction$ } = coreStrings;
 
-  let wrapper;
+const firstBookmark = {
+  id: 'book-1',
+  title: 'Triangles',
+  is_leaf: true,
+  learning_activities: [],
+  grade_levels: [],
+  categories: [],
+  files: [],
+  bookmark: { id: '1' },
+};
+const secondBookmark = {
+  ...firstBookmark,
+  id: 'book-2',
+  title: 'Fractions',
+  bookmark: { id: '2' },
+};
 
-  const fakeBookmarks = [{ bookmark: { id: 1 } }, { bookmark: { id: 2 } }, { bookmark: { id: 3 } }];
+function renderBookmarks() {
+  return render(BookmarkPage, {
+    store: makeStore(),
+    routes: new VueRouter({ mode: 'abstract', routes: [] }),
+  });
+}
 
-  beforeEach(async () => {
+describe('Bookmarks', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
     urls.__echoUrls();
-    ContentNodeResource.fetchBookmarks.mockResolvedValue({
-      results: fakeBookmarks,
-      more: { available: true, limit: 25 },
-    });
-    wrapper = shallowMount(BookmarkPage, { store: makeStore() });
-    await flushPromises();
   });
 
-  it('smoke test', () => {
-    expect(wrapper.exists()).toBe(true);
-  });
-  describe('When the user clicks the remove from bookmarks icon', () => {
-    it('will make a call to remove the bookmark from the list of bookmarks', async () => {
-      await wrapper.vm.removeFromBookmarks({ id: '1' });
-      expect(client).toHaveBeenCalledWith(
-        expect.objectContaining({
-          method: 'DELETE',
-          url: '/kolibri:core:bookmarks_detail/1',
-        }),
-      );
-    });
+  it('shows an empty state when the learner has no saved resources', async () => {
+    ContentNodeResource.fetchBookmarks.mockResolvedValue({ results: [] });
+
+    renderBookmarks();
+
+    expect(screen.getByRole('heading', { name: bookmarksHeader$() })).toBeInTheDocument();
+    expect(await screen.findByTestId('no-bookmarks')).toHaveTextContent(noBookmarks$());
+    expect(screen.queryByRole('button', { name: viewMoreAction$() })).not.toBeInTheDocument();
   });
 
-  describe('When there are more bookmarks than in the default display', () => {
-    it('displays a load more button', () => {
-      expect(wrapper.find("[data-testid='load-more-button']")).toBeTruthy();
-    });
-    it('clicking the load more button calls the load more function', async () => {
-      const mockFetchBookmarks = ContentNodeResource.fetchBookmarks.mockResolvedValue({
-        results: fakeBookmarks,
-      });
-      await wrapper.find("[data-testid='load-more-button']").vm.$emit('click');
-      expect(mockFetchBookmarks).toHaveBeenCalledWith({
-        params: { available: true, limit: 25 },
-      });
-    });
+  it('removes the saved resource and shows the empty state when it was the last one', async () => {
+    ContentNodeResource.fetchBookmarks.mockResolvedValue({ results: [firstBookmark] });
+    renderBookmarks();
+
+    const cardTitle = await screen.findByRole('heading', { name: firstBookmark.title });
+    await userEvent.click(screen.getByRole('button', { name: removeFromBookmarks$() }));
+
+    expect(await screen.findByTestId('no-bookmarks')).toHaveTextContent(noBookmarks$());
+    expect(cardTitle).not.toBeInTheDocument();
+    expect(client).toHaveBeenCalledWith(
+      expect.objectContaining({ method: 'DELETE', url: '/kolibri:core:bookmarks_detail/1' }),
+    );
+  });
+
+  it('adds the next page to the existing bookmarks and hides View more once it is exhausted', async () => {
+    const nextPage = { available: true, limit: 25, cursor: 'next' };
+    ContentNodeResource.fetchBookmarks
+      .mockResolvedValueOnce({ results: [firstBookmark], more: nextPage })
+      .mockResolvedValueOnce({ results: [secondBookmark] });
+
+    renderBookmarks();
+    expect(await screen.findByRole('heading', { name: firstBookmark.title })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: viewMoreAction$() }));
+
+    expect(await screen.findByRole('heading', { name: secondBookmark.title })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: firstBookmark.title })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: viewMoreAction$() })).not.toBeInTheDocument();
+    expect(ContentNodeResource.fetchBookmarks).toHaveBeenLastCalledWith({ params: nextPage });
   });
 });
