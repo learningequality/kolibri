@@ -42,11 +42,13 @@ class Command(BaseCommand):
             )
             raise SystemExit(1)
 
-        # If the current directory is the same as the destination
-        if content_directory == destination:
+        # If the current directory is the same as or an ancestor of the destination
+        src_real = os.path.realpath(content_directory)
+        dst_real = os.path.realpath(destination)
+        if src_real == dst_real or os.path.commonpath([src_real, dst_real]) == src_real:
             self.stderr.write(
                 self.style.ERROR(
-                    "\nDestination {} is the current content directory."
+                    "\nDestination {} is the current content directory or a subdirectory of it."
                 ).format(destination)
             )
             raise SystemExit(1)
@@ -88,14 +90,17 @@ class Command(BaseCommand):
 
         # copy the databases folder
         self.copy_content(databases_src, databases_dst)
-        shutil.rmtree(databases_src)
 
         # copy the storage folder only when the source folder contains it
-        if os.path.exists(storage_src):
+        storage_exists = os.path.exists(storage_src)
+        if storage_exists:
             self.copy_content(storage_src, storage_dst)
-            shutil.rmtree(storage_src)
 
         self.update_config_content_directory(dst)
+
+        shutil.rmtree(databases_src)
+        if storage_exists:
+            shutil.rmtree(storage_src)
 
     def ask_user_overwrite_or_keep_content(self, src, dst):
         """
