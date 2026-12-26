@@ -94,11 +94,19 @@ def scaffold_plugin(
         else:
             entry_point_name = names.module_dir
 
+    # JSON string literals are also valid TOML basic string literals. Use
+    # them for user-provided metadata so quotes, backslashes, and control
+    # characters cannot break the generated package manifests.
+    description_literal = json.dumps(description, ensure_ascii=False)
+    author_literal = json.dumps(author, ensure_ascii=False)
+    email_literal = json.dumps(email, ensure_ascii=False)
+
     context = dict(names._asdict())
     context.update(
-        description=description,
-        author=author,
-        email=email,
+        description_json=description_literal,
+        description_toml=description_literal,
+        author_toml=author_literal,
+        email_toml=email_literal,
         url_slug=url_slug,
         mode=mode,
         surface=surface,

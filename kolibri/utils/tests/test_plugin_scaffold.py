@@ -364,3 +364,37 @@ def test_package_json_falls_back_to_pins_outside_a_workspace(tmp_path):
     assert deps["kolibri-viewer"] == "^1.0.0"
     assert deps["kolibri-design-system"] == "^5.9.0"
     assert deps["vue"] == "^2.7.16"
+
+
+def test_package_mode_escapes_metadata_in_json_and_toml(tmp_path):
+    description = (
+        'A "quoted" description with a backslash \\ and a newline\n'
+        "and café"
+    )
+    author = 'O\'Brien "Research" \\ Group'
+    email = "plugins+tests@example.org"
+
+    scaffold_plugin(
+        "My Thing",
+        str(tmp_path),
+        MODE_PACKAGE,
+        CONTENT_VIEWER,
+        description,
+        author,
+        email,
+    )
+    outer = tmp_path / "kolibri-my-thing-plugin"
+
+    package_data = json.loads((outer / "package.json").read_text())
+    assert package_data["description"] == description
+
+    pyproject = (outer / "pyproject.toml").read_text()
+    assert (
+        f"description = {json.dumps(description, ensure_ascii=False)}"
+        in pyproject
+    )
+    assert (
+        f"authors = [{{ name = {json.dumps(author, ensure_ascii=False)}, "
+        f"email = {json.dumps(email, ensure_ascii=False)} }}]"
+        in pyproject
+    )
