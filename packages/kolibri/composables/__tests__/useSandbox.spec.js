@@ -1,6 +1,7 @@
 import { render } from '@testing-library/vue';
 import { computed, defineComponent, nextTick, provide, ref } from 'vue';
 import { ContentErrorConstants } from 'kolibri/constants';
+import Sandbox from 'kolibri-sandbox';
 import { CONTENT_VIEWER_CONTEXT_KEY } from '../../components/internal/ContentViewer';
 import useSandbox from '../internal/useSandbox';
 
@@ -37,6 +38,7 @@ jest.mock('kolibri-sandbox', () =>
 jest.mock('kolibri/urls', () => ({
   sandbox: () => '/sandbox/',
   sandboxPolyfills: () => '/polyfills.js',
+  zipContentOrigin: () => 'http://localhost:8001',
 }));
 
 let mockHandlerUrl = '/handler.js';
@@ -300,6 +302,9 @@ describe('useSandbox', () => {
       });
       init();
 
+      expect(Sandbox).toHaveBeenCalledWith(
+        expect.objectContaining({ targetOrigin: 'http://localhost:8001' }),
+      );
       expect(sandbox().initialize).toHaveBeenCalledWith(
         { a: 1 },
         {

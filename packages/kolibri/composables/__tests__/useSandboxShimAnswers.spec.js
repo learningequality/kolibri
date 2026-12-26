@@ -40,6 +40,8 @@ function requestFromIframe(iframe, event, data, nameSpace = 'x') {
     new MessageEvent('message', {
       data: { nameSpace, event, data },
       source: iframe.contentWindow,
+      // The Kolibri-side mediator only accepts messages from the sandbox origin.
+      origin: window.location.origin,
       ports: [port2],
     }),
   );

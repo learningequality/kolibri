@@ -57,7 +57,12 @@ describe('Sandbox iframeClient', () => {
             resolve();
           },
         });
-        sandbox.mediator.sendLocalMessage({ nameSpace, event: events.READYCHECK });
+        window.dispatchEvent(
+          new MessageEvent('message', {
+            data: { nameSpace, event: events.READYCHECK },
+            origin: window.location.origin,
+          }),
+        );
       }).then(() => {
         expect(sandbox.mediator.sendMessage).toHaveBeenCalledWith({
           nameSpace,
@@ -81,7 +86,12 @@ describe('Sandbox iframeClient', () => {
             resolve();
           },
         });
-        sandbox.mediator.sendLocalMessage({ nameSpace, event: events.MAINREADY });
+        window.dispatchEvent(
+          new MessageEvent('message', {
+            data: { nameSpace, event: events.MAINREADY },
+            origin: window.location.origin,
+          }),
+        );
       }).then(() => {
         expect(createIframe).toHaveBeenCalled();
       });
@@ -140,8 +150,8 @@ describe('Sandbox iframeClient', () => {
         },
       };
 
-      sandbox.mediator.handleMessage({ data: mainReady });
-      sandbox.mediator.handleMessage({ data: mainReady });
+      sandbox.mediator.handleMessage({ origin: window.location.origin, data: mainReady });
+      sandbox.mediator.handleMessage({ origin: window.location.origin, data: mainReady });
       await new Promise(resolve => setTimeout(resolve, 0));
 
       expect(Sandbox.prototype._loadHandler).toHaveBeenCalledTimes(1);
@@ -174,6 +184,7 @@ describe('Sandbox iframeClient', () => {
     sandbox.mediator.sendMessage = jest.fn();
 
     sandbox.mediator.handleMessage({
+      origin: window.location.origin,
       data: {
         nameSpace,
         event: events.MAINREADY,
@@ -287,6 +298,7 @@ describe('Sandbox iframeClient', () => {
       });
 
       sandbox.mediator.handleMessage({
+        origin: window.location.origin,
         data: { nameSpace, event: events.USERDATAUPDATE, data: { userId: 'after' } },
       });
 
@@ -443,9 +455,9 @@ describe('Sandbox iframeClient', () => {
       return handler;
     }
 
-    function post(source, event, data) {
+    function post(source, event, data, origin = window.location.origin) {
       window.dispatchEvent(
-        new MessageEvent('message', { source, data: { nameSpace, event, data } }),
+        new MessageEvent('message', { source, origin, data: { nameSpace, event, data } }),
       );
     }
 
@@ -635,6 +647,89 @@ describe('Sandbox iframeClient', () => {
         data: { message: 'Failed to initialize shims: failingShim', error: 'HANDLER_ERROR' },
       });
     });
+  });
+});
+
+describe('Sandbox iframeClient origin filtering', () => {
+  const kolibriOrigin = 'http://kolibri.test:8000';
+  let posted;
+  let sandbox;
+
+  beforeEach(() => {
+    posted = jest.spyOn(window.parent, 'postMessage').mockImplementation(() => {});
+    sandbox = new Sandbox({ parentOrigin: kolibriOrigin });
+  });
+
+  afterEach(() => {
+    sandbox.mediator.destroy();
+    sandbox.hostMediator.destroy();
+    posted.mockRestore();
+  });
+
+  it('posts outbound messages to the Kolibri origin instead of wildcard', () => {
+    expect(posted).toHaveBeenCalledWith(
+      { nameSpace, event: events.IFRAMEREADY, data: true },
+      kolibriOrigin,
+    );
+  });
+
+  it('accepts mediator messages from the Kolibri origin and its own origin, and rejects others', () => {
+    const callback = jest.fn();
+    sandbox.mediator.registerMessageHandler({ nameSpace, event: 'custom', callback });
+
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        origin: kolibriOrigin,
+        data: { nameSpace, event: 'custom', data: 'from-kolibri' },
+      }),
+    );
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        origin: window.location.origin,
+        data: { nameSpace, event: 'custom', data: 'from-content' },
+      }),
+    );
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        origin: 'http://evil.test',
+        data: { nameSpace, event: 'custom', data: 'from-evil' },
+      }),
+    );
+
+    expect(callback).toHaveBeenCalledTimes(2);
+    expect(callback).toHaveBeenNthCalledWith(1, 'from-kolibri');
+    expect(callback).toHaveBeenNthCalledWith(2, 'from-content');
+  });
+
+  it('restricts hostMediator commands to the Kolibri origin only', () => {
+    const handler = mockHandler({ retarget: jest.fn().mockResolvedValue() });
+    sandbox.handler = handler;
+    sandbox.handlerReady = true;
+
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        source: window.parent,
+        origin: window.location.origin,
+        data: { nameSpace, event: events.RETARGET, data: 'http://content.test/spoof' },
+      }),
+    );
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        source: window.parent,
+        origin: 'http://evil.test',
+        data: { nameSpace, event: events.RETARGET, data: 'http://evil.test/spoof' },
+      }),
+    );
+    expect(handler.retarget).not.toHaveBeenCalled();
+
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        source: window.parent,
+        origin: kolibriOrigin,
+        data: { nameSpace, event: events.RETARGET, data: 'http://content.test/real' },
+      }),
+    );
+    expect(handler.retarget).toHaveBeenCalledWith('http://content.test/real');
   });
 });
 

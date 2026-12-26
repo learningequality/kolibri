@@ -77,7 +77,7 @@ describe('SandboxShim', () => {
       await expect(shim.request('lookup', { id: 'abc' })).resolves.toBe('answer');
       expect(remote.postMessage).toHaveBeenCalledWith(
         { nameSpace: 'testShim', event: 'lookup', data: { id: 'abc' } },
-        '*',
+        window.location.origin,
         [expect.any(MessagePort)],
       );
     });
