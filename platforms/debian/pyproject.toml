@@ -3,7 +3,7 @@ name = "kolibri-installer-debian"
 version = "0.0.0"
 # Floored to root Kolibri's range so a workspace-wide `uv sync --python <version>`
 # never narrows the lock or fails on this member. Matches platforms/debian-server.
-requires-python = ">=3.6, <3.15"
+requires-python = ">=3.10, <3.15"
 dependencies = [
     "distro-info",
     "packaging",
