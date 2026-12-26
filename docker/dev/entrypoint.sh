@@ -50,7 +50,7 @@ else
       mv "$template.tmp" "$template"
       touch "$template"
     fi
-    cp -a "$template/." "$KOLIBRI_HOME/"
+    cp -R "$template/." "$KOLIBRI_HOME/"
     touch "$KOLIBRI_HOME/.provisioned"
     exec 9>&-
   fi

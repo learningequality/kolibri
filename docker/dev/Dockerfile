@@ -2,7 +2,7 @@
 FROM python:3.12-trixie
 
 RUN apt-get update && \
-  DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends gettext git-lfs && \
+  DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends gettext git-lfs iproute2 && \
   rm -rf /var/lib/apt/lists/*
 
 RUN mkdir -p /etc/apt/keyrings && \
