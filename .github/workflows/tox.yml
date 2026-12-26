@@ -33,6 +33,7 @@ jobs:
             python:
               - '**.py'
               - '.github/workflows/tox.yml'
+              - '.github/workflows/release_kolibri.yml'
               - 'pyproject.toml'
               - 'uv.lock'
               - 'python_packages/**'

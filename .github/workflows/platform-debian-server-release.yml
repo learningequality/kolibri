@@ -136,8 +136,8 @@ jobs:
       - check_version
       - build_package
     runs-on: ubuntu-latest
-    # launchpad_copy.py wait-for-published gives up after 30 minutes of its own.
-    timeout-minutes: 45
+    # Past wait-for-published's own --timeout 14400 (4 h).
+    timeout-minutes: 270
     steps:
       - name: Checkout codebase
         uses: actions/checkout@v7.0.1
@@ -156,7 +156,9 @@ jobs:
         run: |
           python3 ../debian/scripts/launchpad_copy.py \
             --source-package kolibri-server --binary-package kolibri-server \
-            wait-for-published --version "$VERSION"
+            wait-for-published --version "$VERSION" \
+            --timeout 14400 \
+            --interval 600
       - name: Cleanup Launchpad credentials
         if: always()
         run: rm -f /tmp/lp-creds.txt
@@ -190,8 +192,8 @@ jobs:
       - check_version
       - copy_to_other_distributions
     runs-on: ubuntu-latest
-    # launchpad_copy.py wait-for-published gives up after 30 minutes of its own.
-    timeout-minutes: 45
+    # Past wait-for-published's own --timeout 14400 (4 h).
+    timeout-minutes: 270
     steps:
       - name: Checkout codebase
         uses: actions/checkout@v7.0.1
@@ -210,7 +212,9 @@ jobs:
         run: |
           python3 ../debian/scripts/launchpad_copy.py \
             --source-package kolibri-server --binary-package kolibri-server \
-            wait-for-published --version "$VERSION"
+            wait-for-published --version "$VERSION" \
+            --timeout 14400 \
+            --interval 600
       - name: Cleanup Launchpad credentials
         if: always()
         run: rm -f /tmp/lp-creds.txt
@@ -230,8 +234,8 @@ jobs:
       - wait_for_copies_published
       - block_release_step
     runs-on: ubuntu-latest
-    # launchpad_copy.py wait-for-published gives up after 30 minutes of its own.
-    timeout-minutes: 45
+    # Past wait-for-published's own --timeout 14400 (4 h).
+    timeout-minutes: 270
     steps:
       - name: Checkout codebase
         uses: actions/checkout@v7.0.1
@@ -259,7 +263,9 @@ jobs:
         run: |
           python3 ../debian/scripts/launchpad_copy.py \
             --source-package kolibri-server --binary-package kolibri-server \
-            wait-for-published --version "$VERSION" --ppa kolibri
+            wait-for-published --version "$VERSION" --ppa kolibri \
+            --timeout 14400 \
+            --interval 600
       - name: Cleanup Launchpad credentials
         if: always()
         run: rm -f /tmp/lp-creds.txt

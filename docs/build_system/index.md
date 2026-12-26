@@ -116,4 +116,5 @@ Key aspects:
    - Upload to PyPI (Python packages)
    - Publish to Google Play Store (Android APK)
    - Open a Flathub PR against `master` (GNOME Flatpak)
+   - Promote `kolibri-server`, then `kolibri`, to the `kolibri` PPA; `kolibri-server` waits for a second approval
 6. Permanent public availability
