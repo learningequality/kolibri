@@ -142,11 +142,6 @@ describe('Mediator', () => {
       withRemote.destroy();
     });
 
-    it('sendLocalMessage should post the message to the local window only', () => {
-      withRemote.sendLocalMessage(message);
-      expect(posted).toHaveBeenCalledWith(message, window.location.origin);
-      expect(remote.postMessage).not.toHaveBeenCalled();
-    });
     it('sendMessage should post the message to the remote only', () => {
       withRemote.sendMessage(message);
       expect(remote.postMessage).toHaveBeenCalledWith(message, window.location.origin);
@@ -156,8 +151,6 @@ describe('Mediator', () => {
       const targeted = new Mediator(remote, { targetOrigin: 'http://sandbox.test' });
       targeted.sendMessage(message);
       expect(remote.postMessage).toHaveBeenCalledWith(message, 'http://sandbox.test');
-      targeted.sendLocalMessage(message);
-      expect(posted).toHaveBeenCalledWith(message, window.location.origin);
       targeted.request(message);
       expect(remote.postMessage).toHaveBeenLastCalledWith(message, 'http://sandbox.test', [
         expect.any(MessagePort),

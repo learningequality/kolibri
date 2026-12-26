@@ -20,7 +20,6 @@ class Mediator {
    * When set, a ported message whose event has no registered callback gets an error reply,
    * so this mediator must handle every ported message from `source`.
    * @param {string} [options.targetOrigin] - Origin passed to `remote.postMessage`.
-   * Defaults to `window.location.origin`.
    * @param {string[]} [options.allowedOrigins] - The only origins whose messages are handled.
    * Leave unset to accept messages from any origin.
    */
@@ -79,10 +78,6 @@ class Mediator {
         }
       });
     }
-  }
-
-  sendLocalMessage({ event, data, nameSpace } = {}) {
-    this.local.postMessage({ event, data, nameSpace }, this.local.location.origin);
   }
 
   sendMessage({ event, data, nameSpace }) {

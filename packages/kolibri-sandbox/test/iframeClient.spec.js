@@ -184,6 +184,7 @@ describe('Sandbox iframeClient', () => {
     sandbox.mediator.sendMessage = jest.fn();
 
     sandbox.mediator.handleMessage({
+      origin: window.location.origin,
       data: {
         nameSpace,
         event: events.MAINREADY,

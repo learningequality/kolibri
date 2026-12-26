@@ -58,9 +58,11 @@ describe('window.kolibri', () => {
     };
     const reply = calls[event]();
     expect(remote.postMessage).toHaveBeenCalledTimes(1);
-    expect(remote.postMessage).toHaveBeenCalledWith({ nameSpace: 'kolibri', event, data }, window.location.origin, [
-      expect.any(MessagePort),
-    ]);
+    expect(remote.postMessage).toHaveBeenCalledWith(
+      { nameSpace: 'kolibri', event, data },
+      window.location.origin,
+      [expect.any(MessagePort)],
+    );
     remote.postMessage.mock.calls[0][2][0].postMessage({ result });
     await expect(reply).resolves.toEqual(result);
   });

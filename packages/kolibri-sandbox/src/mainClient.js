@@ -9,18 +9,6 @@ import { events, nameSpace } from './base';
  * data, and allow the iframe to setup its own environment and start running
  * a contained HTML5 app.
  */
-function resolveOrigin(url) {
-  if (!url) {
-    return null;
-  }
-  try {
-    const { origin } = new URL(url, window.location.href);
-    return origin !== 'null' ? origin : null;
-  } catch {
-    return null;
-  }
-}
-
 export default class MainClient {
   /**
    * Wrap an iframe hosting a SandboxEnvironment.
@@ -29,7 +17,7 @@ export default class MainClient {
    * @param {Function} options.now - Required. Returns the current time; inject the
    * server-corrected clock (kolibri/utils/serverClock) so shim-written timestamps
    * stay consistent across clock-skewed devices.
-   * @param {string} [options.targetOrigin] - Origin of the sandbox iframe.
+   * @param {string} options.targetOrigin - Required. Origin of the sandbox iframe.
    */
   constructor({ iframe, now, targetOrigin } = {}) {
     // Checked here rather than at call time: `now()` is only invoked inside a mediator
@@ -37,13 +25,17 @@ export default class MainClient {
     if (typeof now !== 'function') {
       throw new TypeError('MainClient requires a `now` function returning the current time');
     }
+    // Same reasoning as the now check: a missing origin would fall back to the wrong
+    // one for a cross-origin sandbox, and every message would be dropped silently.
+    if (!targetOrigin) {
+      throw new TypeError('MainClient requires a `targetOrigin` naming the sandbox origin');
+    }
     this.events = events;
     this.iframe = iframe;
-    const origin = targetOrigin || resolveOrigin(iframe?.src) || window.location.origin;
     this.mediator = new Mediator(iframe.contentWindow, {
       source: iframe.contentWindow,
-      targetOrigin: origin,
-      allowedOrigins: [origin],
+      targetOrigin,
+      allowedOrigins: [targetOrigin],
     });
     this.now = now;
     this._shimData = {};

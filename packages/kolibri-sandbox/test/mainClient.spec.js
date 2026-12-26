@@ -28,7 +28,11 @@ describe('Sandbox mainClient', () => {
         return obj[prop];
       },
     });
-    sandbox = new Sandbox({ iframe: iframeProxy, now: () => 1234 });
+    sandbox = new Sandbox({
+      iframe: iframeProxy,
+      now: () => 1234,
+      targetOrigin: window.location.origin,
+    });
   });
   afterEach(() => {
     // Every client listens on the shared jsdom window, so a client left alive
@@ -38,6 +42,9 @@ describe('Sandbox mainClient', () => {
   describe('constructor', () => {
     it('should throw when no now function is passed', () => {
       expect(() => new Sandbox({ iframe })).toThrow(TypeError);
+    });
+    it('should throw when no targetOrigin is passed', () => {
+      expect(() => new Sandbox({ iframe, now: () => 1234 })).toThrow(TypeError);
     });
   });
   describe('initialize method', () => {
@@ -376,7 +383,11 @@ describe('Sandbox mainClient', () => {
       // A custom channel and the content overlay opened from it each hold a client.
       const otherIframe = document.createElement('iframe');
       document.body.appendChild(otherIframe);
-      const other = new Sandbox({ iframe: otherIframe, now: () => 1234 });
+      const other = new Sandbox({
+        iframe: otherIframe,
+        now: () => 1234,
+        targetOrigin: window.location.origin,
+      });
       try {
         other.initialize({}, {}, 'http://other.com', 'otherns');
         const otherStateUpdate = jest.fn();
