@@ -26,6 +26,7 @@ const node = {
 describe('useProgressTracking composable', () => {
   let totalProgressMock;
   beforeEach(() => {
+    client.__reset();
     useUser.mockImplementation(() => useUserMock());
     totalProgressMock = { totalProgress: ref(null) };
     useTotalProgress.mockImplementation(() => useTotalProgressMock(totalProgressMock));

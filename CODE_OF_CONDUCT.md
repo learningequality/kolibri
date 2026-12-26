@@ -92,8 +92,7 @@ If you are subject to or witness unacceptable behavior, or have any
 other concerns, please notify a community organizer as soon as possible.
 codeofconduct@learningequality.org.
 
-`Reporting
-Guidelines <https://kolibri-dev.readthedocs.io/en/develop/contributing/code_of_conduct.html#id2>`__
+[Reporting Guidelines](https://kolibri-dev.readthedocs.io/en/develop/contributing/code_of_conduct.html#reporting-guidelines-in-detail)
 
 Additionally, community organizers are available to help community
 members engage with local law enforcement or to otherwise help those
@@ -108,7 +107,7 @@ Code of Conduct, you should notify Learning Equality with a concise
 description of your grievance. Your grievance will be handled in
 accordance with our existing governing policies.
 
-[Enforcement Manual](https://kolibri-dev.readthedocs.io/en/develop/contributing/code_of_conduct.html#id3)
+[Enforcement Manual](https://kolibri-dev.readthedocs.io/en/develop/contributing/code_of_conduct.html#enforcement-manual)
 
 ## 8. Scope
 

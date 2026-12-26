@@ -13,7 +13,11 @@ describe('useLearningActivities: getLearningActivityIcon', () => {
     EXPLORE: 'interact',
   };
 
-  const { getLearningActivityIcon } = useLearningActivities();
+  let getLearningActivityIcon;
+
+  beforeAll(() => {
+    ({ getLearningActivityIcon } = useLearningActivities());
+  });
 
   describe.each(Object.entries(baseNames))('%s', (constantKey, baseName) => {
     const value = LearningActivities[constantKey];

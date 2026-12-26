@@ -11,6 +11,7 @@ import django
 from django.db import models
 from django.utils.encoding import force_text
 from django.utils.html import strip_tags
+from docutils import nodes
 
 # If extensions (or modules to document with autodoc) are in another directory,
 # add these directories to sys.path here. If the directory is relative to the
@@ -169,6 +170,8 @@ html_favicon = "logo.ico"
 # so a file named "default.css" will overwrite the builtin "default.css".
 html_static_path = ["_static"]
 
+epub_exclude_files = ["_static/logo.ico"]
+
 # Wide, responsive tables not supported until this is merged
 # https://github.com/rtfd/sphinx_rtd_theme/pull/432
 
@@ -181,6 +184,20 @@ html_static_path = ["_static"]
 # }
 
 
+def visit_markdown_tip(translator, node):
+    translator.add("#### TIP", prefix_eol=2, suffix_eol=1)
+
+
+def visit_markdown_caption(translator, node):
+    translator.visit_paragraph(node)
+    translator.visit_strong(node)
+
+
+def depart_markdown_caption(translator, node):
+    translator.depart_strong(node)
+    translator.depart_paragraph(node)
+
+
 # Approach 2 for custom stylesheet:
 # adapted from: http://rackerlabs.github.io/docs-rackspace/tools/rtd-tables.html
 # and https://github.com/altair-viz/altair/pull/418/files
@@ -190,6 +207,13 @@ def setup(app):
     app.connect("autodoc-process-docstring", process_docstring)
     # Add our custom CSS overrides
     app.add_css_file("theme_overrides.css")
+    # sphinx-markdown-builder 0.6.10 drops the content of nodes it has no visitor for
+    app.add_node(nodes.tip, override=True, markdown=(visit_markdown_tip, None))
+    app.add_node(
+        nodes.caption,
+        override=True,
+        markdown=(visit_markdown_caption, depart_markdown_caption),
+    )
 
 
 # If not '', a 'Last updated on:' timestamp is inserted at every page bottom,

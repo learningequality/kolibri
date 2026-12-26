@@ -69,11 +69,13 @@ def consolidate_assignments(items, assignment_model, parent_field):
         "collection", "collection__kind", parent_field, "learner_ids"
     ):
         if a["collection__kind"] == ADHOCLEARNERSGROUP:
-            learner_ids_by_parent[a[parent_field]] = a["learner_ids"]
+            learner_ids_by_parent.setdefault(a[parent_field], set()).update(
+                a["learner_ids"]
+            )
         else:
             collections_by_parent.setdefault(a[parent_field], []).append(
                 a["collection"]
             )
     for item in items:
         item["assignments"] = collections_by_parent.get(item["id"], [])
-        item["learner_ids"] = learner_ids_by_parent.get(item["id"], [])
+        item["learner_ids"] = list(learner_ids_by_parent.get(item["id"], ()))

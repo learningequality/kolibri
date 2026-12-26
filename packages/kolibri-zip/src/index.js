@@ -21,7 +21,9 @@ const MIMETYPE_OVERRIDES = {
 function supportsDeflateRawStreams() {
   // Chromium 80–102 ship both streams without 'deflate-raw' (added in 103).
   try {
+    // eslint-disable-next-line compat/compat
     new CompressionStream('deflate-raw');
+    // eslint-disable-next-line compat/compat
     new DecompressionStream('deflate-raw');
     return true;
   } catch {
@@ -34,6 +36,9 @@ configure({
   useCompressionStream: supportsDeflateRawStreams(),
   useWebWorkers: supportsWorkers,
 });
+
+// How far zip.js 2.8.20 searched for an end-of-central-directory record (`MAX_16_BITS * 16`).
+const MAX_APPENDED_DATA_SIZE = 1048560;
 
 /**
  * @typedef {import('./fileUtils').Mapper} Mapper
@@ -206,7 +211,10 @@ export default class ZipFile {
 
       await this._reader.init();
 
-      this._zipReader = new ZipReader(this._reader);
+      this._zipReader = new ZipReader(this._reader, {
+        strictness: 'tolerant',
+        maxAppendedDataSize: MAX_APPENDED_DATA_SIZE,
+      });
       const entries = await this._zipReader.getEntries();
 
       // Configure chunked fetching for lazy mode (must be before extracting files)
@@ -338,6 +346,16 @@ export default class ZipFile {
     );
 
     return files;
+  }
+
+  async filenames() {
+    await this._fileLoadingPromise;
+    if (this._loadingError) {
+      throw this._loadingError;
+    }
+    return Object.values(this._entryMap)
+      .filter(entry => !entry.directory)
+      .map(entry => entry.filename);
   }
 
   /**

@@ -29,7 +29,6 @@ from kolibri.core.api import HexUUIDField
 from kolibri.core.api import ValuesViewset
 from kolibri.core.auth.constants.collection_kinds import ADHOCLEARNERSGROUP
 from kolibri.core.auth.models import FacilityUser
-from kolibri.core.auth.models import Membership
 from kolibri.core.auth.permissions import _ensure_raw_dict
 from kolibri.core.auth.permissions import KolibriAuthPermissions
 from kolibri.core.auth.permissions import KolibriAuthPermissionsFilter
@@ -37,8 +36,7 @@ from kolibri.core.auth.serializers import AssignableCollectionField
 from kolibri.core.auth.serializers import consolidate_assignments
 from kolibri.core.auth.serializers import is_in_classroom
 from kolibri.core.auth.serializers import validate_classroom_assignments
-from kolibri.core.auth.utils.users import bulk_create_adhoc_group_memberships
-from kolibri.core.auth.utils.users import create_adhoc_group_for_learners
+from kolibri.core.auth.utils.users import set_adhoc_learners
 from kolibri.core.content.models import ContentNode
 from kolibri.core.content.utils.annotation import total_file_size
 from kolibri.core.exams.constants import MAX_QUESTIONS_PER_QUIZ_SECTION
@@ -165,7 +163,7 @@ class ExamSerializer(ModelSerializer):
                 len(learner_ids)
                 != FacilityUser.objects.filter(
                     memberships__collection=collection,
-                    id__in=learner_ids,
+                    id__inline_in=learner_ids,
                 ).count()
             ):
                 raise ValidationError(
@@ -277,11 +275,7 @@ class ExamSerializer(ModelSerializer):
                 for collection in collections:
                     self._create_exam_assignment(exam=new_exam, collection=collection)
 
-                if learners:
-                    adhoc_group = create_adhoc_group_for_learners(
-                        new_exam.collection, learners
-                    )
-                    self._create_exam_assignment(exam=new_exam, collection=adhoc_group)
+                self._assign_learners(new_exam, learners)
 
             return new_exam
 
@@ -364,12 +358,23 @@ class ExamSerializer(ModelSerializer):
 
             # Update adhoc assignment
             if "learner_ids" in validated_data:
-                learner_ids = validated_data.pop("learner_ids")
-                self._update_learner_ids(instance, learner_ids)
+                self._assign_learners(instance, validated_data.pop("learner_ids"))
 
             instance.save()
 
         return instance
+
+    def _assign_learners(self, instance, learners):
+        if isinstance(instance, DraftExam):
+            instance.learner_ids = [learner.id for learner in learners]
+        else:
+            set_adhoc_learners(
+                instance,
+                learners,
+                ExamAssignment,
+                "exam",
+                self.context["request"].user,
+            )
 
     def _publish_draft(self, instance, validated_data):
         """Convert a DraftExam to an Exam, populating any missing assignments/learner_ids from the draft."""
@@ -391,64 +396,13 @@ class ExamSerializer(ModelSerializer):
         if "learner_ids" not in validated_data:
             # Silently ignores learners deleted since draft was created
             validated_data["learner_ids"] = FacilityUser.objects.filter(
-                id__in=instance.learner_ids,
+                id__inline_in=instance.learner_ids,
                 memberships__collection_id=instance.collection_id,
             )
         new_instance = instance.to_exam()
         new_instance.save()
         instance.delete()
         return new_instance
-
-    def _update_learner_ids(self, instance, learners):
-        if isinstance(instance, DraftExam):
-            instance.learner_ids = [learner.id for learner in learners]
-            return
-        try:
-            adhoc_group_assignment = ExamAssignment.objects.select_related(
-                "collection"
-            ).get(exam=instance, collection__kind=ADHOCLEARNERSGROUP)
-        except ExamAssignment.DoesNotExist:
-            adhoc_group_assignment = None
-        if not learners:
-            # Setting learner_ids to empty, so only need to do something
-            # if there is already an adhoc_group_assignment defined
-            if adhoc_group_assignment is not None:
-                # Adhoc group already exists delete it and the assignment
-                # cascade deletion should also delete the adhoc_group_assignment
-                adhoc_group_assignment.collection.delete()
-        else:
-            if adhoc_group_assignment is None:
-                # There is no adhoc group right now, so just make a new one
-                adhoc_group = create_adhoc_group_for_learners(
-                    instance.collection, learners
-                )
-                self._create_exam_assignment(exam=instance, collection=adhoc_group)
-            else:
-                # There is an adhoc group, so we need to potentially update its membership
-                original_learner_ids_set = set(
-                    Membership.objects.filter(
-                        collection=adhoc_group_assignment.collection
-                    ).values_list("user_id", flat=True)
-                )
-                learner_ids_set = {learner.id for learner in learners}
-                if original_learner_ids_set != learner_ids_set:
-                    # Only bother to do anything if these are different
-                    deleted_learner_ids = original_learner_ids_set - learner_ids_set
-
-                    if deleted_learner_ids:
-                        Membership.objects.filter(
-                            collection=adhoc_group_assignment.collection,
-                            user_id__in=deleted_learner_ids,
-                        ).delete()
-
-                    bulk_create_adhoc_group_memberships(
-                        adhoc_group_assignment.collection,
-                        [
-                            learner
-                            for learner in learners
-                            if learner.id not in original_learner_ids_set
-                        ],
-                    )
 
 
 class ExamFilter(FilterSet):
@@ -516,8 +470,10 @@ class ExamViewset(ValuesViewset):
         }
         class_members = set(
             FacilityUser.objects.filter(
-                id__in=all_exam_learners_set,
-                memberships__collection_id__in={obj["collection"] for obj in objects},
+                id__inline_in=all_exam_learners_set,
+                memberships__collection_id__inline_in={
+                    obj["collection"] for obj in objects
+                },
             ).values_list("id", "memberships__collection_id")
         )
 
@@ -677,7 +633,9 @@ class ExamViewset(ValuesViewset):
         exams_sizes_set = []
         for exam in list(exams) + list(draft_exams):
             quiz_nodes = ContentNode.objects.filter(
-                id__in=[question["exercise_id"] for question in exam.get_questions()]
+                id__inline_in=[
+                    question["exercise_id"] for question in exam.get_questions()
+                ]
             )
             exams_sizes_set.append({exam.id: total_file_size(quiz_nodes)})
 

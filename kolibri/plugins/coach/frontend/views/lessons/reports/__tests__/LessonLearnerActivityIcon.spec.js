@@ -23,7 +23,6 @@ jest.mock('../../../../composables/fetchClassSyncStatus');
 jest.mock('../../../../composables/useCoreCoach', () => () => ({ appBarTitle: '' }));
 
 const RESOURCE_TITLE = 'Interactive resource';
-const MISSING_TITLE = coreStrings.$tr('resourceNotFoundOnDevice');
 
 function renderPage() {
   useUser.mockImplementation(() => useUserMock({ isCoach: true }));
@@ -70,6 +69,6 @@ describe('LessonLearnerPage resource icons', () => {
 
   it('shows the warning icon for a resource missing from the device', () => {
     renderPage();
-    expect(iconsInRow(MISSING_TITLE)).toEqual(['warning']);
+    expect(iconsInRow(coreStrings.$tr('resourceNotFoundOnDevice'))).toEqual(['warning']);
   });
 });

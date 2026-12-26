@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      UV_PYTHON: "3.9"
+      UV_PYTHON: "3.10"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7.0.1
@@ -20,8 +20,8 @@ jobs:
         with:
           enable-cache: true
           cache-python: true
-      - name: Install Python 3.9
-        run: uv python install 3.9
+      - name: Install Python 3.10
+        run: uv python install 3.10
       - name: Install pnpm
         uses: pnpm/action-setup@v6.1.1
       - name: Set up Node.js

@@ -84,6 +84,7 @@
       v-if="sidePanelContent"
       ref="resourcePanel"
       alignment="right"
+      :ariaLabel="sidePanelContent.title"
       closeButtonIconType="close"
       @closePanel="sidePanelContent = null"
       @shouldFocusFirstEl="findFirstEl()"
@@ -179,11 +180,8 @@
   import useContentLink from '../composables/useContentLink';
   import useCoreLearn from '../composables/useCoreLearn';
   import useContentNodeProgress from '../composables/useContentNodeProgress';
-  import {
-    currentDeviceData,
-    setCurrentDevice,
-    StudioNotAllowedError,
-  } from '../composables/useDevices';
+  import { currentDeviceData } from '../composables/currentDeviceData';
+  import { setCurrentDevice, StudioNotAllowedError } from '../composables/useDevices';
   import useLearnerResources from '../composables/useLearnerResources';
   import useDownloadRequests from '../composables/useDownloadRequests';
   import commonLearnStrings from './commonLearnStrings';
@@ -243,7 +241,7 @@
         ]).then(
           ([fetchedContent]) => {
             if (shouldResolve()) {
-              const currentChannel = channelsMap[fetchedContent.channel_id];
+              const currentChannel = get(channelsMap)[fetchedContent.channel_id];
               if (!currentChannel) {
                 router.replace({ name: PageNames.CONTENT_UNAVAILABLE });
                 return;

@@ -72,7 +72,6 @@ describe('SignInPage – FacilityUsername reads', () => {
 
     it('fetches with facility id and max_results when in app context', async () => {
       setupMocks({ isAppContext: true });
-      // `__setPayload` calls `mockReset()`, so it has to precede `render`.
       client.__setPayload({ results: [], more: null });
       render(SignInPage);
       await waitFor(() =>

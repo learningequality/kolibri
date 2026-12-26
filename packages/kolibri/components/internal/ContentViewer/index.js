@@ -108,7 +108,6 @@ const interactionEvents = [
   'updateProgress',
   'updateContentState',
   'startTracking',
-  'navigateTo',
   'finished',
 ];
 

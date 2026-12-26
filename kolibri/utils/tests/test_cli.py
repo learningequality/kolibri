@@ -9,7 +9,11 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 from contextlib import closing
+from contextlib import contextmanager
+from contextlib import suppress
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -243,6 +247,116 @@ def test_kolibri_listen_port_env(monkeypatch):
             cli.stop.callback()
             assert excinfo.code == server.STATUS_STARTING_UP
         assert "successfully been stopped" in LOG_LOGGER[-1][1]
+
+
+SLEEPER = "import time; print(flush=True); time.sleep(60)"
+
+STOPS_ON_REQUEST = """\
+import os
+import sys
+import time
+flag, pid_file = sys.argv[1:]
+print(flush=True)
+while not os.path.exists(flag):
+    time.sleep(0.01)
+print("stop requested", flush=True)
+os.remove(pid_file)
+"""
+
+
+def _remove_process_files():
+    for path in (server.PID_FILE, server.PROCESS_CONTROL_FLAG):
+        with suppress(FileNotFoundError):
+            os.remove(path)
+
+
+@contextmanager
+def _pid_file_naming_a_process(*arguments):
+    _remove_process_files()
+    with subprocess.Popen(
+        [sys.executable, "-c", *arguments], stdout=subprocess.PIPE
+    ) as process:
+        process.stdout.readline()
+        # A killed child stays a zombie, which os.kill(pid, 0) still finds, until reaped.
+        reaper = threading.Thread(target=process.wait)
+        reaper.start()
+        with open(server.PID_FILE, "w", encoding="utf-8") as f:
+            f.write(f"{process.pid}\n8765\n\n{server.STATUS_RUNNING}\n")
+        try:
+            yield process
+        finally:
+            process.kill()
+            reaper.join()
+            _remove_process_files()
+
+
+def _cli_messages(caplog):
+    return [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == cli.logger.name
+    ]
+
+
+def test_stop_asks_but_never_kills_a_process_created_after_the_pid_file(caplog):
+    with _pid_file_naming_a_process(SLEEPER) as process, caplog.at_level(
+        logging.INFO, logger=cli.logger.name
+    ):
+        an_hour_ago = time.time() - 3600
+        os.utime(server.PID_FILE, (an_hour_ago, an_hour_ago))
+
+        with pytest.raises(SystemExit) as excinfo:
+            cli.stop.callback()
+
+        assert excinfo.value.code == 0
+        assert process.poll() is None
+        assert not os.path.exists(server.PID_FILE)
+        with open(server.PROCESS_CONTROL_FLAG, encoding="utf-8") as f:
+            assert f.read() == server.STOP
+        assert _cli_messages(caplog) == ["Already stopped: Stopped"]
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="Windows keeps an exited process openable while Popen holds its handle",
+)
+def test_stop_stops_a_running_server(caplog):
+    with _pid_file_naming_a_process(
+        STOPS_ON_REQUEST,
+        os.path.abspath(server.PROCESS_CONTROL_FLAG),
+        os.path.abspath(server.PID_FILE),
+    ) as process, caplog.at_level(logging.INFO, logger=cli.logger.name):
+        with pytest.raises(SystemExit) as excinfo:
+            cli.stop.callback()
+
+        assert excinfo.value.code == 0
+        assert _cli_messages(caplog) == [
+            "Kolibri server has successfully been stopped."
+        ]
+        assert process.stdout.read().strip() == b"stop requested"
+
+
+def test_stop_reports_a_process_it_is_not_permitted_to_kill(caplog):
+    real_kill = os.kill
+
+    def kill(pid, sig):
+        if sig == server.SIGKILL:
+            raise PermissionError(errno.EPERM, os.strerror(errno.EPERM))
+        real_kill(pid, sig)
+
+    with _pid_file_naming_a_process(SLEEPER) as process, caplog.at_level(
+        logging.ERROR, logger=server.logger.name
+    ), patch.object(server, "wait_for_status", return_value=False):
+        with patch.object(os, "kill", kill), pytest.raises(SystemExit) as excinfo:
+            cli.stop.callback()
+
+        assert excinfo.value.code == server.STATUS_UNCLEAN_SHUTDOWN
+        assert process.poll() is None
+        assert [
+            record.args
+            for record in caplog.records
+            if record.name == server.logger.name and record.levelno == logging.ERROR
+        ] == [(process.pid,)]
 
 
 def test_cli_usage():

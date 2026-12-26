@@ -6,7 +6,6 @@ from functools import partial
 
 from django.conf import settings
 from django.db.models import OuterRef
-from django.db.models import Subquery
 from django.utils import translation
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import pgettext_lazy
@@ -16,13 +15,13 @@ from kolibri.core.auth.constants.demographics import DEFERRED
 from kolibri.core.auth.constants.demographics import NOT_SPECIFIED
 from kolibri.core.auth.errors import BulkUserExportError
 from kolibri.core.auth.models import Classroom
-from kolibri.core.auth.models import Facility
 from kolibri.core.auth.models import FacilityUser
 from kolibri.core.auth.models import Role
 from kolibri.core.auth.utils.bulk_import import FILE_WRITE_ERROR
+from kolibri.core.auth.utils.bulk_import import get_bulk_user_facility
 from kolibri.core.auth.utils.bulk_import import MESSAGES
-from kolibri.core.auth.utils.bulk_import import NO_FACILITY
 from kolibri.core.query import GroupConcatSubquery
+from kolibri.core.serializers import split_text
 from kolibri.core.tasks.utils import JobProgressMixin
 from kolibri.core.utils.csv import open_csv_for_writing
 from kolibri.core.utils.csv import output_mapper
@@ -167,10 +166,11 @@ def csv_file_generator(
         query = (
             queryset.values("pk")
             .annotate(
-                kind=Subquery(
-                    Role.objects.filter(collection_id=facility.id)
-                    .values("kind")
-                    .filter(user_id=OuterRef("id"))
+                kind=GroupConcatSubquery(
+                    Role.objects.filter(
+                        collection_id=facility.id, user_id=OuterRef("id")
+                    ).values("kind"),
+                    field="kind",
                 )
             )
             .annotate(
@@ -192,8 +192,10 @@ def csv_file_generator(
         )
 
         for item in query.values(*db_columns):
-            if item["kind"] == role_kinds.ADMIN:
+            kinds = split_text(item["kind"])
+            if kinds == [role_kinds.ADMIN]:
                 continue
+            item["kind"] = next((kind for kind in roles_map if kind in kinds), None)
             if item["username"] not in usernames:
                 item["password"] = "*"
                 writer.writerow(map_output(item))
@@ -220,18 +222,17 @@ class BulkUserExportManager(JobProgressMixin):
     def run(self):
         # set language for the translation of the messages
         with translation.override(self.locale or settings.LANGUAGE_CODE):
-            self._run()
+            try:
+                self._run()
+            except BulkUserExportError as error:
+                self.update_job_metadata(overall_error=[str(error)])
+                raise
 
     def _run(self):
         storage_filepath = None
         local_filepath = None
 
-        if self.facility_id:
-            facility = Facility.objects.get(pk=self.facility_id)
-        else:
-            facility = Facility.get_default_facility()
-        if not facility:
-            raise BulkUserExportError(str(MESSAGES[NO_FACILITY]))
+        facility = get_bulk_user_facility(self.facility_id, BulkUserExportError)
 
         filename = CSV_EXPORT_FILENAMES["user"].format(facility.name, facility.id[:4])
 
@@ -257,7 +258,8 @@ class BulkUserExportManager(JobProgressMixin):
                 ):
                     progress_update(1)
             except (OSError, ValueError) as e:
-                raise BulkUserExportError(MESSAGES[FILE_WRITE_ERROR].format(e)) from e
+                logger.exception("Could not write the user CSV export")
+                raise BulkUserExportError(str(MESSAGES[FILE_WRITE_ERROR])) from e
 
         if self.job:
             self.job.update_metadata(

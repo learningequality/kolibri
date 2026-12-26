@@ -34,11 +34,8 @@ def _collect_and_delete_violating_records(cursor, violations_by_table):
         columns_info = cursor.fetchall()
         column_names = [col[1] for col in columns_info]
 
-        rowid_placeholders = ",".join("?" * len(rowids))
-        cursor.execute(
-            f"SELECT * FROM {bad_table} WHERE rowid IN ({rowid_placeholders});",
-            rowids,
-        )
+        rowid_list = ",".join(map(str, rowids))
+        cursor.execute(f"SELECT * FROM {bad_table} WHERE rowid IN ({rowid_list});")
         violating_data = cursor.fetchall()
 
         for data_row in violating_data:
@@ -95,9 +92,12 @@ def sqlite_check_foreign_keys(database_paths):
                 "Foreign key constraint failed. Trying to fix integrity errors..."
             )
 
-            records_to_backup = _collect_and_delete_violating_records(
-                cursor, violations_by_table
-            )
+            records_to_backup = []
+            while violations_by_table:
+                records_to_backup += _collect_and_delete_violating_records(
+                    cursor, violations_by_table
+                )
+                violations_by_table = _collect_violations_by_table(cursor)
 
             if records_to_backup:
                 db_name = os.path.basename(name).replace(".sqlite3", "")

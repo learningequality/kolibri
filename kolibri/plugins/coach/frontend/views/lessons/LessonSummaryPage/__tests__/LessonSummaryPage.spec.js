@@ -3,6 +3,7 @@ import '@testing-library/jest-dom';
 import VueRouter from 'vue-router';
 import useUser, { useUserMock } from 'kolibri/composables/useUser'; // eslint-disable-line import-x/named
 import logger from 'kolibri-logging';
+import SidePanelModal from 'kolibri-common/components/SidePanelModal';
 import useSidePanelTitle from '../../../../composables/useSidePanelTitle';
 import makeStore from '../../../../__tests__/utils/makeStore';
 import store from '../../../../store';
@@ -33,12 +34,25 @@ jest.mock(
   'kolibri/components/pages/NotificationsRoot/internal/PingbackNotificationDismissedResource',
 );
 
+const PANEL_TITLE = 'Panel title';
 const PanelStub = {
   setup() {
     useSidePanelTitle();
   },
-  render: h => h('div', { attrs: { 'data-testid': 'panel' } }),
+  render: h =>
+    h(
+      SidePanelModal,
+      { props: { alignment: 'right' }, scopedSlots: { header: () => h('h1', PANEL_TITLE) } },
+      [h('div', { attrs: { 'data-testid': 'panel' } })],
+    ),
 };
+
+// Testing Library's role queries ignore aria-modal.
+function headingsOutsideModal() {
+  return screen
+    .queryAllByRole('heading', { level: 1 })
+    .filter(heading => !heading.closest('[aria-modal="true"]'));
+}
 
 const CLASS_ID = 'c'.repeat(32);
 const LESSON = {
@@ -81,6 +95,7 @@ async function renderDeletedLessonSummary({
   // The page's own <router-view> renders its side panels, so it must not be the root.
   render({ template: '<router-view />' }, { store, routes: router });
   await global.flushPromises();
+  return router;
 }
 
 describe('LessonSummaryPage', () => {
@@ -119,5 +134,20 @@ describe('LessonSummaryPage', () => {
   it('renders its visible header as the only h1', async () => {
     await renderDeletedLessonSummary();
     expect(screen.queryAllByRole('heading', { level: 1 })).toHaveLength(1);
+  });
+
+  it('keeps its header as the only h1 outside the side panel while the panel is open', async () => {
+    const router = await renderDeletedLessonSummary();
+    const pageHeading = screen.getByRole('heading', { level: 1 });
+
+    await router.push({ name: PageNames.LESSON_SELECT_RESOURCES });
+    await global.flushPromises();
+    expect(screen.getByRole('dialog', { name: PANEL_TITLE })).toHaveAttribute('aria-modal', 'true');
+    expect(headingsOutsideModal()).toEqual([pageHeading]);
+
+    await router.push({ name: PageNames.LESSON_SUMMARY });
+    await global.flushPromises();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('heading', { level: 1 })).toEqual([pageHeading]);
   });
 });

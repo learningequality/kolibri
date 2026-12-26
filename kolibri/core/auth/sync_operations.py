@@ -1,6 +1,7 @@
 import json
 import logging
 
+from django.db.models import Count
 from morango.constants import transfer_stages
 from morango.constants import transfer_statuses
 from morango.models import DeletedModels
@@ -14,6 +15,7 @@ from morango.sync.operations import LocalOperation
 from morango.sync.operations import NetworkInitializeOperation
 from morango.sync.operations import ReceiverDeserializeOperation
 
+from kolibri.core.auth.constants.collection_kinds import ADHOCLEARNERSGROUP
 from kolibri.core.auth.constants.picture_passwords import PICTURE_PASSWORD_SET
 from kolibri.core.auth.hooks import FacilityDataSyncHook
 from kolibri.core.auth.models import Facility
@@ -22,6 +24,7 @@ from kolibri.core.auth.utils.picture_passwords import are_picture_passwords_exha
 from kolibri.core.auth.utils.picture_passwords import get_all_valid_sequences
 from kolibri.core.auth.utils.picture_passwords import get_assigned_sequences
 from kolibri.core.auth.utils.sync import ClassroomPartitionFilterFactory
+from kolibri.core.auth.utils.users import merge_adhoc_groups
 from kolibri.core.upgrade import matches_version
 from kolibri.utils.version import truncate_version
 
@@ -345,6 +348,42 @@ class KolibriSingleUserSyncOperation(KolibriSyncOperationMixin, LocalOperation):
         :param user_id: The user ID of the single-user
         :return: False or transfer status
         """
+        return False
+
+
+class AdHocGroupMergeOperation(KolibriSyncOperationMixin, LocalOperation):
+    priority = 10
+
+    def __init__(self, assignment_model, parent_field):
+        super().__init__()
+        self.assignment_model = assignment_model
+        self.parent_field = parent_field
+
+    @property
+    def history_key(self):
+        return f"{super().history_key}:{self.assignment_model.morango_model_name}"
+
+    def handle_initial(self, context):
+        """
+        :type context: morango.sync.context.LocalSessionContext
+        """
+        self._assert(context.is_receiver)
+        self._assert(not this_side_using_single_user_cert(context))
+        item_model = self.assignment_model._meta.get_field(
+            self.parent_field
+        ).related_model
+        duplicated_item_ids = (
+            self.assignment_model.objects.filter(
+                dataset_id=get_dataset_id(context),
+                collection__kind=ADHOCLEARNERSGROUP,
+            )
+            .values(self.parent_field)
+            .annotate(adhoc_count=Count("id"))
+            .filter(adhoc_count__gt=1)
+            .values(self.parent_field)
+        )
+        for item in item_model.objects.filter(id__in=duplicated_item_ids):
+            merge_adhoc_groups(item, self.assignment_model, self.parent_field)
         return False
 
 

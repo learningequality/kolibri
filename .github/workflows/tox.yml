@@ -35,6 +35,7 @@ jobs:
           filters: |
             python:
               - '**.py'
+              - '**.sql'
               - '.github/workflows/tox.yml'
               - 'pyproject.toml'
               - 'uv.lock'
@@ -71,14 +72,14 @@ jobs:
           uv run python -O -m pytest kolibri --color=no
           uv run python -O -m pytest --color=no -p no:django test
   unit_test_stage2:
-    name: Python unit tests for uv-supported Python versions
+    name: Python unit tests
     needs: [pre_job, stage1_required_checks]
     if: ${{ needs.pre_job.outputs.python == 'true' && needs.stage1_required_checks.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       matrix:
-        python-version: ['3.8', '3.9', '3.11', '3.12', '3.13', '3.14']
+        python-version: ['3.11', '3.12', '3.13', '3.14']
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -99,63 +100,6 @@ jobs:
         run: |
           uv run python -O -m pytest kolibri --color=no
           uv run python -O -m pytest --color=no -p no:django test
-  unit_test_no_uv:
-    name: Python unit tests for Python versions without uv support
-    needs: [pre_job, stage1_required_checks]
-    if: ${{ needs.pre_job.outputs.python == 'true' && needs.stage1_required_checks.result == 'success' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    strategy:
-      matrix:
-        python-version: [3.6, 3.7]
-    container:
-      image: python:${{ matrix.python-version }}-buster
-    env:
-      PYTHONPATH: /home/runner/work/kolibri/kolibri
-      KOLIBRI_HOME: /tmp/.kolibri
-      DJANGO_SETTINGS_MODULE: kolibri.deployment.default.settings.test
-      KOLIBRI_RUN_MODE: test
-      SKIP_PY_CHECK: "1"
-    steps:
-      - name: Fix apt sources for archived Buster repos
-        run: |
-          echo "deb http://archive.debian.org/debian-archive/debian/ buster main" > /etc/apt/sources.list
-          echo "deb http://archive.debian.org/debian-archive/debian-security/ buster/updates main" >> /etc/apt/sources.list
-          # archive.debian.org regularly stalls mid-transfer, and apt bounds a
-          # single stalled connection but never its own total runtime — long
-          # enough to hold the job open for hours rather than failing it.
-          cat > /etc/apt/apt.conf.d/99archive <<'EOF'
-          Acquire::Check-Valid-Until "false";
-          Acquire::Retries "3";
-          Acquire::http::Timeout "30";
-          Acquire::https::Timeout "30";
-          EOF
-          timeout 300 apt-get -y -qq update
-          timeout 300 apt-get install -y git git-lfs
-      - uses: actions/checkout@v7.0.1
-        with:
-          fetch-depth: 0
-      # The buster container runs as root but the checkout is owned by the
-      # runner user, so git refuses to operate without this.
-      - name: Fix git safe directory
-        run: git config --global --add safe.directory /__w/kolibri/kolibri
-      - name: Set up uv
-        uses: astral-sh/setup-uv@v10.4.2
-        with:
-          enable-cache: false
-      - name: Install dependencies
-        run: |
-          uv pip install --system --group base --group test
-          uv pip install --system -r requirements/cext.txt
-          make set-no-uv-python-version-for-tests
-      - name: Check migrations
-        run: python -m kolibri manage makemigrations --check
-      - name: Run tests
-        run: |
-          # test_version.py needs setuptools-scm (not available on 3.6/3.7)
-          # test_cli.py::test_list_plugins* needs installed entry points (not available via PYTHONPATH)
-          python -O -m pytest kolibri --color=no --ignore=kolibri/utils/tests/test_version.py -k "not test_list_plugins"
-          python -O -m pytest --color=no -p no:django test
   postgres:
     name: Python postgres unit tests
     needs: pre_job
@@ -190,10 +134,10 @@ jobs:
         uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: false
-      - name: Install Python 3.9
-        run: uv python install 3.9
+      - name: Install Python 3.10
+        run: uv python install 3.10
       - name: Install dependencies
-        run: uv sync --group test --extra postgres --python 3.9
+        run: uv sync --group test --extra postgres --python 3.10
       - name: Run tests
         run: |
           uv run python -O -m pytest kolibri --color=no
@@ -213,7 +157,7 @@ jobs:
     timeout-minutes: 20
     strategy:
       matrix:
-        python-version: ['3.9', '3.14']
+        python-version: ['3.10', '3.14']
     services:
       postgres:
         image: postgres:16
@@ -282,7 +226,7 @@ jobs:
     timeout-minutes: 60
     strategy:
       matrix:
-        python-version: [3.8]
+        python-version: ['3.10']
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -490,7 +434,6 @@ jobs:
       - stage1_required_checks
       - postgres
       - unit_test_stage2
-      - unit_test_no_uv
       - postgres_ssl
       - macos
       - windows

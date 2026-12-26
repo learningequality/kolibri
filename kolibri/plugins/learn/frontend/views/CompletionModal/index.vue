@@ -156,7 +156,7 @@
   import ContentNodeResource from 'kolibri-common/apiResources/ContentNodeResource';
   import commonCoreStrings from 'kolibri/uiText/commonCoreStrings';
   import useUser from 'kolibri/composables/useUser';
-  import { currentDeviceData } from '../../composables/useDevices';
+  import { currentDeviceData } from '../../composables/currentDeviceData';
   import useDeviceSettings from '../../composables/useDeviceSettings';
   import useLearnerResources from '../../composables/useLearnerResources';
   import useContentLink from '../../composables/useContentLink';

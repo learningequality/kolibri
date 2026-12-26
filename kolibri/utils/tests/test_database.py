@@ -242,6 +242,101 @@ class TestSqliteForeignKeyCheck(unittest.TestCase):
                 record["model"], "user_data", "Model should match table name"
             )
 
+    @unittest.skipUnless(
+        hasattr(sqlite3.Connection, "setlimit"),
+        "Connection.setlimit was added in Python 3.11",
+    )
+    def test_foreign_key_check_more_violations_than_sqlite_allows_variables(self):
+        variable_limit = 10
+        row_count = variable_limit + 1
+
+        conn = sqlite3.connect(self.db_path)
+        conn.execute("PRAGMA foreign_keys = OFF;")
+        conn.execute("CREATE TABLE parent (id INTEGER PRIMARY KEY);")
+        conn.execute(
+            """
+            CREATE TABLE user_data (
+                id INTEGER PRIMARY KEY,
+                mother_id INTEGER REFERENCES parent(id),
+                father_id INTEGER REFERENCES parent(id)
+            );
+        """
+        )
+        conn.executemany(
+            "INSERT INTO user_data (mother_id, father_id) VALUES (?, ?);",
+            [(1, 2)] * row_count,
+        )
+        conn.commit()
+        conn.close()
+
+        backup_dir = os.path.join(self.temp_dir, "backups")
+        limited_conn = sqlite3.connect(self.db_path)
+        self.addCleanup(limited_conn.close)
+        limited_conn.setlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, variable_limit)
+
+        with patch(
+            "kolibri.utils.database.default_backup_folder",
+            return_value=backup_dir,
+        ), patch(
+            "kolibri.utils.database.sqlite3.connect",
+            return_value=limited_conn,
+        ):
+            sqlite_check_foreign_keys([self.db_path])
+
+        conn = sqlite3.connect(self.db_path)
+        remaining = conn.execute("SELECT COUNT(*) FROM user_data;").fetchone()[0]
+        conn.close()
+        self.assertEqual(remaining, 0)
+
+        (backup_path,) = glob.glob(
+            os.path.join(backup_dir, "foreign_key_violations_*.json")
+        )
+        with open(backup_path, encoding="utf-8") as jsonfile:
+            backed_up_ids = [record["fields"]["id"] for record in json.load(jsonfile)]
+        self.assertCountEqual(backed_up_ids, range(1, row_count + 1))
+
+    def test_foreign_key_check_clears_children_of_deleted_rows(self):
+        conn = sqlite3.connect(self.db_path)
+        conn.execute("PRAGMA foreign_keys = OFF;")
+        conn.execute(
+            "CREATE TABLE node (id INTEGER PRIMARY KEY, "
+            "parent_id INTEGER REFERENCES node(id));"
+        )
+        conn.execute(
+            "CREATE TABLE file (id INTEGER PRIMARY KEY, "
+            "node_id INTEGER REFERENCES node(id));"
+        )
+        conn.execute("INSERT INTO node (id, parent_id) VALUES (1, 99);")
+        conn.execute("INSERT INTO file (id, node_id) VALUES (1, 1);")
+        conn.commit()
+        conn.close()
+        backup_dir = os.path.join(self.temp_dir, "backups")
+
+        with patch(
+            "kolibri.utils.database.default_backup_folder",
+            return_value=backup_dir,
+        ):
+            sqlite_check_foreign_keys([self.db_path])
+
+        conn = sqlite3.connect(self.db_path)
+        nodes = conn.execute("SELECT * FROM node;").fetchall()
+        files = conn.execute("SELECT * FROM file;").fetchall()
+        conn.close()
+        self.assertEqual((nodes, files), ([], []))
+
+        (backup_path,) = glob.glob(
+            os.path.join(backup_dir, "foreign_key_violations_*.json")
+        )
+        with open(backup_path, encoding="utf-8") as jsonfile:
+            backed_up = json.load(jsonfile)
+        self.assertCountEqual(
+            backed_up,
+            [
+                {"model": "node", "fields": {"id": 1, "parent_id": 99}},
+                {"model": "file", "fields": {"id": 1, "node_id": 1}},
+            ],
+        )
+
     def test_foreign_key_check_mixed_tables(self):
         """Test handling of both logger and non-logger table violations in default database"""
         self._create_test_db_with_foreign_key_violations(
