@@ -1,22 +1,37 @@
-import { ref } from 'vue';
+import { reactive, ref } from 'vue';
+import { useRoute } from 'vue-router/composables';
 import { shallowMount, createLocalVue } from '@vue/test-utils';
-import { render, screen } from '@testing-library/vue';
+import { render, screen, within } from '@testing-library/vue';
+import userEvent from '@testing-library/user-event';
 import flushPromises from 'flush-promises';
 import client from 'kolibri/client';
+import useUser from 'kolibri/composables/useUser';
+import { handleApiError } from 'kolibri/utils/appError';
 import { coreStrings } from 'kolibri/uiText/commonCoreStrings';
+import { ContentNodeKinds, UserKinds } from 'kolibri/constants';
+import { crossComponentTranslator } from 'kolibri/utils/i18n';
 import Modalities from 'kolibri-constants/Modalities';
 // eslint-disable-next-line import-x/named
 import useChannels, { useChannelsMock } from 'kolibri-common/composables/useChannels';
+import ContentNodeProgressResource from 'kolibri-common/apiResources/ContentNodeProgressResource';
 import ContentNodeResource from 'kolibri-common/apiResources/ContentNodeResource';
 import makeStore from '../../__tests__/utils/makeStore';
-import TopicsContentPage from '../TopicsContentPage';
+import { PageNames } from '../../constants';
+import AlsoInThis from '../AlsoInThis';
+import LearningActivityBar from '../LearningActivityBar';
+import TopicsContentPage, { logging } from '../TopicsContentPage';
 /* eslint-disable import-x/named */
 import useDownloadRequests, {
   useDownloadRequestsMock,
 } from '../../composables/useDownloadRequests';
 import useCoreLearn, { useCoreLearnMock } from '../../composables/useCoreLearn';
+import { currentDeviceData } from '../../composables/currentDeviceData';
 /* eslint-enable import-x/named */
 
+jest.mock('kolibri/utils/appError', () => ({
+  ...jest.requireActual('kolibri/utils/appError'),
+  handleApiError: jest.fn(),
+}));
 jest.mock('kolibri/urls');
 jest.mock('kolibri/client');
 jest.mock('kolibri-common/apiResources/ContentNodeResource');
@@ -354,6 +369,262 @@ describe('TopicsContentPage', () => {
       expect(headings).toHaveLength(1);
       expect(headings[0]).toHaveTextContent(RESOURCE_TITLE);
       expect(headings[0]).toHaveClass('visuallyhidden');
+    });
+  });
+
+  describe('folder resources panel', () => {
+    const alsoInThisStrings = crossComponentTranslator(AlsoInThis);
+    const activityBarStrings = crossComponentTranslator(LearningActivityBar);
+    const FOLDER_ID = 'folder';
+    const PANEL_TITLE = 'Folder title';
+    let route;
+    let defaultRoute;
+
+    function leaf(id) {
+      return { id, title: id, kind: ContentNodeKinds.VIDEO, is_leaf: true };
+    }
+
+    function folder(id, results) {
+      return {
+        id,
+        title: id,
+        kind: ContentNodeKinds.TOPIC,
+        is_leaf: false,
+        children: { results, more: null },
+      };
+    }
+
+    function requestError(status) {
+      return Object.assign(new Error(String(status)), { response: { status } });
+    }
+
+    const deviceDataDefaults = currentDeviceData();
+
+    async function openPanel({ inRoot = false } = {}) {
+      const root = { id: 'root', title: PANEL_TITLE };
+      ContentNodeResource.retrieve.mockResolvedValue({
+        id: CONTENT_ID,
+        content_id: 'content-content-id',
+        channel_id: CHANNEL_ID,
+        kind: ContentNodeKinds.DOCUMENT,
+        title: 'Resource title',
+        ancestors: inRoot ? [root] : [root, { id: FOLDER_ID, title: PANEL_TITLE }],
+        parent: inRoot ? root.id : FOLDER_ID,
+        files: [],
+        options: {},
+        assessmentmetadata: null,
+      });
+      render(TopicsContentPage, {
+        props: { id: CONTENT_ID },
+        store: makeStore(),
+        routes: [
+          { path: '/c/:id', name: PageNames.TOPICS_CONTENT },
+          { path: '/t/:id', name: PageNames.TOPICS_TOPIC },
+        ],
+      });
+      await flushPromises();
+      await clickViewResources();
+    }
+
+    async function clickViewResources() {
+      await userEvent.click(
+        screen.getByRole('button', { name: activityBarStrings.$tr('viewTopicResources') }),
+      );
+      await flushPromises();
+    }
+
+    function panel() {
+      return screen.getByRole('dialog', { name: PANEL_TITLE });
+    }
+
+    function linkNames() {
+      return within(panel())
+        .queryAllByRole('link')
+        .map(link => link.textContent.replace(/\s+/g, ' ').trim());
+    }
+
+    function nextFolderName(title) {
+      return `${alsoInThisStrings.$tr('nextFolder')} ${title}`;
+    }
+
+    beforeEach(() => {
+      handleApiError.mockReset();
+      ContentNodeResource.fetchTree.mockReset();
+      route = reactive({ params: {}, query: { base_languages: 'es' }, name: null });
+      defaultRoute = useRoute.getMockImplementation();
+      useRoute.mockImplementation(() => route);
+    });
+
+    afterEach(() => {
+      currentDeviceData.mockReturnValue(deviceDataDefaults);
+      useRoute.mockImplementation(defaultRoute);
+    });
+
+    it('lists the siblings and next folder of the tree in the language of the route', async () => {
+      ContentNodeResource.fetchTree.mockResolvedValue(
+        folder('root', [
+          folder('earlier folder', [leaf('other')]),
+          folder(FOLDER_ID, [leaf('sibling')]),
+          folder('later folder', [leaf('other')]),
+        ]),
+      );
+      await openPanel();
+      expect(ContentNodeResource.fetchTree).toHaveBeenCalledWith({
+        id: 'root',
+        params: expect.objectContaining({ base_languages: 'es' }),
+      });
+      expect(linkNames()).toEqual([
+        expect.stringContaining('sibling'),
+        nextFolderName('later folder'),
+      ]);
+    });
+
+    it.each([
+      [
+        'its folder is missing from the tree',
+        {},
+        () => Promise.resolve(folder('root', [folder('other folder', [leaf('other')])])),
+        [],
+      ],
+      ['the tree is not found', {}, () => Promise.reject(requestError(404)), []],
+      [
+        'it is missing from the root of its channel',
+        { inRoot: true },
+        () => Promise.resolve(folder('root', [folder('first folder', [leaf('other')])])),
+        [expect.stringContaining('first folder')],
+      ],
+    ])('offers no next folder when %s', async (_, options, fetchTree, links) => {
+      ContentNodeResource.fetchTree.mockImplementation(fetchTree);
+      await openPanel(options);
+      expect(linkNames()).toEqual(links);
+      expect(within(panel()).queryByRole('progressbar')).not.toBeInTheDocument();
+      expect(handleApiError).not.toHaveBeenCalled();
+    });
+
+    it('lists the siblings and next folder of a folder on a later page of its parent', async () => {
+      const more = { id: 'root', params: { base_languages: 'es', next__gt: 1 } };
+      const firstPage = folder('root', [folder('earlier folder', [leaf('other')])]);
+      firstPage.children.more = more;
+      const trees = {
+        root: firstPage,
+        'root 1': folder('root', [
+          folder(FOLDER_ID, [leaf('sibling')]),
+          folder('later folder', [leaf('other')]),
+        ]),
+      };
+      ContentNodeResource.fetchTree.mockImplementation(({ id, params }) =>
+        Promise.resolve(trees[params.next__gt ? `${id} ${params.next__gt}` : id]),
+      );
+      await openPanel();
+      expect(linkNames()).toEqual([
+        expect.stringContaining('sibling'),
+        nextFolderName('later folder'),
+      ]);
+    });
+
+    it('keeps the resource open when the tree request fails, and retries on reopening', async () => {
+      const logError = jest.spyOn(logging, 'error').mockImplementation(() => {});
+      handleApiError.mockImplementation(
+        jest.requireActual('kolibri/utils/appError').handleApiError,
+      );
+      const error = requestError(500);
+      ContentNodeResource.fetchTree
+        .mockRejectedValueOnce(error)
+        .mockResolvedValue(folder('root', [folder(FOLDER_ID, [leaf('sibling')])]));
+      await openPanel();
+      expect(screen.getByTestId('contentPage')).toBeInTheDocument();
+      expect(logError).toHaveBeenCalledWith(expect.any(String), error);
+      expect(within(panel()).queryByRole('progressbar')).not.toBeInTheDocument();
+      await userEvent.click(
+        within(panel()).getByRole('button', { name: coreStrings.closeAction$() }),
+      );
+      await clickViewResources();
+      expect(linkNames()).toEqual([expect.stringContaining('sibling')]);
+      logError.mockRestore();
+    });
+
+    it("shows a logged-in learner's progress on the siblings", async () => {
+      currentDeviceData.mockReturnValue({});
+      const { session, setSession } = useUser();
+      const guestSession = { ...session.value };
+      setSession({ session: { ...guestSession, kind: [UserKinds.LEARNER], user_id: 'learner' } });
+      const sibling = { ...leaf('sibling'), content_id: 'sibling-content-id' };
+      ContentNodeResource.fetchTree.mockResolvedValue(
+        folder('root', [folder(FOLDER_ID, [sibling])]),
+      );
+      const fetchProgress = jest
+        .spyOn(ContentNodeProgressResource, 'fetchTree')
+        .mockImplementation(({ id, params }) =>
+          Promise.resolve(
+            id === FOLDER_ID && params.depth === 1 && params.base_languages === 'es'
+              ? [{ content_id: sibling.content_id, progress: 0.4 }]
+              : [],
+          ),
+        );
+      await openPanel();
+      const link = within(panel()).getByRole('link');
+      expect(within(link).getAllByRole('progressbar')[0]).toHaveAttribute('aria-valuenow', '40');
+      fetchProgress.mockRestore();
+      setSession({ session: guestSession });
+    });
+
+    it('lists the siblings of the new language when it changes, whichever lands last', async () => {
+      let resolveEs;
+      ContentNodeResource.fetchTree.mockImplementation(({ params }) =>
+        params.base_languages === 'es'
+          ? new Promise(resolve => {
+              resolveEs = resolve;
+            })
+          : Promise.resolve(folder('root', [folder(FOLDER_ID, [leaf('fr sibling')])])),
+      );
+      await openPanel();
+      expect(within(panel()).getByRole('progressbar')).toBeInTheDocument();
+      route.query = { base_languages: 'fr' };
+      await flushPromises();
+      resolveEs(folder('root', [folder(FOLDER_ID, [leaf('es sibling')])]));
+      await flushPromises();
+      expect(linkNames()).toEqual([expect.stringContaining('fr sibling')]);
+    });
+
+    it('keeps the listed siblings when no later one is in the language', async () => {
+      const more = { id: FOLDER_ID, params: { base_languages: 'es', next__gt: 1 } };
+      const esFolder = folder(FOLDER_ID, [leaf('es sibling')]);
+      esFolder.children.more = more;
+      // The tree endpoint omits `children` for a node with no visible children.
+      const { children, ...emptyPage } = folder(FOLDER_ID, []); // eslint-disable-line no-unused-vars
+      ContentNodeResource.fetchTree
+        .mockResolvedValueOnce(folder('root', [esFolder]))
+        .mockResolvedValueOnce(emptyPage);
+      await openPanel();
+      await userEvent.click(within(panel()).getByText(coreStrings.viewMoreAction$()));
+      await flushPromises();
+      expect(ContentNodeResource.fetchTree).toHaveBeenLastCalledWith(more);
+      expect(handleApiError).not.toHaveBeenCalled();
+      expect(linkNames()).toEqual([expect.stringContaining('es sibling')]);
+      expect(within(panel()).queryByText(coreStrings.viewMoreAction$())).not.toBeInTheDocument();
+    });
+
+    it('drops more siblings of the previous language that land after a change', async () => {
+      const more = { id: FOLDER_ID, params: { base_languages: 'es', next__gt: 1 } };
+      const esFolder = folder(FOLDER_ID, [leaf('es sibling')]);
+      esFolder.children.more = more;
+      let resolveMore;
+      ContentNodeResource.fetchTree
+        .mockResolvedValueOnce(folder('root', [esFolder]))
+        .mockReturnValueOnce(
+          new Promise(resolve => {
+            resolveMore = resolve;
+          }),
+        )
+        .mockResolvedValueOnce(folder('root', [folder(FOLDER_ID, [leaf('fr sibling')])]));
+      await openPanel();
+      await userEvent.click(within(panel()).getByText(coreStrings.viewMoreAction$()));
+      expect(ContentNodeResource.fetchTree).toHaveBeenLastCalledWith(more);
+      route.query = { base_languages: 'fr' };
+      await flushPromises();
+      resolveMore(folder(FOLDER_ID, [leaf('more es sibling')]));
+      await flushPromises();
+      expect(linkNames()).toEqual([expect.stringContaining('fr sibling')]);
     });
   });
 });

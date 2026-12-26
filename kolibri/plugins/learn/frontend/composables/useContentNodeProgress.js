@@ -66,19 +66,26 @@ export default function useContentNodeProgress() {
    * @param {object} getParams.params - GET parameters forwarded to the tree progress
    * endpoint (e.g. pagination state).
    * @returns {Promise<void>} Resolves once the progress data has been merged into
-   * the shared store.
+   * the shared store, or when `params` filter out the parent node.
    * @public
    */
   function fetchContentNodeTreeProgress({ id, params }) {
     return ContentNodeProgressResource.fetchTree({
       params,
       id,
-    }).then(progressData => {
-      const progresses = progressData ? progressData : [];
-      for (const progress of progresses) {
-        setContentNodeProgress(progress);
-      }
-    });
+    }).then(
+      progressData => {
+        const progresses = progressData ? progressData : [];
+        for (const progress of progresses) {
+          setContentNodeProgress(progress);
+        }
+      },
+      error => {
+        if (error.response?.status !== 404) {
+          throw error;
+        }
+      },
+    );
   }
 
   return {

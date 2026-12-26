@@ -59,7 +59,7 @@
       {{ coreString('viewAll') }}
     </KRouterLink>
     <KButton
-      v-else-if="topic.viewMore && topic.id !== subTopicLoading"
+      v-else-if="topic.viewMore && !subTopicLoading"
       class="more-after-grid"
       appearance="basic-link"
       @click="$emit('loadMoreInSubtopic', topic.id)"
@@ -67,7 +67,7 @@
       {{ coreString('viewMoreAction') }}
     </KButton>
 
-    <KCircularLoader v-if="topic.id === subTopicLoading" />
+    <KCircularLoader v-if="subTopicLoading" />
   </div>
 
 </template>
