@@ -156,6 +156,7 @@
   import { licenseLongName, licenseDescriptionForConsumer } from 'kolibri/uiText/licenses';
   import markdownIt from 'markdown-it';
   import commonCoach from '../common';
+  import useClassSummary from '../../composables/useClassSummary';
   import HeaderWithOptions from './HeaderWithOptions';
 
   export default {
@@ -168,6 +169,13 @@
       LearningActivityIcon,
     },
     mixins: [commonCoach, commonCoreStrings],
+    setup() {
+      const { lesson, group } = useClassSummary();
+      return {
+        lesson,
+        group,
+      };
+    },
     props: {
       resource: {
         type: Object,
@@ -177,12 +185,6 @@
     computed: {
       practiceQuiz() {
         return get(this, ['resource', 'options', 'modality']) === Modalities.QUIZ;
-      },
-      lesson() {
-        return this.lessonMap[this.$route.params.lessonId];
-      },
-      group() {
-        return this.$route.params.groupId && this.groupMap[this.$route.params.groupId];
       },
       description() {
         if (this.resource && this.resource.description) {

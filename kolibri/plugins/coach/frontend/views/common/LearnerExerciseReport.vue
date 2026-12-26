@@ -33,6 +33,8 @@
   import ExamReport from 'kolibri-common/components/quizzes/QuizReport';
   import commonCoach from '../common';
 
+  import useClassSummary from '../../composables/useClassSummary';
+
   export default {
     name: 'LearnerExerciseReport',
     components: {
@@ -40,9 +42,12 @@
       ExamReport,
     },
     mixins: [commonCoach, commonCoreStrings],
+    setup() {
+      const { learner } = useClassSummary();
+      return { learner };
+    },
     computed: {
       ...mapGetters('exerciseDetail', ['isQuiz', 'isSurvey']),
-      ...mapState('classSummary', ['learnerMap']),
       ...mapState('exerciseDetail', [
         'questionId',
         'exercise',
@@ -50,9 +55,6 @@
         'interactionIndex',
         'learnerId',
       ]),
-      learner() {
-        return this.learnerMap[this.learnerId];
-      },
       questions() {
         return this.exercise
           ? this.exercise.assessmentmetadata.assessment_item_ids.map((id, index) => ({

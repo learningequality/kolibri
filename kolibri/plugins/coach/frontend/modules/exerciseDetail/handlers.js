@@ -57,7 +57,11 @@ function reportPosition({ questionId = 0, tryIndex = 0, interactionIndex = 0 }) 
 function showExerciseDetailView(params) {
   // Passed in exerciseId is the content_id of the contentNode
   // Map this to the id of the content node to do this fetch
-  const nodeId = store.state.classSummary.contentMap[params.exerciseId].node_id;
+  const content = store.state.classSummary.contentMap[params.exerciseId];
+  if (!content) {
+    return Promise.resolve();
+  }
+  const nodeId = content.node_id;
   return ContentNodeResource.retrieve(nodeId).then(
     exercise => {
       store.commit('exerciseDetail/SET_STATE', {

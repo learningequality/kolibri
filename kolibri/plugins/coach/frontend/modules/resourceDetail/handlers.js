@@ -23,7 +23,11 @@ export function generateResourceHandler(paramsToCheck) {
 export function showResourceView({ resourceId, exerciseId } = {}) {
   // Passed in exerciseId is the content_id of the contentNode
   // Map this to the id of the content node to do this fetch
-  const nodeId = store.state.classSummary.contentMap[resourceId || exerciseId].node_id;
+  const content = store.state.classSummary.contentMap[resourceId || exerciseId];
+  if (!content) {
+    return Promise.resolve();
+  }
+  const nodeId = content.node_id;
   return ContentNodeResource.retrieve(nodeId, {
     params: { no_available_filtering: true },
   }).then(

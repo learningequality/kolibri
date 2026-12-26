@@ -29,7 +29,6 @@
 
 <script>
 
-  import { useRoute } from 'vue-router/composables';
   import { mapState } from 'vuex';
   import usePageTitle from 'kolibri/composables/usePageTitle';
   import ExamReport from 'kolibri-common/components/quizzes/QuizReport';
@@ -37,7 +36,7 @@
   import commonCoach from '../../common';
   import CoachImmersivePage from '../../CoachImmersivePage';
   import { PageNames } from '../../../constants';
-  import store from '../../../store';
+  import useClassSummary from '../../../composables/useClassSummary';
 
   export default {
     name: 'LearnerQuizPage',
@@ -47,21 +46,12 @@
     },
     mixins: [commonCoach],
     setup() {
-      const route = useRoute();
+      const { className, group, learner, quiz } = useClassSummary();
       usePageTitle(
-        () => {
-          const { examMap, groupMap, learnerMap, name } = store.state.classSummary;
-          const { groupId, learnerId, quizId } = route.params;
-          return [
-            learnerMap[learnerId]?.name,
-            examMap[quizId]?.title,
-            groupMap[groupId]?.name,
-            name,
-          ];
-        },
+        () => [learner.value?.name, quiz.value?.title, group.value?.name, className.value],
         { hasVisibleHeading: true },
       );
-      return { pageLoading };
+      return { pageLoading, learner };
     },
     data() {
       return {
@@ -69,7 +59,6 @@
       };
     },
     computed: {
-      ...mapState('classSummary', ['learnerMap']),
       ...mapState('examReportDetail', [
         'exam',
         'exercise',
@@ -80,9 +69,6 @@
         'questions',
         'learnerId',
       ]),
-      learner() {
-        return this.learnerMap[this.learnerId] || {};
-      },
       toolbarRoute() {
         return this.prevRoute || this.classRoute(PageNames.EXAM_SUMMARY);
       },
