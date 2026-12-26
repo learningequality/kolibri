@@ -60,6 +60,17 @@ describe('SCORM shim', () => {
       });
     });
     describe('LMSSetValue and LMSGetValue methods', () => {
+          it.each([
+          [59.999, '00:01:00'],
+          [3599.999, '01:00:00'],
+          [61.25, '00:01:01.25'],
+          [35999999.995, ''],
+        ])('should format cmi.core.total_time for %s seconds as "%s"', (timeSpent, expected) => {
+          scorm.setUserData({ timeSpent });
+          shim.LMSInitialize('');
+          expect(shim.LMSGetValue('cmi.core.total_time')).toBe(expected);
+        });
+
       const types = [
         'true-false',
         'choice',
