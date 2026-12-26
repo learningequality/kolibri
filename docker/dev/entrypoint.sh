@@ -54,7 +54,6 @@ else
   fi
 
   if [ "$KOLIBRI_DATABASE_ENGINE" = postgres ] && [ -e "$KOLIBRI_HOME/.provisioned" ]; then
-    migrate
     provisioned || rm "$KOLIBRI_HOME/.provisioned"
   fi
   if [ ! -e "$KOLIBRI_HOME/.provisioned" ]; then
