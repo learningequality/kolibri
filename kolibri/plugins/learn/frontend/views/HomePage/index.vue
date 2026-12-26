@@ -85,7 +85,7 @@
 
 <script>
 
-  import { computed } from 'vue';
+  import { computed, onBeforeUnmount } from 'vue';
   import { useRouter } from 'vue-router/composables';
   import { get, set, useSessionStorage } from '@vueuse/core';
   import client from 'kolibri/client';
@@ -232,8 +232,16 @@
         );
       }
 
+      let unmounted = false;
+      onBeforeUnmount(() => {
+        unmounted = true;
+      });
+
       fetchChannels()
         .then(channels => {
+          if (unmounted) {
+            return;
+          }
           // Library has no link to the class list, so an enrolled learner has to stay on Home.
           if (!channels.length && !get(inClasses)) {
             router.replace({ name: PageNames.LIBRARY });
@@ -244,13 +252,17 @@
           // page is up-to-date when navigating to other 'Learn' pages and then back
           // to the home page
           return hydrateHomePage().then(() => {
-            store.commit('SET_PAGE_NAME', PageNames.HOME);
-            pageLoading.value = false;
+            if (!unmounted) {
+              store.commit('SET_PAGE_NAME', PageNames.HOME);
+              pageLoading.value = false;
+            }
           });
         })
         .catch(error => {
-          pageLoading.value = false;
-          handleApiError({ error, reloadOnReconnect: true, shouldThrow: false });
+          if (!unmounted) {
+            pageLoading.value = false;
+            handleApiError({ error, reloadOnReconnect: true, shouldThrow: false });
+          }
         });
 
       return {

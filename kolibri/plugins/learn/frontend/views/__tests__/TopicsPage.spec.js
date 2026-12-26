@@ -101,7 +101,6 @@ jest.mock('kolibri-common/composables/useChannels');
 jest.mock('kolibri-design-system/lib/composables/useKResponsiveWindow');
 // Needed to test anything using mount() where children use this composable
 jest.mock('kolibri-common/composables/useLearningActivities');
-jest.mock('kolibri-common/utils/samePageCheckGenerator', () => jest.fn(() => () => true));
 jest.mock('kolibri/utils/appError');
 
 const localVue = createLocalVue();
@@ -297,7 +296,11 @@ describe('TopicsPage', () => {
     const header = screen.getByTestId('mobile-header');
     expect(screen.getByTestId('mobile-title').textContent.trim()).toBe('');
     expect(header.querySelector('img')).toBeNull();
-    expect(handleApiError).toHaveBeenCalledWith({ error: requestError, reloadOnReconnect: true });
+    expect(handleApiError).toHaveBeenCalledWith({
+      error: requestError,
+      reloadOnReconnect: true,
+      shouldThrow: false,
+    });
   });
 
   describe('showing cards', () => {

@@ -2,7 +2,9 @@ import { watch } from 'vue';
 import { render, screen } from '@testing-library/vue';
 import router from 'kolibri/router';
 import useUser from 'kolibri/composables/useUser';
+import { clearError, error, handleError } from 'kolibri/utils/appError';
 import { pageLoading } from 'kolibri-common/composables/usePageLoading';
+import { back, flushNavigation, navigate } from '../../__tests__/utils/navigation';
 import store from '../../store';
 import { ClassesPageNames, PageNames } from '../../constants';
 import routes from '../index';
@@ -71,23 +73,6 @@ const otherLibraryRoutes = [
   [PageNames.EXPLORE_LIBRARIES, {}],
 ];
 
-async function navigate(location) {
-  await router.push(location).catch(() => {});
-  await flushNavigation();
-}
-
-function flushNavigation() {
-  return new Promise(resolve => setTimeout(resolve, 0));
-}
-
-// The router only listens for popstate once an app mounts it, so this reads the URL.
-function back() {
-  return new Promise(resolve => {
-    window.addEventListener('popstate', resolve, { once: true });
-    window.history.back();
-  });
-}
-
 let languageFilter;
 let recordedBaseLanguages;
 
@@ -139,6 +124,7 @@ describe('learn routes', () => {
     it('keeps the page left as the Back destination', async () => {
       await navigate({ name: PageNames.LIBRARY });
       await back();
+      // The router only listens for popstate once an app mounts it, so this reads the URL.
       expect(window.location.hash).toBe('#/neutral');
     });
 
@@ -271,6 +257,26 @@ describe('learn routes', () => {
       expect(router.currentRoute.query).toEqual({ base_languages: '' });
       expect(screen.getByTestId('base-languages')).toHaveTextContent(/^$/);
       expect(mockLockrSet).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('the page error', () => {
+    afterEach(() => {
+      clearError();
+    });
+
+    it('is cleared when the path changes', async () => {
+      handleError('failed');
+      await navigate({ name: PageNames.BOOKMARKS });
+      expect(error.value).toBeNull();
+    });
+
+    it('is kept when only the query changes', async () => {
+      await navigate({ name: PageNames.BOOKMARKS });
+      handleError('failed');
+      await navigate({ name: PageNames.BOOKMARKS, query: { page: '2' } });
+      expect(router.currentRoute.query).toEqual({ page: '2' });
+      expect(error.value).toBe('failed');
     });
   });
 

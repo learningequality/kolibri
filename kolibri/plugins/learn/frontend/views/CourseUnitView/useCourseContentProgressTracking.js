@@ -1,4 +1,4 @@
-import { ref, watch, provide, inject } from 'vue';
+import { ref, watch, provide, inject, onBeforeUnmount } from 'vue';
 import { handleApiError } from 'kolibri/utils/appError';
 import isEqual from 'lodash/isEqual';
 import { setContentNodeProgress } from '../../composables/useContentNodeProgress';
@@ -60,6 +60,11 @@ export default function useCourseContentProgress({
 
   const sessionReady = ref(false);
   const errored = ref(false);
+
+  let unmounted = false;
+  onBeforeUnmount(() => {
+    unmounted = true;
+  });
 
   /**
    * Update the progress of the content node in the shared progress store
@@ -141,6 +146,9 @@ export default function useCourseContentProgress({
       // Set progress into the content node progress store
       cacheProgress();
     } catch (error) {
+      if (unmounted) {
+        return;
+      }
       if (test && onTestRefused && error?.response?.status === 403) {
         onTestRefused();
       } else {

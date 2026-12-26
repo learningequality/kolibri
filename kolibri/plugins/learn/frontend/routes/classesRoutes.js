@@ -31,8 +31,8 @@ export default [
   {
     name: ClassesPageNames.ALL_CLASSES,
     path: '/classes',
-    handler: () => {
-      return noClassesGuard() || showAllClassesPage(store);
+    handler: toRoute => {
+      return noClassesGuard() || showAllClassesPage(store, toRoute);
     },
     component: AllClassesPage,
   },
@@ -47,7 +47,7 @@ export default [
     },
     handler: toRoute => {
       const { classId } = toRoute.params;
-      return noClassesGuard() || showClassAssignmentsPage(store, classId);
+      return noClassesGuard() || showClassAssignmentsPage(store, classId, toRoute);
     },
     component: ClassAssignmentsPage,
   },
@@ -56,7 +56,7 @@ export default [
     path: '/classes/:classId/lesson/:lessonId',
     handler: toRoute => {
       const { classId, lessonId } = toRoute.params;
-      return noClassesGuard() || showLessonPlaylist(store, { classId, lessonId });
+      return noClassesGuard() || showLessonPlaylist(store, { classId, lessonId }, toRoute);
     },
     component: LessonPlaylistPage,
   },

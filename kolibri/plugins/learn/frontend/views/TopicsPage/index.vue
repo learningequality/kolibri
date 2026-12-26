@@ -256,7 +256,7 @@
   import lodashSet from 'lodash/set';
   import lodashGet from 'lodash/get';
   import KBreadcrumbs from 'kolibri-design-system/lib/KBreadcrumbs';
-  import { computed, ref, watch } from 'vue';
+  import { computed, onBeforeUnmount, ref, watch } from 'vue';
   import { useRouter } from 'vue-router/composables';
   import useKResponsiveWindow from 'kolibri-design-system/lib/composables/useKResponsiveWindow';
   import useUser from 'kolibri/composables/useUser';
@@ -267,7 +267,6 @@
   import usePageTitle from 'kolibri/composables/usePageTitle';
   import Modalities from 'kolibri-constants/Modalities';
   import ImmersivePage from 'kolibri/components/pages/ImmersivePage';
-  import samePageCheckGenerator from 'kolibri-common/utils/samePageCheckGenerator';
   import ContentNodeResource from 'kolibri-common/apiResources/ContentNodeResource';
   import plugin_data from 'kolibri-plugin-data';
   import LearningActivityChip from 'kolibri-common/components/ResourceDisplayAndSearch/LearningActivityChip.vue';
@@ -414,6 +413,11 @@
         }
       };
 
+      let topicRequestId = 0;
+      onBeforeUnmount(() => {
+        topicRequestId++;
+      });
+
       function _handleTopicRedirect(route, children, id, skipped) {
         if (!children.some(c => !c.is_leaf) && route.name !== PageNames.TOPICS_TOPIC_SEARCH) {
           // if there are no children which are not leaf nodes (i.e. they have children themselves)
@@ -494,6 +498,8 @@
       }
 
       function showTopicsTopic() {
+        const requestId = ++topicRequestId;
+        const shouldResolve = () => requestId === topicRequestId;
         const route = currentRoute();
         store.commit('SET_PAGE_NAME', route.name);
         set(loading, true);
@@ -502,10 +508,12 @@
         set(contents, []);
         set(isRoot, false);
         set(sidePanelIsOpen, false);
-        const shouldResolve = samePageCheckGenerator();
         let promise;
         if (props.deviceId) {
           promise = setCurrentDevice(props.deviceId).then(device => {
+            if (!shouldResolve()) {
+              return;
+            }
             const baseurl = device.base_url;
             return _loadTopicsTopic({ baseurl, shouldResolve });
           });
@@ -522,7 +530,7 @@
               router.replace({ name: PageNames.LIBRARY });
               return;
             }
-            handleApiError({ error, reloadOnReconnect: true });
+            handleApiError({ error, reloadOnReconnect: true, shouldThrow: false });
           }
         });
       }

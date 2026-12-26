@@ -4,6 +4,7 @@ import useUser from 'kolibri/composables/useUser';
 import { get } from '@vueuse/core';
 import RootVue from './views/LearnIndex';
 import routes from './routes';
+import clearErrorOnNavigation from './routes/clearErrorOnNavigation';
 import seedBaseLanguages from './routes/seedBaseLanguages';
 import store from './store';
 import { prepareLearnApp } from './composables/useCoreLearn';
@@ -47,6 +48,7 @@ class LearnModule extends KolibriApp {
         next();
       }
     });
+    router.beforeEach(clearErrorOnNavigation);
 
     // after every navigation, block double-clicks
     router.afterEach((toRoute, fromRoute) => {
