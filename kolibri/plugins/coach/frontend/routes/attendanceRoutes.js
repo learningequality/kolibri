@@ -3,7 +3,7 @@ import { PageNames } from '../constants';
 import AttendanceNewPage from '../views/attendance/AttendanceNewPage';
 import AttendanceHistoryPage from '../views/attendance/AttendanceHistoryPage';
 import AttendanceEditPage from '../views/attendance/AttendanceEditPage';
-import { RouteSegments } from './utils';
+import { RouteSegments, COMPACT_UUID_PATTERN } from './utils';
 
 const { CLASS } = RouteSegments;
 
@@ -26,7 +26,7 @@ export default [
   },
   {
     name: PageNames.ATTENDANCE_EDIT,
-    path: CLASS + '/attendance/:attendanceId',
+    path: CLASS + `/attendance/:attendanceId(${COMPACT_UUID_PATTERN})`,
     component: AttendanceEditPage,
     handler: defaultHandler,
   },
