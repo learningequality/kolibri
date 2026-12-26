@@ -1,36 +1,30 @@
-import { mount, createLocalVue } from '@vue/test-utils';
-import Vuex, { Store } from 'vuex';
+import { render, screen } from '@testing-library/vue';
 import ElapsedTime from '../ElapsedTime';
-
-const localVue = createLocalVue();
-localVue.use(Vuex);
 
 const DUMMY_CURRENT_DATE = new Date(2017, 0, 1, 1, 1, 1);
 
-function makeWrapper(options) {
-  const store = new Store();
-  return mount(ElapsedTime, {
-    ...options,
-    store,
-    localVue,
-    data() {
-      return {
-        now: new Date(DUMMY_CURRENT_DATE),
-      };
+const renderComponent = props => {
+  return render(ElapsedTime, {
+    props,
+    attrs: {
+      'data-testid': 'elapsed-time',
     },
   });
-}
-
-// prettier-ignore
-function getTimeText(wrapper) {
-  return wrapper.find('span').text().trim();
-}
+};
 
 describe('elapsed time component', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    jest.setSystemTime(DUMMY_CURRENT_DATE);
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
   it('should show display a "—" if no date is passed in', () => {
-    const wrapper = makeWrapper({ propsData: {} });
-    const timeText = getTimeText(wrapper);
-    expect(timeText).toEqual('—');
+    renderComponent({});
+    expect(screen.getByTestId('elapsed-time')).toHaveTextContent(/^—$/);
   });
 
   const pastTimeTestCases = [
@@ -58,7 +52,7 @@ describe('elapsed time component', () => {
   ];
   it.each(pastTimeTestCases)(
     'If "date" prop is %d %s(s) before current time, then message is "%s"',
-    async (amount, unit, message) => {
+    (amount, unit, message) => {
       const timeInPast = new Date(DUMMY_CURRENT_DATE);
       if (unit === 'second') {
         timeInPast.setSeconds(timeInPast.getSeconds() - amount);
@@ -74,12 +68,10 @@ describe('elapsed time component', () => {
         // getYear returns number of years after 1900
         timeInPast.setYear(1900 + timeInPast.getYear() - amount);
       }
-      const wrapper = makeWrapper({
-        propsData: {
-          date: timeInPast,
-        },
+      renderComponent({
+        date: timeInPast,
       });
-      expect(getTimeText(wrapper)).toEqual(message);
+      expect(screen.getByTestId('elapsed-time')).toHaveTextContent(new RegExp(`^${message}$`));
     },
   );
 });
