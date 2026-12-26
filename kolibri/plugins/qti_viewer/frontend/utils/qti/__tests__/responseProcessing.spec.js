@@ -365,6 +365,126 @@ describe('processResponses', () => {
     });
   });
 
+  describe('qti-response-processing-fragment', () => {
+    const correctAnswerRule = `
+      <qti-response-condition>
+        <qti-response-if>
+          <qti-match>
+            <qti-variable identifier="RESPONSE" />
+            <qti-correct identifier="RESPONSE" />
+          </qti-match>
+          <qti-set-outcome-value identifier="SCORE">
+            <qti-base-value base-type="float">1.0</qti-base-value>
+          </qti-set-outcome-value>
+        </qti-response-if>
+        <qti-response-else>
+          <qti-set-outcome-value identifier="SCORE">
+            <qti-base-value base-type="float">0.0</qti-base-value>
+          </qti-set-outcome-value>
+        </qti-response-else>
+      </qti-response-condition>`;
+
+    const scoringDeclarations = () => [
+      responseDecl('RESPONSE', 'identifier', 'single', correctResponse('A')),
+      outcomeDecl('SCORE', 'float', 'single', defaultValue(-1)),
+    ];
+
+    it('should score the same as the same rules written inline', () => {
+      const inline = assessmentItem(scoringDeclarations(), correctAnswerRule);
+      const fragment = assessmentItem(
+        scoringDeclarations(),
+        `<qti-response-processing-fragment>${correctAnswerRule}</qti-response-processing-fragment>`,
+      );
+
+      for (const answer of ['A', 'B']) {
+        inline.variables.RESPONSE = answer;
+        fragment.variables.RESPONSE = answer;
+        const inlineResult = processResponses(
+          inline.rpNode,
+          inline.variables,
+          inline.declarations,
+          inline.outcomes,
+        );
+        const fragmentResult = processResponses(
+          fragment.rpNode,
+          fragment.variables,
+          fragment.declarations,
+          fragment.outcomes,
+        );
+        expect(inlineResult.SCORE).toBe(answer === 'A' ? 1.0 : 0.0);
+        expect(fragmentResult.SCORE).toBe(answer === 'A' ? 1.0 : 0.0);
+        expect(fragmentResult.SCORE).toBe(inlineResult.SCORE);
+      }
+    });
+
+    it('should not warn about an unknown rule for a fragment', () => {
+      mockWarn.mockClear();
+      const { declarations, variables, outcomes, rpNode } = assessmentItem(
+        outcomeDecl('SCORE', 'float', 'single', defaultValue(0)),
+        `<qti-response-processing-fragment>
+          <qti-set-outcome-value identifier="SCORE">
+            <qti-base-value base-type="float">1.0</qti-base-value>
+          </qti-set-outcome-value>
+        </qti-response-processing-fragment>`,
+      );
+      expect(processResponses(rpNode, variables, declarations, outcomes).SCORE).toBe(1.0);
+      expect(mockWarn).not.toHaveBeenCalledWith(
+        expect.stringContaining('qti-response-processing-fragment'),
+      );
+    });
+
+    it('should stop all response processing on qti-exit-response inside a fragment', () => {
+      const { declarations, variables, outcomes, rpNode } = assessmentItem(
+        outcomeDecl('SCORE', 'float', 'single', defaultValue(0)),
+        `<qti-response-processing-fragment>
+          <qti-set-outcome-value identifier="SCORE">
+            <qti-base-value base-type="float">1.0</qti-base-value>
+          </qti-set-outcome-value>
+          <qti-exit-response />
+          <qti-set-outcome-value identifier="SCORE">
+            <qti-base-value base-type="float">2.0</qti-base-value>
+          </qti-set-outcome-value>
+        </qti-response-processing-fragment>
+        <qti-set-outcome-value identifier="SCORE">
+          <qti-base-value base-type="float">3.0</qti-base-value>
+        </qti-set-outcome-value>`,
+      );
+      // Neither the rest of the fragment nor the rule after it should run
+      expect(processResponses(rpNode, variables, declarations, outcomes).SCORE).toBe(1.0);
+    });
+
+    it('should run nested fragments in order', () => {
+      const { declarations, variables, outcomes, rpNode } = assessmentItem(
+        [
+          outcomeDecl('A', 'float', 'single', defaultValue(0)),
+          outcomeDecl('B', 'float', 'single', defaultValue(0)),
+          outcomeDecl('C', 'float', 'single', defaultValue(0)),
+        ],
+        `<qti-response-processing-fragment>
+          <qti-set-outcome-value identifier="A">
+            <qti-base-value base-type="float">1.0</qti-base-value>
+          </qti-set-outcome-value>
+          <qti-response-processing-fragment>
+            <qti-set-outcome-value identifier="B">
+              <qti-variable identifier="A" />
+            </qti-set-outcome-value>
+            <qti-set-outcome-value identifier="A">
+              <qti-base-value base-type="float">2.0</qti-base-value>
+            </qti-set-outcome-value>
+          </qti-response-processing-fragment>
+          <qti-set-outcome-value identifier="C">
+            <qti-variable identifier="A" />
+          </qti-set-outcome-value>
+        </qti-response-processing-fragment>`,
+      );
+      const result = processResponses(rpNode, variables, declarations, outcomes);
+      // B copied A (1) before the nested fragment changed A to 2,
+      // and C copied A (2) only after the nested fragment finished
+      expect(result.B).toBe(1.0);
+      expect(result.C).toBe(2.0);
+    });
+  });
+
   describe('multi-item scoring', () => {
     it('should handle multiple response conditions in sequence', () => {
       const { declarations, variables, outcomes, rpNode } = assessmentItem(
