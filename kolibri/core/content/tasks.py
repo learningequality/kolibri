@@ -7,13 +7,11 @@ from rest_framework import serializers
 
 from kolibri.core.auth.models import FacilityDataset
 from kolibri.core.content.constants.transfer_types import COPY_METHOD
-from kolibri.core.content.models import ChannelMetadata
 from kolibri.core.content.models import ContentRequest
 from kolibri.core.content.models import ContentRequestPriority
 from kolibri.core.content.models import ContentRequestReason
 from kolibri.core.content.models import ContentRequestStatus
 from kolibri.core.content.models import ContentRequestType
-from kolibri.core.content.utils.channel_import import import_channel_from_data
 from kolibri.core.content.utils.channel_transfer import transfer_channel
 from kolibri.core.content.utils.channels import get_mounted_drive_by_id
 from kolibri.core.content.utils.channels import read_channel_metadata_from_db_file
@@ -21,7 +19,6 @@ from kolibri.core.content.utils.content_delete import delete_content
 from kolibri.core.content.utils.content_request import incomplete_removals_queryset
 from kolibri.core.content.utils.content_request import process_content_removal_requests
 from kolibri.core.content.utils.content_request import process_content_requests
-from kolibri.core.content.utils.content_request import request_import_metadata
 from kolibri.core.content.utils.content_request import retry_due
 from kolibri.core.content.utils.content_request import synchronize_content_requests
 from kolibri.core.content.utils.paths import get_channel_lookup_url
@@ -40,7 +37,6 @@ from kolibri.core.content.utils.settings import automatic_download_enabled
 from kolibri.core.content.utils.upgrade import diff_stats
 from kolibri.core.discovery.models import NetworkLocation
 from kolibri.core.discovery.utils.network.client import NetworkClient
-from kolibri.core.discovery.utils.network.errors import IncompatibleVersionError
 from kolibri.core.discovery.utils.network.errors import NetworkLocationNotFound
 from kolibri.core.discovery.utils.network.errors import NetworkLocationResponseFailure
 from kolibri.core.discovery.utils.network.errors import ResourceGoneError
@@ -51,12 +47,9 @@ from kolibri.core.tasks.job import JobStatus
 from kolibri.core.tasks.job import Priority
 from kolibri.core.tasks.job import State
 from kolibri.core.tasks.permissions import CanManageContent
-from kolibri.core.tasks.utils import get_current_job
 from kolibri.core.tasks.validation import JobValidator
-from kolibri.core.utils.urls import reverse_path
 from kolibri.utils import conf
 from kolibri.utils.translation import gettext as _
-from kolibri.utils.version import version_matches_range
 
 logger = logging.getLogger(__name__)
 
@@ -299,91 +292,6 @@ def remotecontentimport(
         token=token,
     )
     manager.run()
-
-
-class ResourceNodeValidator(JobValidator):
-    node_id = HexOnlyUUIDField()
-    node_name = serializers.CharField()
-
-    def validate(self, data):
-        job_data = super().validate(data)
-        job_data.update(
-            {
-                "kwargs": {},
-                "args": [data["node_id"]],
-                "extra_metadata": {
-                    "resource_name": data["node_name"],
-                    "node_id": data["node_id"],
-                },
-            }
-        )
-        return job_data
-
-
-MIN_RESOURCE_IMPORT_VERSION = ">0.15"
-
-
-class RemoteResourceImportValidator(ResourceNodeValidator):
-    peer = serializers.PrimaryKeyRelatedField(
-        required=False, queryset=NetworkLocation.objects.all().values("base_url", "id")
-    )
-
-    def validate(self, data):
-        job_data = super().validate(data)
-        peer = data.get(
-            "peer",
-            {
-                "base_url": conf.OPTIONS["Urls"]["CENTRAL_CONTENT_BASE_URL"],
-                "id": None,
-            },
-        )
-        try:
-            client = NetworkClient.build_for_address(peer["base_url"])
-            if client.device_info[
-                "application"
-            ] == "kolibri" and not version_matches_range(
-                client.device_info["kolibri_version"], MIN_RESOURCE_IMPORT_VERSION
-            ):
-                raise IncompatibleVersionError(
-                    "Remote Kolibri instance must be 0.16.0 or higher"
-                )
-            peer["base_url"] = client.base_url
-        except NetworkLocationNotFound as e:
-            raise ResourceGoneError() from e
-        job_data["extra_metadata"].update({"peer_id": peer["id"]})
-        job_data["kwargs"]["baseurl"] = peer["base_url"]
-        job_data["kwargs"]["peer_id"] = peer["id"]
-        return job_data
-
-
-@register_task(
-    validator=RemoteResourceImportValidator,
-    track_progress=True,
-    cancellable=True,
-    permission_classes=[CanManageContent],
-    queue=QUEUE,
-    long_running=False,
-    status_fn=get_status,
-)
-def remoteresourceimport(
-    node_id,
-    baseurl=None,
-    peer_id=None,
-):
-    current_job = get_current_job()
-    client = NetworkClient.build_for_address(baseurl)
-    metadata_url = reverse_path(
-        "kolibri:core:importmetadata-detail", kwargs={"pk": node_id}
-    )
-    response = request_import_metadata(client, metadata_url)
-    import_metadata = response.json()
-    cancel_check = None if not current_job else current_job.check_for_cancel
-    import_channel_from_data(import_metadata, cancel_check, partial=True)
-    channel_id = import_metadata[ChannelMetadata._meta.db_table][0]["id"]
-    import_manager = RemoteChannelResourceImportManager(
-        channel_id, peer_id=peer_id, baseurl=baseurl, node_ids=[node_id]
-    )
-    import_manager.run()
 
 
 @register_task(
