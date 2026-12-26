@@ -19,6 +19,12 @@ clear_cached_device_settings() {
 provisioned() {
   kolibri manage shell -c "import sys; from kolibri.core.device.models import DeviceSettings; sys.exit(not DeviceSettings.objects.filter(is_provisioned=True).exists())"
 }
+has_classrooms() {
+  kolibri manage shell -c "import sys; from kolibri.core.auth.models import Classroom; sys.exit(not Classroom.objects.exists())"
+}
+generate_user_data() {
+  kolibri manage shell -c "from django.core.management import call_command; from django.db.transaction import atomic; atomic()(call_command)('generateuserdata')"
+}
 
 # Rootful docker shows the host user's checkout with their uid and runs compose as root; rootless
 # docker maps container root to the host user, so the checkout shows as root's.
@@ -83,7 +89,7 @@ else
         provision
       fi
       kolibri manage scanforcontent --channels "$QA_CHANNEL"
-      kolibri manage generateuserdata
+      has_classrooms || generate_user_data
     else
       cp -R "$template/." "$KOLIBRI_HOME/"
       exec 9>&-
