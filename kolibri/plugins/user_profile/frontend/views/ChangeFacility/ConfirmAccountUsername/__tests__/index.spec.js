@@ -1,10 +1,10 @@
 import { computed } from 'vue';
-import { shallowMount, mount, enableAutoDestroy } from '@vue/test-utils';
+import { render, screen, fireEvent } from '@testing-library/vue';
 import ConfirmAccountUsername from '../index.vue';
 
 const sendMachineEvent = jest.fn();
-function makeWrapper({ targetFacility } = {}) {
-  return mount(ConfirmAccountUsername, {
+function renderComponent({ targetFacility } = {}) {
+  render(ConfirmAccountUsername, {
     provide: {
       changeFacilityService: {
         send: sendMachineEvent,
@@ -14,46 +14,39 @@ function makeWrapper({ targetFacility } = {}) {
   });
 }
 
-const getCreateNewAccountButton = wrapper => wrapper.find('[data-testid="createNewAccountButton"]');
-const clickCreateNewAccountButton = wrapper => getCreateNewAccountButton(wrapper).trigger('click');
-
 describe(`ChangeFacility/ConfirmAccountUsername`, () => {
-  enableAutoDestroy(afterEach);
-
   beforeEach(() => {
     jest.clearAllMocks();
   });
 
   it(`smoke test`, () => {
-    const wrapper = shallowMount(ConfirmAccountUsername);
-    expect(wrapper.exists()).toBeTruthy();
+    render(ConfirmAccountUsername);
+    expect(screen.getByRole('heading', { name: /confirm account username/i })).toBeInTheDocument();
   });
 
   it(`shows the 'Create new account' button`, () => {
-    const wrapper = makeWrapper();
-    expect(getCreateNewAccountButton(wrapper).exists()).toBeTruthy();
+    renderComponent();
+    expect(screen.getByRole('button', { name: /create new account/i })).toBeInTheDocument();
   });
 
   describe(`when learners are not allowed to sign up in the target facility`, () => {
     it(`'Create new account' button is disabled`, () => {
-      const wrapper = makeWrapper({ targetFacility: { learner_can_sign_up: false } });
-      expect(getCreateNewAccountButton(wrapper).attributes().disabled).toBeTruthy();
+      renderComponent({ targetFacility: { learner_can_sign_up: false } });
+      expect(screen.getByRole('button', { name: /create new account/i })).toBeDisabled();
     });
   });
 
   describe(`when learners are allowed to sign up in the target facility`, () => {
-    let wrapper;
-
     beforeEach(() => {
-      wrapper = makeWrapper({ targetFacility: { learner_can_sign_up: true } });
+      renderComponent({ targetFacility: { learner_can_sign_up: true } });
     });
 
     it(`'Create new account' button is enabled`, () => {
-      expect(getCreateNewAccountButton(wrapper).attributes().disabled).toBeFalsy();
+      expect(screen.getByRole('button', { name: /create new account/i })).not.toBeDisabled();
     });
 
     it(`Clicking the 'Create new account' button sends the 'NEW' event to the state machine`, () => {
-      clickCreateNewAccountButton(wrapper);
+      fireEvent.click(screen.getByRole('button', { name: /create new account/i }));
       expect(sendMachineEvent).toHaveBeenCalledWith({
         type: 'NEW',
       });
