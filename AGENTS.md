@@ -6,6 +6,25 @@
 **Stack:** Python/Django backend, Vue.js 2.7 frontend, pytest/Jest testing
 **Platforms:** Linux, Windows, Mac, Android (via python-for-android)
 
+## Agents: run Kolibri through agent-containers
+
+A sandboxed agent can't start containers. Run every build, test, lint and serve command through [`agent-containers`](https://github.com/learningequality/agent-containers), which starts the `web` service of `docker-compose.yml`:
+
+```bash
+agent-containers run web -- make test                      # Python tests; `pytest <path>` for some of them
+agent-containers run web -- pnpm test-jest <path>          # Frontend tests
+agent-containers run web -- make lint-changed              # Lint the files the branch changes
+agent-containers serve web                                 # Dev server; prints the URLs to open
+agent-containers run server -- make test                   # Python tests on Postgres
+agent-containers run web -- sh -c 'uv sync --group dev --all-packages --extra postgres --extra storages && pnpm install'  # After a dependency or lockfile changes mid-session
+```
+
+- `agent-containers install` must be run once outside the sandbox, with the checkout under one of its roots. If a command reports that nothing answered, stop and ask for that.
+- Run git on the host, not in the container.
+- To QA a running server, follow `docs/howtos/qa_guide.md`: sign-ins, routes, the learn-only device, and when to use `server`.
+
+Quick Start and the commands in Running Tests are the engineer's host setup; the rules in Running Tests apply in the container too.
+
 ## Quick Start
 
 ```bash
@@ -171,4 +190,4 @@ Do NOT use `npx jest` or invoke Jest directly — always use `pnpm test-jest`. A
 
 ## Docs Reference
 
-Testing: `docs/testing.rst`, `docs/frontend_architecture/unit_testing.rst`, `docs/backend_architecture/testing.rst` | Frontend arch: `docs/frontend_architecture/` | Backend arch: `docs/backend_architecture/` | i18n: `docs/i18n.rst` | Code quality: `docs/code_quality.rst` | How-tos: `docs/howtos/` | Workflow: `docs/development_workflow.rst` | Multi-agent setup: `docs/howtos/multi_agent_setup.md` | User docs: https://kolibri.readthedocs.io/
+Testing: `docs/testing.rst`, `docs/frontend_architecture/unit_testing.rst`, `docs/backend_architecture/testing.rst` | Frontend arch: `docs/frontend_architecture/` | Backend arch: `docs/backend_architecture/` | i18n: `docs/i18n.rst` | Code quality: `docs/code_quality.rst` | How-tos: `docs/howtos/` | Workflow: `docs/development_workflow.rst` | Multi-agent setup: `docs/howtos/multi_agent_setup.md` | QA in the dev containers: `docs/howtos/qa_guide.md` | User docs: https://kolibri.readthedocs.io/
