@@ -48,14 +48,15 @@ function makeStore() {
       },
       coachNotifications: {
         namespaced: true,
-        state: { notifications: [] },
+        state: { notifications: [], notificationsClassroomId: 'class-123' },
         getters: {
           maxNotificationTimestamp: state =>
             state.notifications.length > 0 ? state.notifications[0].timestamp : 0,
         },
         mutations: {
-          SET_NOTIFICATIONS(state, notifications) {
+          SET_NOTIFICATIONS(state, { notifications, classroomId }) {
             state.notifications = notifications;
+            state.notificationsClassroomId = classroomId;
           },
         },
       },
@@ -63,16 +64,18 @@ function makeStore() {
   });
 }
 
-function renderComponent() {
+function renderComponent(classId = 'class-123') {
   const store = makeStore();
+  const router = new VueRouter({
+    routes: [
+      { path: '/:classId', name: 'CoursesRoot' },
+      { path: '/:classId/course', name: 'COURSE_SUMMARY' },
+    ],
+  });
+  router.push({ name: 'CoursesRoot', params: { classId } });
   const utils = render(CoursesRootPage, {
     store,
-    routes: new VueRouter({
-      routes: [
-        { path: '/', name: 'CoursesRoot' },
-        { path: '/course', name: 'COURSE_SUMMARY' },
-      ],
-    }),
+    router,
   });
   return { ...utils, store };
 }
@@ -117,14 +120,16 @@ describe('CoursesRootPage', () => {
         },
         render: h => h('div', { attrs: { 'data-testid': 'side-panel' } }),
       };
+      const router = new VueRouter({
+        routes: [
+          { path: '/', component: SidePanel },
+          { path: '/course', name: 'COURSE_SUMMARY' },
+        ],
+      });
+      router.push('/');
       render(CoursesRootPage, {
         store: makeStore(),
-        routes: new VueRouter({
-          routes: [
-            { path: '/', component: SidePanel },
-            { path: '/course', name: 'COURSE_SUMMARY' },
-          ],
-        }),
+        router,
       });
       await screen.findByTestId('side-panel');
       expect(document.title).toBe(`${coursesLabel$()} - ${CLASS_NAME} - Kolibri`);
@@ -217,21 +222,53 @@ describe('CoursesRootPage', () => {
       }),
     );
 
-    const { store } = renderComponent();
+    const { store } = renderComponent('class-123');
     await global.flushPromises();
     refreshClassCourses.mockClear();
 
-    store.commit('coachNotifications/SET_NOTIFICATIONS', [
-      {
-        id: 1,
-        course_session_id: 'session-1',
-        classroom_id: undefined,
-        timestamp: '2024-01-01T10:00:00Z',
-      },
-    ]);
+    store.commit('coachNotifications/SET_NOTIFICATIONS', {
+      notifications: [
+        {
+          id: 1,
+          course_session_id: 'session-1',
+          classroom_id: 'class-123',
+          timestamp: '2024-01-01T10:00:00Z',
+        },
+      ],
+      classroomId: 'class-123',
+    });
     await global.flushPromises();
 
     expect(refreshClassCourses).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not refetch courses when a notification for another class arrives', async () => {
+    const { refreshClassCourses } = useCoursesMock();
+    useCourses.mockImplementation(() =>
+      useCoursesMock({
+        refreshClassCourses,
+        courses: ref([{ id: 'session-1', title: 'Course 1', active: true, contentMissing: false }]),
+      }),
+    );
+
+    const { store } = renderComponent('class-123');
+    await global.flushPromises();
+    refreshClassCourses.mockClear();
+
+    store.commit('coachNotifications/SET_NOTIFICATIONS', {
+      notifications: [
+        {
+          id: 1,
+          course_session_id: 'session-1',
+          classroom_id: 'other-class',
+          timestamp: '2024-01-01T10:00:00Z',
+        },
+      ],
+      classroomId: 'class-123',
+    });
+    await global.flushPromises();
+
+    expect(refreshClassCourses).not.toHaveBeenCalled();
   });
 
   it('does not surface a global error when a poll-triggered refresh fails', async () => {
@@ -246,19 +283,22 @@ describe('CoursesRootPage', () => {
       }),
     );
 
-    const { store } = renderComponent();
+    const { store } = renderComponent('class-123');
     await global.flushPromises();
     refreshClassCourses.mockClear();
     handleApiError.mockClear();
 
-    store.commit('coachNotifications/SET_NOTIFICATIONS', [
-      {
-        id: 1,
-        course_session_id: 'session-1',
-        classroom_id: undefined,
-        timestamp: '2024-01-01T10:00:00Z',
-      },
-    ]);
+    store.commit('coachNotifications/SET_NOTIFICATIONS', {
+      notifications: [
+        {
+          id: 1,
+          course_session_id: 'session-1',
+          classroom_id: 'class-123',
+          timestamp: '2024-01-01T10:00:00Z',
+        },
+      ],
+      classroomId: 'class-123',
+    });
     await global.flushPromises();
 
     expect(refreshClassCourses).toHaveBeenCalledTimes(1);
