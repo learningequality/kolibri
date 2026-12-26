@@ -2,7 +2,9 @@ import importlib
 import logging
 import os
 import shutil
-import sys
+from importlib.metadata import distribution
+from importlib.metadata import entry_points
+from importlib.metadata import PackageNotFoundError
 
 from django.apps import AppConfig
 from django.apps import apps
@@ -11,15 +13,6 @@ from django.core.exceptions import AppRegistryNotReady
 from django.core.management import call_command
 from django.urls import reverse
 from semver import VersionInfo
-
-if sys.version_info < (3, 10):
-    from importlib_metadata import distribution
-    from importlib_metadata import entry_points
-    from importlib_metadata import PackageNotFoundError
-else:
-    from importlib.metadata import distribution
-    from importlib.metadata import entry_points
-    from importlib.metadata import PackageNotFoundError
 
 import kolibri
 from kolibri.core.upgrade import matches_version
@@ -481,13 +474,7 @@ def check_plugin_config_file_location(version):
 def iterate_plugins():
     # Use to dedupe plugins
     plugin_ids = set()
-    all_entry_points = entry_points()
-    eps = (
-        all_entry_points.get("kolibri.plugins", [])
-        if isinstance(all_entry_points, dict)
-        else all_entry_points.select(group="kolibri.plugins")
-    )
-    for entry_point in eps:
+    for entry_point in entry_points().select(group="kolibri.plugins"):
         name = entry_point.name
         if name not in plugin_ids:
             plugin_ids.add(name)

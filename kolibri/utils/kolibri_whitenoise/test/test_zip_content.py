@@ -1,11 +1,9 @@
 import calendar
-import io
 import os
 import tempfile
 import uuid
 import zipfile
 from email.utils import formatdate
-from io import BytesIO
 from unittest.mock import patch
 from urllib.parse import quote
 
@@ -16,10 +14,8 @@ from kolibri.core.discovery.models import NetworkLocation
 from kolibri.utils.kolibri_whitenoise.dynamic_whitenoise import DynamicWhiteNoise
 from kolibri.utils.kolibri_whitenoise.html_injection import parse_html
 from kolibri.utils.kolibri_whitenoise.test.helpers import expected_multipart_body
-from kolibri.utils.kolibri_whitenoise.test.helpers import read_all
 from kolibri.utils.kolibri_whitenoise.test.helpers import response_headers
 from kolibri.utils.kolibri_whitenoise.test.helpers import wsgi_request
-from kolibri.utils.kolibri_whitenoise.zip_content import _ZipEntryHandle
 from kolibri.utils.kolibri_whitenoise.zip_content import ZipEntryStaticFile
 from kolibri.utils.tests.helpers import override_option
 
@@ -29,30 +25,6 @@ def _assert_error_page(test, response, message=""):
     test.assertEqual(response_headers(response)["Content-Type"], "text/html")
     test.assertIn(b'<meta name="sandbox-error"', response.body)
     test.assertIn(message.encode(), response.body)
-
-
-class _UnseekableBytesIO(BytesIO):
-    def seekable(self):
-        return False
-
-    def seek(self, *args):
-        raise io.UnsupportedOperation("seek")
-
-
-def test_zip_entry_handle_serves_ranges_from_unseekable_entry(real_static_file):
-    static_file, _path, headers, content = real_static_file
-
-    single = static_file.get_range_response(
-        "bytes=4-9", headers, _ZipEntryHandle(_UnseekableBytesIO(content))
-    )
-    multi = static_file.get_range_response(
-        "bytes=0-2,4-6", headers, _ZipEntryHandle(_UnseekableBytesIO(content))
-    )
-
-    assert read_all(single.file) == content[4:10]
-    assert read_all(multi.file) == expected_multipart_body(
-        multi, content, [(0, 2), (4, 6)]
-    )
 
 
 ZIP_PREFIX = "/zipcontent/"

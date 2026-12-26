@@ -177,18 +177,18 @@ clean-staticdeps:
 
 staticdeps: clean-staticdeps
 	# Resolve the bundled runtime dependencies from the `base` group in
-	# pyproject.toml, pinned to Python 3.6 compatible versions.
-	uv pip install --python-version 3.6 --target kolibri/dist --group base
+	# pyproject.toml, pinned to Python 3.10 compatible versions.
+	uv pip install --python-version 3.10 --target kolibri/dist --group base
 	# requirements.txt only carries any EXTRA_REQUIREMENTS injected by
 	# setrequirements (empty by default).
-	uv pip install --python-version 3.6 --target kolibri/dist -r "requirements.txt"
+	uv pip install --python-version 3.10 --target kolibri/dist -r "requirements.txt"
 	rm -rf kolibri/dist/*.egg-info
 	rm -r kolibri/dist/man kolibri/dist/bin || true # remove the two folders introduced by pip 10
 
 staticdeps-cext:
 	rm -rf kolibri/dist/cext || true # remove everything
 	uv run --script build_tools/install_cexts.py --file "requirements/cext.txt" # pip install c extensions
-	uv pip install --python-version 3.6 --target kolibri/dist/cext -r "requirements/cext_noarch.txt" --no-deps
+	uv pip install --python-version 3.10 --target kolibri/dist/cext -r "requirements/cext_noarch.txt" --no-deps
 	rm -rf kolibri/dist/*.egg-info
 
 strip-staticdeps:

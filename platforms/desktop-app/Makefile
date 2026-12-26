@@ -43,8 +43,6 @@ install-whl:
 	rm -rf kolibrisrc/kolibri/dist/py2only
 	# Delete cextensions folder
 	rm -rf kolibrisrc/kolibri/dist/cext
-	# This doesn't exist in 0.15, so don't error if it doesn't exist.
-	echo "3.3.1" > kolibrisrc/kolibri/dist/importlib_resources/version.txt || true
 	$(MAKE) loading-pages
 
 loading-pages: needs-version

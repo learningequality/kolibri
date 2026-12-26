@@ -5,7 +5,6 @@ from collections import namedtuple
 
 from kolibri.utils.android import on_android
 
-POSIX = os.name == "posix"
 WINDOWS = os.name == "nt"
 LINUX = sys.platform.startswith("linux") and not on_android()
 MACOS = sys.platform.startswith("darwin")
@@ -16,10 +15,7 @@ def b(s):
 
 
 ENCODING = sys.getfilesystemencoding()
-try:
-    ENCODING_ERRS = sys.getfilesystemencodeerrors()  # py 3.6
-except AttributeError:
-    ENCODING_ERRS = "surrogateescape" if POSIX else "replace"
+ENCODING_ERRS = sys.getfilesystemencodeerrors()
 
 pcputimes = namedtuple(
     "pcputimes", ["user", "system", "children_user", "children_system"]
