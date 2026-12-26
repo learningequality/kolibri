@@ -364,3 +364,20 @@ def test_package_json_falls_back_to_pins_outside_a_workspace(tmp_path):
     assert deps["kolibri-viewer"] == "^1.0.0"
     assert deps["kolibri-design-system"] == "^5.9.0"
     assert deps["vue"] == "^2.7.16"
+
+def test_scaffold_rejects_names_without_letters_or_digits(tmp_path):
+    """Names made only of punctuation cannot produce usable plugin identifiers."""
+    for name in ("---", "!!!", "   ", "..."):
+        with pytest.raises(
+            ValueError, match="Plugin name must contain at least one letter or digit"
+        ):
+            scaffold_plugin(
+                name,
+                str(tmp_path),
+                MODE_PACKAGE,
+                BACKEND_ONLY,
+                "Desc",
+                "Auth",
+                "e@x",
+            )
+
