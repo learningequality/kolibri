@@ -21,10 +21,9 @@ class UserInfoTestCase(TestCase):
         cls.user = FacilityUser.objects.create(username="user", facility=cls.facility)
 
     def setUp(self):
-        cwd = os.getcwd()
-        self.addCleanup(os.chdir, cwd)
         tmpdir = tempfile.TemporaryDirectory()
         self.addCleanup(tmpdir.cleanup)
+        self.addCleanup(os.chdir, os.getcwd())
         os.chdir(tmpdir.name)
 
     def _read_user_id(self, username):
