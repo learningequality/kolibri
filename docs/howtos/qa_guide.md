@@ -12,7 +12,7 @@ How to run Kolibri through [`agent-containers`](https://github.com/learningequal
 - `agent-containers serve` prints one `<port> <URL>` line per port: open the `8000` one. The server's output is in the log file it names last.
 - `docker compose` serves on `http://localhost:8000`, and the learn-only device on `http://localhost:8081`. `web` and `server` cannot run at the same time.
 - The first start provisions "QA Facility", imports the Kolibri QA Channel and generates two classes of learners, with lessons, quizzes and activity. It takes minutes.
-- Run management commands in the same container: `agent-containers run web -- kolibri manage …`, or `docker compose exec web kolibri manage …`.
+- Run management commands in the same container: `agent-containers run web -- kolibri manage …`, or `docker compose exec web kolibri-dev-entrypoint kolibri manage …`. Without the entrypoint, `docker compose exec` runs as root and can leave files the server cannot write to.
 
 Use `server` when a change touches Postgres-only SQL, locking, the cache, or stored files such as CSV exports and imports. Use `web` for the rest.
 
@@ -59,14 +59,14 @@ agent-containers run web -- kolibri manage devicesettings set --allow-peer-unlis
 
 ### Without the wizard
 
-For a second learn-only device, run these in `web` with `KOLIBRI_HOME` set to an empty directory. `/api/public/v1/facility/` gives the facility's ID; a user's is in the URL of their page in Facility > Users.
+For a second learn-only device, run these in `web`. They keep its data in `/tmp/learner`. `/api/public/v1/facility/` gives the facility's ID; a user's is in the URL of their page in Facility > Users.
 
 ```bash
-kolibri manage sync --baseurl http://127.0.0.1:8000 --facility <facility id> --user <user id> --username admin --password admin --no-push --no-provision --noninteractive
-kolibri manage shell -c "from kolibri.core.auth.models import FacilityUser; from kolibri.core.device.utils import provision_single_user_device; provision_single_user_device(FacilityUser.objects.get(id='<user id>'))"
+env KOLIBRI_HOME=/tmp/learner kolibri manage sync --baseurl http://127.0.0.1:8000 --facility <facility id> --user <user id> --username admin --password admin --no-push --no-provision --noninteractive
+env KOLIBRI_HOME=/tmp/learner kolibri manage shell -c "from kolibri.core.auth.models import FacilityUser; from kolibri.core.device.utils import provision_single_user_device; provision_single_user_device(FacilityUser.objects.get(id='<user id>'))"
 ```
 
-Later runs of `sync`, with `--baseurl`, `--facility`, `--user` and `--noninteractive` only, push and pull.
+Later runs of `sync` in the same `KOLIBRI_HOME`, with `--baseurl`, `--facility`, `--user` and `--noninteractive` only, push and pull.
 
 ## Reach a state
 
@@ -121,7 +121,7 @@ The emulator reaches the host's server at `10.0.2.2`, with the port you use for 
 
 With `web` running, compare a frontend change with its base from the host:
 
-1. `git checkout <base> -- <the plugin's frontend directory>`, and test once the watcher has rebuilt.
-2. `git checkout HEAD -- <the same directory>`, and confirm that `git status --porcelain` prints nothing.
+1. `git checkout --no-overlay <base> -- <the plugin's frontend directory>`, and test once the watcher has rebuilt.
+2. `git checkout --no-overlay HEAD -- <the same directory>`, and confirm that `git status --porcelain` prints nothing.
 
 Commit your changes first: step 1 overwrites the files.
