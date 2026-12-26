@@ -9,13 +9,24 @@ services:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: default
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d default"]
+      # While it sets up a new database, Postgres runs a temporary server that only listens on the socket.
+      test: ["CMD", "pg_isready", "--host=127.0.0.1", "--username=postgres", "--dbname=default"]
       interval: 1s
       timeout: 5s
       retries: 30
     volumes:
       - kolibri-pg:/var/lib/postgresql/data
       #    command: "postgres -c log_statement=all -c log_line_prefix='%t %d '"
+  redis:
+    image: redis:7.4
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 1s
+      timeout: 5s
+      retries: 30
+  gcs:
+    image: fsouza/fake-gcs-server:1.55.1
+    command: ["-scheme", "http", "-backend", "memory", "-external-url", "http://gcs:4443", "-public-host", "gcs:4443"]
   # Declared for agent-containers (https://github.com/learningequality/agent-containers#declaring-targets);
   # docker-compose.override.yml adds what only `docker compose` uses.
   web:
@@ -25,7 +36,7 @@ services:
     image: ghcr.io/learningequality/kolibri/web:default
     working_dir: /workspace
     command: kolibri-dev-serve
-    environment:
+    environment: &dev-environment
       KOLIBRI_RUN_MODE: agent-containers
       KOLIBRI_DATA_PORTAL_SYNCING_BASE_URL: http://127.0.0.1:9
       KOLIBRI_ZIP_CONTENT_PORT: "8001"
@@ -35,12 +46,12 @@ services:
     depends_on:
       - lod
     x-agent:
-      commands:
+      commands: &dev-commands
         serve: kolibri-dev-serve
         test: make test
         test-jest: pnpm test-jest
         lint: make lint-changed
-      hosts:
+      hosts: &dev-hosts
         - pypi.org
         - files.pythonhosted.org
         - registry.npmjs.org
@@ -60,10 +71,48 @@ services:
       cache: /cache
       worktree_sidecars:
         - lod
-      ready:
+      ready: &dev-ready
         path: /
         port: 8000
         timeout: 1800
+  server:
+    build: *dev-build
+    image: ghcr.io/learningequality/kolibri/server:default
+    working_dir: /workspace
+    command: kolibri-dev-serve
+    environment:
+      !!merge <<: *dev-environment
+      KOLIBRI_DATABASE_ENGINE: postgres
+      KOLIBRI_DATABASE_NAME: default
+      KOLIBRI_DATABASE_USER: postgres
+      KOLIBRI_DATABASE_PASSWORD: postgres
+      KOLIBRI_DATABASE_HOST: postgres
+      KOLIBRI_DATABASE_PORT: "5432"
+      KOLIBRI_CACHE_BACKEND: redis
+      KOLIBRI_CACHE_LOCATION: redis:6379
+      KOLIBRI_STORAGE_BACKEND: gcs
+      KOLIBRI_GS_BUCKET_NAME: kolibri
+      KOLIBRI_GS_PROJECT_ID: kolibri
+      STORAGE_EMULATOR_HOST: http://gcs:4443
+    volumes:
+      - node-modules:/workspace/node_modules
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      gcs:
+        condition: service_started
+    x-agent:
+      commands: *dev-commands
+      hosts: *dev-hosts
+      ports:
+        "8000": {env: KOLIBRI_DEV_PUBLIC_PORT}
+        "3000": {env: WEBPACK_DEV_SERVER_PORT}
+        "8001": {env: KOLIBRI_ZIP_CONTENT_ORIGIN}
+      state: /kolibri
+      cache: /cache
+      ready: *dev-ready
   lod:
     build: *dev-build
     image: ghcr.io/learningequality/kolibri/web:default
