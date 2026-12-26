@@ -23,7 +23,7 @@ agent-containers run web -- sh -c 'uv sync --group dev --all-packages --extra po
 - Run git on the host, not in the container.
 - To QA a running server, follow `docs/howtos/qa_guide.md`: sign-ins, routes, the learn-only device, and when to use `server`.
 
-Quick Start and Running Tests below are the engineer's host setup.
+Quick Start and the commands in Running Tests are the engineer's host setup; the rules in Running Tests apply in the container too.
 
 ## Quick Start
 
