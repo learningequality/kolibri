@@ -8,6 +8,8 @@ from django.core.management.base import BaseCommand
 from django.core.management.base import CommandError
 
 from kolibri.core.auth.constants.facility_presets import presets
+from kolibri.core.auth.errors import IncompatibleDeviceSettingError
+from kolibri.core.device.utils import DeviceAlreadyProvisioned
 from kolibri.core.device.utils import get_facility_by_name
 from kolibri.core.device.utils import setup_device_and_facility
 from kolibri.core.device.utils import validate_device_settings
@@ -102,10 +104,14 @@ def validate_options(options):
 
     try:
         device_settings = validate_device_settings(
-            language_id=language_id, facility=facility, **options["device_settings"]
+            options["device_settings"], facility=facility
         )
     except ValueError as e:
         raise CommandError(str(e)) from e
+
+    # --language_id, when given, takes precedence over the device settings file.
+    if language_id is not None or "language_id" not in device_settings:
+        device_settings["language_id"] = language_id
 
     try:
         facility_settings = validate_facility_settings(options["facility_settings"])
@@ -194,12 +200,15 @@ class Command(BaseCommand):
             password,
         ) = validate_options(options)
 
-        setup_device_and_facility(
-            facility,
-            facility_name,
-            preset,
-            facility_settings,
-            device_settings,
-            username,
-            password,
-        )
+        try:
+            setup_device_and_facility(
+                facility,
+                facility_name,
+                preset,
+                facility_settings,
+                device_settings,
+                username,
+                password,
+            )
+        except (DeviceAlreadyProvisioned, IncompatibleDeviceSettingError) as e:
+            raise CommandError(str(e)) from e

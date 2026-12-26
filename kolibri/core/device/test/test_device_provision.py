@@ -1,11 +1,13 @@
 import json
 import os
 import tempfile
+from unittest import mock
 
 from django.core.exceptions import ValidationError
 from django.core.management import call_command
 from django.core.management import CommandError
 from django.test import TestCase
+from parameterized import parameterized
 
 from kolibri.core.auth.constants.facility_presets import mappings
 from kolibri.core.auth.constants.facility_presets import presets
@@ -14,10 +16,13 @@ from kolibri.core.auth.models import FacilityUser
 from kolibri.core.auth.test.helpers import clear_process_cache
 from kolibri.core.auth.test.helpers import setup_device
 from kolibri.core.device.utils import create_facility
+from kolibri.core.device.utils import device_provisioned
 from kolibri.core.device.utils import LANDING_PAGE_LEARN
 from kolibri.core.device.utils import provision_device
 from kolibri.core.device.utils import provision_from_file
 from kolibri.core.device.utils import setup_device_and_facility
+from kolibri.utils import main
+from kolibri.utils.tests.helpers import override_option
 
 from ..models import DeviceSettings
 
@@ -113,6 +118,94 @@ class DeviceProvisionCommandTestCase(TestCase):
         self.assertEqual(
             DeviceSettings.objects.get().default_facility, default_facility
         )
+
+
+class DeviceProvisionCommandValidationTestCase(TestCase):
+    """
+    Tests that provisiondevice checks settings before changing anything.
+    """
+
+    def setUp(self):
+        clear_process_cache()
+
+    def provision(self, **options):
+        options = {
+            "facility": "Test",
+            "superusername": "admin",
+            "superuserpassword": "password",
+            "preset": next(iter(presets.keys())),
+            "language_id": "en",
+            "interactive": False,
+            **options,
+        }
+        call_command("provisiondevice", **options)
+
+    @parameterized.expand(
+        [
+            ("not_an_object", ["landing_page"], "Device settings"),
+            ("wrong_type", {"allow_guest_access": "maybe"}, "allow_guest_access"),
+            ("invalid_value", {"landing_page": "bogus"}, "landing_page"),
+            (
+                "not_for_provisioning",
+                {"enable_automatic_download": False},
+                "enable_automatic_download",
+            ),
+        ]
+    )
+    def test_invalid_device_settings(self, _, device_settings, field):
+        with self.assertRaisesRegex(CommandError, field):
+            self.provision(device_settings=device_settings)
+        self.assertFalse(device_provisioned())
+        self.assertFalse(Facility.objects.exists())
+
+    @parameterized.expand(
+        [
+            ("not_an_object", ["learner_can_sign_up"], "Facility settings"),
+            ("wrong_type", {"learner_can_sign_up": ["yes"]}, "learner_can_sign_up"),
+            ("invalid_value", {"learner_can_sign_up": "maybe"}, "learner_can_sign_up"),
+            (
+                "incompatible_values",
+                {
+                    "learner_can_edit_password": True,
+                    "learner_can_login_with_no_password": True,
+                },
+                "learner_can_login_with_no_password",
+            ),
+        ]
+    )
+    def test_invalid_facility_settings(self, _, facility_settings, field):
+        with self.assertRaisesRegex(CommandError, field):
+            self.provision(facility_settings=facility_settings)
+        self.assertFalse(device_provisioned())
+        self.assertFalse(Facility.objects.exists())
+
+    def test_valid_settings(self):
+        self.provision(
+            device_settings={"landing_page": LANDING_PAGE_LEARN, "name": "My Device"},
+            facility_settings={"learner_can_sign_up": False},
+        )
+        device_settings = DeviceSettings.objects.get()
+        self.assertEqual(device_settings.landing_page, LANDING_PAGE_LEARN)
+        self.assertEqual(device_settings.name, "My Device")
+        self.assertFalse(Facility.objects.get().dataset.learner_can_sign_up)
+
+    @parameterized.expand(
+        [
+            ("option_only", "en", {}, "en"),
+            ("settings_only", None, {"language_id": "es-es"}, "es-es"),
+            ("option_overrides_settings", "en", {"language_id": "es-es"}, "en"),
+            ("neither", None, {}, None),
+        ]
+    )
+    def test_language(self, _, language_id, device_settings, expected):
+        self.provision(language_id=language_id, device_settings=device_settings)
+        self.assertEqual(DeviceSettings.objects.get().language_id, expected)
+
+    def test_provisioned_device(self):
+        self.provision()
+        with self.assertRaisesRegex(CommandError, "already been provisioned"):
+            self.provision(facility="Other")
+        self.assertFalse(Facility.objects.filter(name="Other").exists())
 
 
 class DeviceProvisionFileTestCase(TestCase):
@@ -247,6 +340,119 @@ class DeviceProvisionFileUnhappyTestCase(TestCase):
         self.provisioning["facility_settings"]["not_a_setting"] = False
         with self.assertRaises(ValidationError):
             self.provision()
+
+    @parameterized.expand(
+        [
+            (
+                "device_settings_not_an_object",
+                "device_settings",
+                ["name"],
+                "Device settings must be a JSON object",
+            ),
+            (
+                "device_setting_wrong_type",
+                "device_settings",
+                {"allow_guest_access": "maybe"},
+                "allow_guest_access",
+            ),
+            (
+                "device_setting_invalid_value",
+                "device_settings",
+                {"landing_page": "bogus"},
+                "landing_page",
+            ),
+            (
+                "device_setting_not_for_provisioning",
+                "device_settings",
+                {"enable_automatic_download": False},
+                "enable_automatic_download",
+            ),
+            (
+                "facility_settings_not_an_object",
+                "facility_settings",
+                ["learner_can_sign_up"],
+                "Facility settings must be a JSON object",
+            ),
+            (
+                "facility_setting_wrong_type",
+                "facility_settings",
+                {"learner_can_sign_up": ["yes"]},
+                "learner_can_sign_up",
+            ),
+            (
+                "facility_setting_invalid_value",
+                "facility_settings",
+                {"learner_can_sign_up": "maybe"},
+                "learner_can_sign_up",
+            ),
+            (
+                "facility_settings_incompatible_values",
+                "facility_settings",
+                {
+                    "learner_can_edit_password": True,
+                    "learner_can_login_with_no_password": True,
+                },
+                "learner_can_login_with_no_password",
+            ),
+            ("superuser_not_an_object", "superuser", None, "superuser"),
+            ("unknown_preset", "preset", "bogus", "preset"),
+        ]
+    )
+    def test_invalid_input_raises_error(self, _, key, value, field):
+        self.provisioning[key] = value
+        with self.assertRaisesRegex(ValidationError, field):
+            self.provision()
+        self.assertFalse(device_provisioned())
+        self.assertFalse(Facility.objects.exists())
+
+    def test_file_not_an_object_raises_error(self):
+        self.provisioning = []
+        with self.assertRaisesRegex(ValidationError, "JSON object"):
+            self.provision()
+        self.assertFalse(device_provisioned())
+
+
+class AutomaticProvisionTestCase(TestCase):
+    """
+    Tests that a provisioning file that can't be used doesn't stop Kolibri
+    from starting.
+    """
+
+    def setUp(self):
+        clear_process_cache()
+        file_handle, self.provision_file = tempfile.mkstemp(suffix=".json")
+        os.close(file_handle)
+        self.addCleanup(os.remove, self.provision_file)
+
+    @parameterized.expand(
+        [
+            (
+                "invalid_setting",
+                {"device_settings": {"landing_page": "bogus"}},
+                "landing_page",
+            ),
+            ("superuser_not_an_object", {"superuser": None}, "superuser"),
+            ("unknown_preset", {"facility_name": "Test", "preset": "bogus"}, "preset"),
+        ]
+    )
+    def test_startup_logs_error_and_continues(self, _, provisioning, logged):
+        with open(self.provision_file, "w", encoding="utf-8") as f:
+            json.dump(provisioning, f)
+        with override_option("Paths", "AUTOMATIC_PROVISION_FILE", self.provision_file):
+            with self.assertLogs("kolibri.utils.main", "ERROR") as logs:
+                main._upgrades_after_django_setup(False, None)
+        self.assertIn(logged, "\n".join(logs.output))
+        self.assertFalse(device_provisioned())
+        self.assertFalse(Facility.objects.exists())
+
+    def test_startup_logs_unexpected_error_and_continues(self):
+        with override_option("Paths", "AUTOMATIC_PROVISION_FILE", self.provision_file):
+            with mock.patch.object(
+                main, "provision_from_file", side_effect=RuntimeError("Unexpected")
+            ), self.assertLogs("kolibri.utils.main", "ERROR") as logs:
+                main._upgrades_after_django_setup(False, None)
+        self.assertIsInstance(logs.records[0].exc_info[1], RuntimeError)
+        self.assertFalse(device_provisioned())
 
 
 class DeviceProvisionFileEncodingTestCase(TestCase):
