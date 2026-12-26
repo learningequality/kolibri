@@ -8,6 +8,7 @@ from django.utils.decorators import method_decorator
 from django.utils.encoding import force_bytes
 from django.utils.encoding import iri_to_uri
 from django.utils.http import http_date
+from django.views.decorators.cache import cache_control
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import etag
 from le_utils.constants import modalities
@@ -16,14 +17,17 @@ from rest_framework import status
 from kolibri.core.auth.middleware import session_exempt
 from kolibri.core.content.models import ContentNode
 from kolibri.core.device.models import ContentCacheKey
-
-REMOTE_ETAG_CACHE_KEY = "remote_content_etag_{}"
+from kolibri.core.device.utils import allow_peer_unlisted_channel_import
 
 REMOTE_URL_PARAM = "baseurl"
 
 
 def get_cache_key(*args, **kwargs):
     return str(ContentCacheKey.get_cache_key())
+
+
+def get_public_cache_key(*args, **kwargs):
+    return f"{get_cache_key()}:{allow_peer_unlisted_channel_import()}"
 
 
 def get_course_ids():
@@ -85,16 +89,17 @@ def metadata_cache(view_func, cache_key_func=get_cache_key):
     return wrapper_func
 
 
-def get_remote_cache_key(request, *args, **kwargs):
-    if REMOTE_URL_PARAM in request.GET:
-        return cache.get(REMOTE_ETAG_CACHE_KEY.format(request.GET[REMOTE_URL_PARAM]))
-    return get_cache_key(*args, **kwargs)
-
-
 def remote_metadata_cache(view_func):
-    return session_exempt(
-        metadata_cache(view_func, cache_key_func=get_remote_cache_key)
-    )
+    cached_view = metadata_cache(view_func)
+    proxied_view = cache_control(max_age=0, no_cache=True, private=True)(view_func)
+
+    @session_exempt
+    def wrapped_view(request, *args, **kwargs):
+        if REMOTE_URL_PARAM in request.GET:
+            return proxied_view(request, *args, **kwargs)
+        return cached_view(request, *args, **kwargs)
+
+    return wrapped_view
 
 
 def no_cache_on_method(view_func):
@@ -105,7 +110,7 @@ def no_cache_on_method(view_func):
 
 
 def public_metadata_cache(view_func):
-    view_func = metadata_cache(view_func)
+    view_func = metadata_cache(view_func, cache_key_func=get_public_cache_key)
 
     def wrapped_view(*args, **kwargs):
         response = view_func(*args, **kwargs)
