@@ -1,22 +1,7 @@
-import { mount } from '@vue/test-utils';
+
+import { render, screen, fireEvent } from '@testing-library/vue';
 import { UserKinds } from 'kolibri/constants';
 import UserTable from '../index';
-
-function makeWrapper({ propsData } = {}) {
-  return mount(UserTable, {
-    propsData,
-  });
-}
-const getSelectAllCheckbox = wrapper => wrapper.find('[data-testid="selectAllCheckbox"]');
-const getFullNameHeader = wrapper => wrapper.find('[data-testid="fullNameHeader"]');
-const getUsernameHeader = wrapper => wrapper.find('[data-testid="usernameHeader"]');
-const getRoleHeader = wrapper => wrapper.find('[data-testid="roleHeader"]');
-const getFullNames = wrapper => wrapper.findAll('[data-testid="fullName"]');
-const getUserRoleBadges = wrapper => wrapper.findAll('[data-testid="userRoleBadge"]');
-const getUserRoleLabels = wrapper => wrapper.findAll('[data-testid="userRoleLabel"]');
-const getUsernames = wrapper => wrapper.findAll('[data-testid="username"]');
-const getUserCheckboxes = wrapper => wrapper.findAll('[data-testid="userCheckbox"]');
-const getUserRadioButtons = wrapper => wrapper.findAll('[data-testid="userRadioButton"]');
 
 const TEST_USERS = [
   {
@@ -33,301 +18,321 @@ const TEST_USERS = [
   },
 ];
 
-describe(`UserTable`, () => {
-  it(`smoke test`, () => {
-    const wrapper = makeWrapper();
-    expect(wrapper.exists()).toBeTruthy();
+const renderUserTable = (props = {}) =>
+  render(UserTable, {
+    props: {
+      users: TEST_USERS,
+      value: [],
+      ...props,
+    },
   });
 
-  it(`doesn't show the select all checkbox by default`, () => {
-    const wrapper = makeWrapper();
-    expect(getSelectAllCheckbox(wrapper).exists()).toBeFalsy();
-  });
+const getInput = testId => screen.getByTestId(testId).querySelector('input');
 
-  it(`shows full name header`, () => {
-    const wrapper = makeWrapper();
-    expect(getFullNameHeader(wrapper).text()).toBe('Full name');
-    expect(getFullNameHeader(wrapper).classes()).not.toContain('visuallyhidden');
-  });
+describe('UserTable', () => {
+  describe('Rendering', () => {
+    it('renders the user table', () => {
+      renderUserTable();
 
-  it(`shows username header`, () => {
-    const wrapper = makeWrapper();
-    expect(getUsernameHeader(wrapper).text()).toBe('Username');
-    expect(getUsernameHeader(wrapper).classes()).not.toContain('visuallyhidden');
-  });
-
-  it(`renders role header but it is visually hidden`, () => {
-    const wrapper = makeWrapper();
-    expect(getRoleHeader(wrapper).text()).toBe('Role');
-    expect(getRoleHeader(wrapper).classes()).toContain('visuallyhidden');
-  });
-
-  describe(`when there are no users`, () => {
-    it(`shows an empty message when it's provided`, () => {
-      const wrapper = makeWrapper({ propsData: { emptyMessage: 'There are no users' } });
-      expect(wrapper.text()).toContain('There are no users');
-    });
-  });
-
-  describe(`when there are some users`, () => {
-    let wrapper;
-    beforeAll(() => {
-      wrapper = makeWrapper({ propsData: { users: TEST_USERS } });
+      expect(screen.getByTestId('fullNameHeader')).toBeInTheDocument();
+      expect(screen.getByTestId('usernameHeader')).toBeInTheDocument();
     });
 
-    it(`shows full names`, () => {
-      const fullNames = getFullNames(wrapper);
-      expect(fullNames.length).toBe(2);
-      expect(fullNames.at(0).text()).toBe('Learner Full Name');
-      expect(fullNames.at(1).text()).toBe('Coach Full Name');
+    it('displays the Full name and Username headers', () => {
+      renderUserTable();
+
+      expect(screen.getByTestId('fullNameHeader')).toHaveTextContent('Full name');
+      expect(screen.getByTestId('usernameHeader')).toHaveTextContent('Username');
+      expect(screen.getByTestId('fullNameHeader')).not.toHaveClass('visuallyhidden');
+      expect(screen.getByTestId('usernameHeader')).not.toHaveClass('visuallyhidden');
     });
 
-    it(`shows usernames`, () => {
-      const usernames = getUsernames(wrapper);
-      expect(usernames.length).toBe(2);
-      expect(usernames.at(0).text()).toBe('username-learner');
-      expect(usernames.at(1).text()).toBe('username-coach');
+    it('provides a visually hidden Role header', () => {
+      renderUserTable();
+
+      expect(screen.getByTestId('roleHeader')).toHaveTextContent('Role');
+      expect(screen.getByTestId('roleHeader')).toHaveClass('visuallyhidden');
     });
 
-    it(`doesn't show checkboxes or radio buttons to select users by default`, () => {
-      expect(getUserCheckboxes(wrapper).length).toBeFalsy();
-      expect(getUserRadioButtons(wrapper).length).toBeFalsy();
-    });
-
-    it(`shows the user role badge for users who are not learners`, () => {
-      const userRoleBadges = getUserRoleBadges(wrapper);
-      expect(userRoleBadges.length).toBe(1);
-      expect(userRoleBadges.at(0).text()).toBe('Facility coach');
-    });
-
-    it(`renders user role labels but they are visually hidden`, () => {
-      const userRoleLabels = getUserRoleLabels(wrapper);
-      expect(userRoleLabels.length).toBe(2);
-      expect(userRoleLabels.at(0).text()).toBe('Learner');
-      expect(userRoleLabels.at(0).classes()).toContain('visuallyhidden');
-      expect(userRoleLabels.at(1).text()).toBe('Facility coach');
-      expect(userRoleLabels.at(1).classes()).toContain('visuallyhidden');
-    });
-  });
-
-  describe('when users are selectable and multiple selection is allowed', () => {
-    it(`shows the select all checkbox`, () => {
-      const wrapper = makeWrapper({ propsData: { selectable: true, value: [] } });
-      expect(getSelectAllCheckbox(wrapper).exists()).toBeTruthy();
-    });
-
-    it(`the select all checkbox is disabled when there are no users`, () => {
-      const wrapper = makeWrapper({ propsData: { selectable: true, value: [] } });
-      expect(getSelectAllCheckbox(wrapper).find('input').element.disabled).toBeTruthy();
-    });
-
-    it(`the select all checkbox is enabled by default when there are some users`, () => {
-      const wrapper = makeWrapper({
-        propsData: { users: TEST_USERS, selectable: true, value: [] },
-      });
-      expect(getSelectAllCheckbox(wrapper).find('input').element.disabled).toBeFalsy();
-    });
-
-    it(`the select all checkbox is disabled when 'disabled' is truthy`, () => {
-      const wrapper = makeWrapper({
-        propsData: { users: TEST_USERS, selectable: true, value: [], disabled: true },
-      });
-      expect(getSelectAllCheckbox(wrapper).find('input').element.disabled).toBeTruthy();
-    });
-
-    describe(`checking the select all checkbox`, () => {
-      it(`emits the 'input' event with all users in its payload`, () => {
-        const wrapper = makeWrapper({
-          propsData: { users: TEST_USERS, selectable: true, value: [] },
-        });
-        getSelectAllCheckbox(wrapper).trigger('click');
-        expect(wrapper.emitted().input.length).toBe(1);
-        expect(wrapper.emitted().input[0][0]).toEqual(['id-learner', 'id-coach']);
+    it('displays the empty message when there are no users', () => {
+      renderUserTable({
+        users: [],
+        emptyMessage: 'There are no users',
       });
 
-      // see commit 6a060ba
-      it(`preserves users that were previously in 'value' in the payload`, () => {
-        const wrapper = makeWrapper({
-          propsData: { users: TEST_USERS, selectable: true, value: ['id-to-be-preserved'] },
-        });
-        getSelectAllCheckbox(wrapper).trigger('click');
-        expect(wrapper.emitted().input.length).toBe(1);
-        expect(wrapper.emitted().input[0][0]).toEqual([
-          'id-to-be-preserved',
-          'id-learner',
-          'id-coach',
-        ]);
-      });
+      expect(screen.getByText('There are no users')).toBeInTheDocument();
     });
 
-    describe(`unchecking the select all checkbox`, () => {
-      it(`emits the 'input' event with no users in its payload`, async () => {
-        const wrapper = makeWrapper({
-          propsData: { users: TEST_USERS, selectable: true, value: [] },
-        });
-        await getSelectAllCheckbox(wrapper).trigger('click');
-        await wrapper.setProps({ value: ['id-learner', 'id-coach'] });
-        await getSelectAllCheckbox(wrapper).trigger('click');
-        expect(wrapper.emitted().input.length).toBe(2);
-        expect(wrapper.emitted().input[1][0]).toEqual([]);
-      });
+    it('displays each user full name and username', () => {
+      renderUserTable();
 
-      // see commit 6a060ba
-      it(`preserves users that were previously in 'value' in the payload`, async () => {
-        const wrapper = makeWrapper({
-          propsData: {
-            selectable: true,
-            value: ['id-to-be-preserved'],
-            users: TEST_USERS,
-          },
-        });
-        await getSelectAllCheckbox(wrapper).trigger('click');
-        await wrapper.setProps({ value: ['id-to-be-preserved', 'id-learner', 'id-coach'] });
-        await getSelectAllCheckbox(wrapper).trigger('click');
-        expect(wrapper.emitted().input.length).toBe(2);
-        expect(wrapper.emitted().input[1][0]).toEqual(['id-to-be-preserved']);
-      });
+      expect(screen.getByText('Learner Full Name')).toBeInTheDocument();
+      expect(screen.getByText('Coach Full Name')).toBeInTheDocument();
+      expect(screen.getByText('username-learner')).toBeInTheDocument();
+      expect(screen.getByText('username-coach')).toBeInTheDocument();
     });
 
-    it(`shows checkboxes to select users`, () => {
-      const wrapper = makeWrapper({
-        propsData: { users: TEST_USERS, selectable: true, value: [] },
-      });
-      const userCheckboxes = getUserCheckboxes(wrapper);
-      expect(userCheckboxes.length).toBe(2);
+    it('does not display selection controls when selection is disabled', () => {
+      renderUserTable();
+
+      expect(screen.queryByTestId('selectAllCheckbox')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('userCheckbox')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('userRadioButton')).not.toBeInTheDocument();
     });
 
-    it(`checkboxes to select users are enabled by default`, () => {
-      const wrapper = makeWrapper({
-        propsData: { users: TEST_USERS, selectable: true, value: [] },
-      });
-      const userCheckboxes = getUserCheckboxes(wrapper);
-      expect(userCheckboxes.at(0).find('input').element.disabled).toBeFalsy();
-      expect(userCheckboxes.at(1).find('input').element.disabled).toBeFalsy();
+    it('displays a role badge only for non-learner users', () => {
+      renderUserTable();
+
+      expect(screen.getAllByTestId('userRoleBadge')).toHaveLength(1);
+      expect(screen.getByTestId('userRoleBadge')).toHaveTextContent('Facility coach');
     });
 
-    it(`checkboxes to select users are disabled when 'disabled' is truthy`, () => {
-      const wrapper = makeWrapper({
-        propsData: { users: TEST_USERS, selectable: true, value: [], disabled: true },
-      });
-      const userCheckboxes = getUserCheckboxes(wrapper);
-      expect(userCheckboxes.at(0).find('input').element.disabled).toBeTruthy();
-      expect(userCheckboxes.at(1).find('input').element.disabled).toBeTruthy();
-    });
+    it('provides visually hidden role labels for users', () => {
+      renderUserTable();
 
-    describe(`checking a user checkbox`, () => {
-      it(`emits the 'input' event with the user in the payload`, () => {
-        const wrapper = makeWrapper({
-          propsData: { users: TEST_USERS, selectable: true, value: [] },
-        });
-        getUserCheckboxes(wrapper).at(1).trigger('click');
-        expect(wrapper.emitted().input.length).toBe(1);
-        expect(wrapper.emitted().input[0][0]).toEqual(['id-coach']);
-      });
+      const roleLabels = screen.getAllByTestId('userRoleLabel');
 
-      // see commit 6a060ba
-      it(`preserves users that were previously in 'value' in the payload`, () => {
-        const wrapper = makeWrapper({
-          propsData: { users: TEST_USERS, selectable: true, value: ['id-to-be-preserved'] },
-        });
-        getUserCheckboxes(wrapper).at(1).trigger('click');
-        expect(wrapper.emitted().input.length).toBe(1);
-        expect(wrapper.emitted().input[0][0]).toEqual(['id-to-be-preserved', 'id-coach']);
-      });
-    });
-    describe(`unchecking a user checkbox`, () => {
-      it(`emits the 'input' event with the user removed from the payload`, async () => {
-        const wrapper = makeWrapper({
-          propsData: { users: TEST_USERS, selectable: true, value: [] },
-        });
-        // First click selects the user
-        await getUserCheckboxes(wrapper).at(1).trigger('click');
-        await wrapper.setProps({ value: ['id-coach'] }); // Simulate parent update
-        // Second click unselects the user
-        await getUserCheckboxes(wrapper).at(1).trigger('click');
-        expect(wrapper.emitted().input.length).toBe(2);
-        expect(wrapper.emitted().input[1][0]).toEqual([]);
-      });
+      expect(roleLabels).toHaveLength(2);
+      expect(roleLabels[0]).toHaveTextContent('Learner');
+      expect(roleLabels[1]).toHaveTextContent('Facility coach');
 
-      it(`preserves users that were previously in 'value' in the payload`, async () => {
-        const wrapper = makeWrapper({
-          propsData: { users: TEST_USERS, selectable: true, value: ['id-to-be-preserved'] },
-        });
-        // First click adds "id-coach"
-        await getUserCheckboxes(wrapper).at(1).trigger('click');
-        await wrapper.setProps({ value: ['id-to-be-preserved', 'id-coach'] }); // Parent update
-        // Second click removes "id-coach"
-        await getUserCheckboxes(wrapper).at(1).trigger('click');
-        expect(wrapper.emitted().input.length).toBe(2);
-        expect(wrapper.emitted().input[1][0]).toEqual(['id-to-be-preserved']);
+      roleLabels.forEach(label => {
+        expect(label).toHaveClass('visuallyhidden');
       });
     });
   });
 
-  describe(`when users are selectable and multiple selection is not allowed`, () => {
-    it(`doesn't show the select all checkbox`, () => {
-      const wrapper = makeWrapper({
-        propsData: { selectable: true, enableMultipleSelection: false, value: [] },
+  describe('Multiple selection', () => {
+    it('displays a select-all checkbox', () => {
+      renderUserTable({
+        selectable: true,
+        enableMultipleSelection: true,
       });
-      expect(getSelectAllCheckbox(wrapper).exists()).toBeFalsy();
+
+      expect(screen.getByTestId('selectAllCheckbox')).toBeInTheDocument();
     });
 
-    it(`shows radio buttons to select users`, () => {
-      const wrapper = makeWrapper({
-        propsData: {
-          users: TEST_USERS,
-          selectable: true,
-          enableMultipleSelection: false,
-          value: [],
-        },
+    it('disables the select-all checkbox when there are no users', () => {
+      renderUserTable({
+        users: [],
+        selectable: true,
+        enableMultipleSelection: true,
       });
-      const radioButtons = getUserRadioButtons(wrapper);
-      expect(radioButtons.length).toBe(2);
+
+      expect(getInput('selectAllCheckbox')).toBeDisabled();
     });
 
-    it(`radio buttons to select users are enabled by default`, () => {
-      const wrapper = makeWrapper({
-        propsData: {
-          users: TEST_USERS,
-          selectable: true,
-          enableMultipleSelection: false,
-          value: [],
-        },
+    it('disables the select-all checkbox when the table is disabled', () => {
+      renderUserTable({
+        selectable: true,
+        enableMultipleSelection: true,
+        disabled: true,
       });
-      const radioButtons = getUserRadioButtons(wrapper);
-      expect(radioButtons.at(0).find('input').element.disabled).toBeFalsy();
-      expect(radioButtons.at(1).find('input').element.disabled).toBeFalsy();
+
+      expect(getInput('selectAllCheckbox')).toBeDisabled();
     });
 
-    it(`radio buttons to select users are disabled when 'disabled' is truthy`, () => {
-      const wrapper = makeWrapper({
-        propsData: {
-          users: TEST_USERS,
-          selectable: true,
-          enableMultipleSelection: false,
-          value: [],
-          disabled: true,
-        },
+    it('enables the select-all checkbox when users are available', () => {
+      renderUserTable({
+        selectable: true,
+        enableMultipleSelection: true,
       });
-      const radioButtons = getUserRadioButtons(wrapper);
-      expect(radioButtons.at(0).find('input').element.disabled).toBeTruthy();
-      expect(radioButtons.at(1).find('input').element.disabled).toBeTruthy();
+
+      expect(getInput('selectAllCheckbox')).toBeEnabled();
     });
 
-    describe(`checking a radio button`, () => {
-      it(`emits the 'input' event with the user in the payload`, () => {
-        const wrapper = makeWrapper({
-          propsData: {
-            users: TEST_USERS,
-            selectable: true,
-            enableMultipleSelection: false,
-            value: [],
-          },
-        });
-        getUserRadioButtons(wrapper).at(1).find('input').trigger('change');
-        expect(wrapper.emitted().input.length).toBe(1);
-        expect(wrapper.emitted().input[0][0]).toEqual(['id-coach']);
+    it('selects all users when the select-all checkbox is checked', async () => {
+      const { emitted } = renderUserTable({
+        selectable: true,
+        enableMultipleSelection: true,
       });
+
+      await fireEvent.click(getInput('selectAllCheckbox'));
+
+      expect(emitted().input[0][0]).toEqual(['id-learner', 'id-coach']);
+    });
+
+    it('preserves previously selected users when selecting all', async () => {
+      const { emitted } = renderUserTable({
+        selectable: true,
+        enableMultipleSelection: true,
+        value: ['another-user'],
+      });
+
+      await fireEvent.click(getInput('selectAllCheckbox'));
+
+      expect(emitted().input[0][0]).toEqual([
+        'another-user',
+        'id-learner',
+        'id-coach',
+      ]);
+    });
+
+    it('removes all visible users when the select-all checkbox is unchecked', async () => {
+      const { emitted } = renderUserTable({
+        selectable: true,
+        enableMultipleSelection: true,
+        value: ['id-learner', 'id-coach'],
+      });
+
+      await fireEvent.click(getInput('selectAllCheckbox'));
+
+      expect(emitted().input[0][0]).toEqual([]);
+    });
+
+    it('preserves previously selected users when unchecking all', async () => {
+      const { emitted } = renderUserTable({
+        selectable: true,
+        enableMultipleSelection: true,
+        value: ['another-user', 'id-learner', 'id-coach'],
+      });
+
+      await fireEvent.click(getInput('selectAllCheckbox'));
+
+      expect(emitted().input[0][0]).toEqual(['another-user']);
+    });
+
+    it('displays a checkbox for each user', () => {
+      renderUserTable({
+        selectable: true,
+        enableMultipleSelection: true,
+      });
+
+      expect(screen.getAllByTestId('userCheckbox')).toHaveLength(2);
+    });
+
+    it('disables user checkboxes when the table is disabled', () => {
+      renderUserTable({
+        selectable: true,
+        enableMultipleSelection: true,
+        disabled: true,
+      });
+
+      screen.getAllByTestId('userCheckbox').forEach(checkbox => {
+        expect(checkbox.querySelector('input')).toBeDisabled();
+      });
+    });
+
+    it('enables user checkboxes when the table is not disabled', () => {
+      renderUserTable({
+        selectable: true,
+        enableMultipleSelection: true,
+      });
+
+      screen.getAllByTestId('userCheckbox').forEach(checkbox => {
+        expect(checkbox.querySelector('input')).toBeEnabled();
+      });
+    });
+
+    it('selects a user when their checkbox is checked', async () => {
+      const { emitted } = renderUserTable({
+        selectable: true,
+        enableMultipleSelection: true,
+      });
+
+      const checkboxes = screen.getAllByTestId('userCheckbox');
+
+      await fireEvent.click(checkboxes[0].querySelector('input'));
+
+      expect(emitted().input[0][0]).toEqual(['id-learner']);
+    });
+
+    it('preserves other selected users when selecting a user', async () => {
+      const { emitted } = renderUserTable({
+        selectable: true,
+        enableMultipleSelection: true,
+        value: ['another-user'],
+      });
+
+      const checkboxes = screen.getAllByTestId('userCheckbox');
+
+      await fireEvent.click(checkboxes[0].querySelector('input'));
+
+      expect(emitted().input[0][0]).toEqual(['another-user', 'id-learner']);
+    });
+
+    it('removes a user from the selection when their checkbox is unchecked', async () => {
+      const { emitted } = renderUserTable({
+        selectable: true,
+        enableMultipleSelection: true,
+        value: ['id-learner', 'id-coach'],
+      });
+
+      const checkboxes = screen.getAllByTestId('userCheckbox');
+
+      await fireEvent.click(checkboxes[0].querySelector('input'));
+
+      expect(emitted().input[0][0]).toEqual(['id-coach']);
+    });
+
+    it('preserves other selected users when unchecking a user', async () => {
+      const { emitted } = renderUserTable({
+        selectable: true,
+        enableMultipleSelection: true,
+        value: ['another-user', 'id-learner'],
+      });
+
+      const checkboxes = screen.getAllByTestId('userCheckbox');
+
+      await fireEvent.click(checkboxes[0].querySelector('input'));
+
+      expect(emitted().input[0][0]).toEqual(['another-user']);
+    });
+  });
+
+  describe('Single selection', () => {
+    it('does not display a select-all checkbox', () => {
+      renderUserTable({
+        selectable: true,
+        enableMultipleSelection: false,
+      });
+
+      expect(screen.queryByTestId('selectAllCheckbox')).not.toBeInTheDocument();
+    });
+
+    it('displays a radio button for each user', () => {
+      renderUserTable({
+        selectable: true,
+        enableMultipleSelection: false,
+      });
+
+      expect(screen.getAllByTestId('userRadioButton')).toHaveLength(2);
+    });
+
+    it('disables radio buttons when the table is disabled', () => {
+      renderUserTable({
+        selectable: true,
+        enableMultipleSelection: false,
+        disabled: true,
+      });
+
+      screen.getAllByTestId('userRadioButton').forEach(radioButton => {
+        expect(radioButton.querySelector('input')).toBeDisabled();
+      });
+    });
+
+    it('enables radio buttons when the table is not disabled', () => {
+      renderUserTable({
+        selectable: true,
+        enableMultipleSelection: false,
+      });
+
+      screen.getAllByTestId('userRadioButton').forEach(radioButton => {
+        expect(radioButton.querySelector('input')).toBeEnabled();
+      });
+    });
+
+    it('selects a user when their radio button is selected', async () => {
+      const { emitted } = renderUserTable({
+        selectable: true,
+        enableMultipleSelection: false,
+      });
+
+      const radioButtons = screen.getAllByTestId('userRadioButton');
+
+      await fireEvent.click(radioButtons[0].querySelector('input'));
+
+      expect(emitted().input[0][0]).toEqual(['id-learner']);
     });
   });
 });

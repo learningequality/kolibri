@@ -1,41 +1,33 @@
-import { mount, createLocalVue } from '@vue/test-utils';
-import Vuex, { Store } from 'vuex';
+
+import { render, screen } from '@testing-library/vue';
+import { now as getNow } from 'kolibri/utils/serverClock';
 import ElapsedTime from '../ElapsedTime';
 
-const localVue = createLocalVue();
-localVue.use(Vuex);
+jest.mock('kolibri/utils/serverClock', () => ({
+  now: jest.fn(),
+}));
 
 const DUMMY_CURRENT_DATE = new Date(2017, 0, 1, 1, 1, 1);
 
-function makeWrapper(options) {
-  const store = new Store();
-  return mount(ElapsedTime, {
-    ...options,
-    store,
-    localVue,
-    data() {
-      return {
-        now: new Date(DUMMY_CURRENT_DATE),
-      };
+function renderElapsedTime(date = null) {
+  getNow.mockReturnValue(new Date(DUMMY_CURRENT_DATE));
+
+  return render(ElapsedTime, {
+    props: {
+      date,
     },
   });
 }
 
-// prettier-ignore
-function getTimeText(wrapper) {
-  return wrapper.find('span').text().trim();
-}
+describe('ElapsedTime', () => {
+  it('shows a dash when no date is provided', () => {
+    renderElapsedTime();
 
-describe('elapsed time component', () => {
-  it('should show display a "—" if no date is passed in', () => {
-    const wrapper = makeWrapper({ propsData: {} });
-    const timeText = getTimeText(wrapper);
-    expect(timeText).toEqual('—');
+    expect(screen.getByText('—')).toBeInTheDocument();
   });
 
   const pastTimeTestCases = [
-    // amount | unit | expected message
-    [-20, 'second', 'now'], // for times in the future
+    [-20, 'second', 'now'],
     [-3, 'hour', 'now'],
     [1, 'second', '1 second ago'],
     [2, 'second', '2 seconds ago'],
@@ -56,10 +48,12 @@ describe('elapsed time component', () => {
     [1, 'year', 'last year'],
     [2, 'year', '2 years ago'],
   ];
+
   it.each(pastTimeTestCases)(
-    'If "date" prop is %d %s(s) before current time, then message is "%s"',
-    async (amount, unit, message) => {
+    'shows "%s" when the date is %d %s before the current time',
+    (amount, unit, message) => {
       const timeInPast = new Date(DUMMY_CURRENT_DATE);
+
       if (unit === 'second') {
         timeInPast.setSeconds(timeInPast.getSeconds() - amount);
       } else if (unit === 'minute') {
@@ -71,15 +65,12 @@ describe('elapsed time component', () => {
       } else if (unit === 'month') {
         timeInPast.setMonth(timeInPast.getMonth() - amount);
       } else if (unit === 'year') {
-        // getYear returns number of years after 1900
-        timeInPast.setYear(1900 + timeInPast.getYear() - amount);
+        timeInPast.setFullYear(timeInPast.getFullYear() - amount);
       }
-      const wrapper = makeWrapper({
-        propsData: {
-          date: timeInPast,
-        },
-      });
-      expect(getTimeText(wrapper)).toEqual(message);
+
+      renderElapsedTime(timeInPast);
+
+      expect(screen.getByText(message)).toBeInTheDocument();
     },
   );
 });

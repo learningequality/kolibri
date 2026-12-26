@@ -1,53 +1,46 @@
-import { mount } from '@vue/test-utils';
-import UiIcon from 'kolibri-design-system/lib/keen/UiIcon';
+
+import { render, screen } from '@testing-library/vue';
 import ProgressIcon from '../ProgressIcon';
 
-function testIcon(wrapper, expectedText) {
-  expect(wrapper.findComponent({ name: 'KTooltip' }).text().trim()).toEqual(expectedText);
-}
-
-describe('ProgressIcon Component', () => {
-  it('should be empty when progress is < 0', async () => {
-    const wrapper = mount(ProgressIcon, {
-      propsData: {
-        // Causes a validation error
-        progress: -1.0,
+describe('ProgressIcon', () => {
+  it('does not display an icon when progress is below zero', () => {
+    render(ProgressIcon, {
+      props: {
+        progress: -1,
       },
     });
-    await wrapper.vm.$nextTick();
-    const tooltip = wrapper.findComponent({ name: 'KTooltip' });
-    expect(wrapper.findComponent(UiIcon).element).toBeFalsy();
-    // Tooltip is still around, just nothing to trigger it.
-    expect(tooltip.text().trim()).toEqual('Completed');
+
+    expect(screen.queryByLabelText('In progress')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Completed')).not.toBeInTheDocument();
   });
 
-  it('should show an in-progress icon when progress is between 0 and 1', async () => {
-    const wrapper = mount(ProgressIcon, {
-      propsData: {
+  it('displays an in-progress icon when progress is between zero and one', () => {
+    render(ProgressIcon, {
+      props: {
         progress: 0.1,
       },
     });
-    await wrapper.vm.$nextTick();
-    testIcon(wrapper, 'In progress');
+
+    expect(screen.getByLabelText('In progress')).toBeInTheDocument();
   });
 
-  it('should show a completed icon when progress is exactly 1', async () => {
-    const wrapper = mount(ProgressIcon, {
-      propsData: {
-        progress: 1.0,
+  it('displays a completed icon when progress equals one', () => {
+    render(ProgressIcon, {
+      props: {
+        progress: 1,
       },
     });
-    await wrapper.vm.$nextTick();
-    testIcon(wrapper, 'Completed');
+
+    expect(screen.getByLabelText('Completed')).toBeInTheDocument();
   });
 
-  it('should show a completed icon when progress is greater than 1', async () => {
-    const wrapper = mount(ProgressIcon, {
-      propsData: {
-        progress: 2.0,
+  it('displays a completed icon when progress is greater than one', () => {
+    render(ProgressIcon, {
+      props: {
+        progress: 2,
       },
     });
-    await wrapper.vm.$nextTick();
-    testIcon(wrapper, 'Completed');
+
+    expect(screen.getByLabelText('Completed')).toBeInTheDocument();
   });
 });
