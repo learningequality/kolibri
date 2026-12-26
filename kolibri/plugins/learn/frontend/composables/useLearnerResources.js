@@ -44,8 +44,8 @@ function _cacheLessonResources(lesson) {
     if (resource.contentnode && resource.contentnode.content_id) {
       ContentNodeResource.cacheData(resource.contentnode);
       setContentNodeProgress({
+        ...resource,
         content_id: resource.contentnode.content_id,
-        progress: resource.progress,
       });
     }
   }
