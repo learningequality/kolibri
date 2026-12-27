@@ -552,7 +552,10 @@ class ContentNodeAPIBase:
                     + f"?depth={depth}"
                 )
                 self.assertEqual(response.status_code, 400)
-                self.assertEqual(set(response.json()), {"depth"})
+                self.assertEqual(
+                    [error["metadata"]["field"] for error in response.json()],
+                    ["depth"],
+                )
 
     def test_contentnode_tree_invalid_next__gt(self):
         root = content.ContentNode.objects.get(title="root")
@@ -566,7 +569,10 @@ class ContentNodeAPIBase:
                     + f"?next__gt={next__gt}"
                 )
                 self.assertEqual(response.status_code, 400)
-                self.assertEqual(set(response.json()), {"next__gt"})
+                self.assertEqual(
+                    [error["metadata"]["field"] for error in response.json()],
+                    ["next__gt"],
+                )
 
     @unittest.skipIf(
         settings.DATABASES["default"]["ENGINE"] == "django.db.backends.postgresql",
