@@ -19,6 +19,7 @@
     [ContentWizardErrors.CHANNEL_NOT_FOUND_ON_DRIVE]: 'channelNotFoundOnDriveError',
     [ContentWizardErrors.CHANNEL_NOT_FOUND_ON_SERVER]: 'channelNotFoundOnServerError',
     [ContentWizardErrors.CHANNEL_NOT_FOUND_ON_STUDIO]: 'channelNotFoundError',
+    [ContentWizardErrors.CHANNEL_METADATA_DOWNLOAD_ERROR]: 'channelMetadataDownloadError',
     [ContentWizardErrors.DRIVE_IS_NOT_WRITEABLE]: 'driveNotWritableError',
     [ContentWizardErrors.DRIVE_NOT_FOUND]: 'driveUnavailableError',
     [ContentWizardErrors.DRIVE_ERROR]: 'driveError',
@@ -61,6 +62,11 @@
       channelNotFoundOnServerError: {
         message: 'Channel is not available to export from server',
         context: 'Error message.',
+      },
+      channelMetadataDownloadError: {
+        message: 'There was a problem downloading the channel metadata',
+        context:
+          "Error message that displays if Kolibri cannot download a channel's metadata, which is the information that describes the channel and lists its resources.",
       },
       driveUnavailableError: {
         message: 'Drive not found or is disconnected',

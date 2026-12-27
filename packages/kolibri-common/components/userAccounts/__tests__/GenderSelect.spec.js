@@ -11,7 +11,11 @@ const renderComponent = () => {
 };
 
 describe('GenderSelect', () => {
-  const labelOptions = [genderOptionMale$(), genderOptionFemale$(), genderOptionNotSpecified$()];
+  let labelOptions;
+
+  beforeAll(() => {
+    labelOptions = [genderOptionMale$(), genderOptionFemale$(), genderOptionNotSpecified$()];
+  });
 
   it('renders correctly with label placeholder and options', async () => {
     renderComponent();

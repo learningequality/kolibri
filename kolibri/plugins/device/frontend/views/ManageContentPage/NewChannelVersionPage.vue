@@ -12,7 +12,7 @@
           <h1>
             {{ versionAvailableText }}
           </h1>
-          <p>{{ $tr('youAreCurrentlyOnVersion', { currentVersion: String(currentVersion) }) }}</p>
+          <p>{{ $tr('youAreCurrentlyOnVersion', { currentVersion }) }}</p>
           <p v-if="channelIsIncomplete">
             {{ $tr('channelIsIncomplete', { available, total }) }}
           </p>
@@ -23,8 +23,8 @@
             <strong>
               {{
                 $tr('versionChangesHeader', {
-                  oldVersion: String(currentVersion),
-                  newVersion: String(nextVersion),
+                  oldVersion: currentVersion,
+                  newVersion: nextVersion,
                 })
               }}
             </strong>
@@ -78,7 +78,7 @@
         <dl>
           <template v-for="(note, idx) in sortedFilteredVersionNotes">
             <dt :key="`dt-${idx}`">
-              {{ $tr('versionNumberHeader', { version: String(note.version) }) }}
+              {{ $tr('versionNumberHeader', { version: note.version }) }}
             </dt>
             <dd
               :key="`dd-${idx}`"
@@ -99,7 +99,7 @@
           @cancel="showModal = false"
         >
           <p>
-            {{ $tr('updateConfirmationQuestion', { channelName, version: String(nextVersion) }) }}
+            {{ $tr('updateConfirmationQuestion', { channelName, version: nextVersion }) }}
           </p>
         </KModal>
 
@@ -166,7 +166,7 @@
         if (channelName.value && nextVersion.value !== null) {
           return pageTitleStrings.versionIsAvailable$({
             channelName: channelName.value,
-            nextVersion: String(nextVersion.value),
+            nextVersion: nextVersion.value,
           });
         }
         return channelName.value;

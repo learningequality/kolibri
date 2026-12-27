@@ -136,9 +136,9 @@ describe('TopicsPage', () => {
 
     useChannels.mockImplementation(() =>
       useChannelsMock({
-        channelsMap: {
+        channelsMap: ref({
           [CHANNEL_ID]: CHANNEL,
-        },
+        }),
         fetchChannels: jest.fn(() => Promise.resolve([CHANNEL])),
       }),
     );
@@ -376,9 +376,9 @@ describe('TopicsPage', () => {
 
         useChannels.mockImplementation(() =>
           useChannelsMock({
-            channelsMap: {
+            channelsMap: ref({
               [CHANNEL_ID]: CHANNEL,
-            },
+            }),
             fetchChannels: jest.fn(() => Promise.resolve([CHANNEL])),
           }),
         );

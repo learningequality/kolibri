@@ -59,8 +59,8 @@ class MembershipListSerializer(serializers.ListSerializer):
             }
             existing_memberships = set(
                 Membership.objects.filter(
-                    collection_id__in={p[0] for p in needed_pairs},
-                    user_id__in={p[1] for p in needed_pairs},
+                    collection_id__inline_in={p[0] for p in needed_pairs},
+                    user_id__inline_in={p[1] for p in needed_pairs},
                 ).values_list("collection_id", "user_id")
             )
             for item in lg_items:
@@ -84,7 +84,7 @@ class MembershipListSerializer(serializers.ListSerializer):
             # Filter out already-existing memberships by their deterministic morango UUID
             existing_ids = set(
                 Membership.objects.filter(
-                    id__in=[obj.id for obj in objects_to_create]
+                    id__inline_in=[obj.id for obj in objects_to_create]
                 ).values_list("id", flat=True)
             )
             new_objects = [
@@ -123,10 +123,10 @@ class MembershipFilter(FilterSet):
     by_ids = CharFilter(method="filter_by_ids")
 
     def filter_user_ids(self, queryset, name, value):
-        return queryset.filter(user_id__in=value.split(","))
+        return queryset.filter(user_id__inline_in=value.split(","))
 
     def filter_by_ids(self, queryset, name, value):
-        return queryset.filter(id__in=value.split(","))
+        return queryset.filter(id__inline_in=value.split(","))
 
     class Meta:
         model = Membership

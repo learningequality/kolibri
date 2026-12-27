@@ -12,7 +12,7 @@ import client from 'kolibri/client';
 import useUser from 'kolibri/composables/useUser';
 import useSnackbar from 'kolibri/composables/useSnackbar';
 import { pageLoading } from 'kolibri-common/composables/usePageLoading';
-import { currentDeviceData } from './useDevices';
+import { currentDeviceData } from './currentDeviceData';
 
 const downloadRequestsTranslator = createTranslator('DownloadRequests', {
   downloadStartedLabel: {

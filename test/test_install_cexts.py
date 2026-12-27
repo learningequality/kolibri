@@ -131,8 +131,8 @@ SAMPLE_INDEX_PAGE = """
 <!DOCTYPE html>
 <html>
   <body>
-    <a href="https://files.pythonhosted.org/packages/ab/cd/cffi-1.17.1-cp36-cp36m-manylinux1_x86_64.whl#sha256=0123456789abcdef">cffi-1.17.1-cp36-cp36m-manylinux1_x86_64.whl</a>
-    <a href="cffi-1.17.1-cp36-cp36m-win32.whl">cffi-1.17.1-cp36-cp36m-win32.whl</a>
+    <a href="https://files.pythonhosted.org/packages/ab/cd/cffi-1.17.1-cp310-cp310-manylinux1_x86_64.whl#sha256=0123456789abcdef">cffi-1.17.1-cp310-cp310-manylinux1_x86_64.whl</a>
+    <a href="cffi-1.17.1-cp310-cp310-win32.whl">cffi-1.17.1-cp310-cp310-win32.whl</a>
     <a href="cffi-1.17.1.tar.gz">cffi-1.17.1.tar.gz</a>
   </body>
 </html>
@@ -157,8 +157,8 @@ def test_parse_package_page_extracts_wheel_links_from_index_page():
             "index_url": install_cexts.PYPI_DOWNLOAD,
             "platform": "manylinux1_x86_64",
             "implementation": "cp",
-            "python_version": "36",
-            "abi": "cp36m",
+            "python_version": "310",
+            "abi": "cp310",
             "cache_path": "/tmp/cext_cache",
         },
         {
@@ -167,11 +167,27 @@ def test_parse_package_page_extracts_wheel_links_from_index_page():
             "index_url": install_cexts.PYPI_DOWNLOAD,
             "platform": "win32",
             "implementation": "cp",
-            "python_version": "36",
-            "abi": "cp36m",
+            "python_version": "310",
+            "abi": "cp310",
             "cache_path": "/tmp/cext_cache",
         },
     ]
+
+
+def test_parse_package_page_keeps_abi3_wheels_tagged_for_unsupported_pythons():
+    tasks = install_cexts.parse_package_page(
+        [
+            "cryptography-40.0.2-cp36-abi3-manylinux_2_28_x86_64.whl",
+            "cryptography-40.0.2-cp39-cp39-manylinux_2_28_x86_64.whl",
+            "cryptography-40.0.2-cp313-abi3-manylinux_2_28_x86_64.whl",
+            "cryptography-40.0.2-pp39-pypy39_pp73-manylinux_2_28_x86_64.whl",
+        ],
+        "40.0.2",
+        install_cexts.PYPI_DOWNLOAD,
+        "/tmp/cext_cache",
+    )
+
+    assert [(t["python_version"], t["abi"]) for t in tasks] == [("36", "abi3")]
 
 
 class _StubAdapter(requests.adapters.HTTPAdapter):

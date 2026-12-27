@@ -54,11 +54,11 @@ class EnqueueArgsSerializer(serializers.Serializer):
     priority = serializers.ChoiceField(choices=Priority.Priorities, required=False)
 
     def validate(self, data):
-        if data.get("enqueue_at") and data.get("enqueue_in"):
+        if "enqueue_at" in data and "enqueue_in" in data:
             raise serializers.ValidationError(
                 "Specify either `enqueue_at` or `enqueue_in`. Cannot specify both."
             )
-        if not data.get("enqueue_at") and not data.get("enqueue_in"):
+        if "enqueue_at" not in data and "enqueue_in" not in data:
             if "repeat" in data:
                 raise serializers.ValidationError(
                     "`repeat` can only be specified when either `enqueue_in` or `enqueue_at` is specified."
@@ -67,7 +67,7 @@ class EnqueueArgsSerializer(serializers.Serializer):
                 raise serializers.ValidationError(
                     "`repeat_interval` can only be specified when either `enqueue_in` or `enqueue_at` is specified."
                 )
-        elif data.get("enqueue_at") or data.get("enqueue_in"):
+        else:
             if "repeat" in data and "repeat_interval" not in data:
                 raise serializers.ValidationError(
                     "`repeat_interval` must be specified when `repeat` is specified."

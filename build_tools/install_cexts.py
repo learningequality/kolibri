@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.6"
+# requires-python = ">=3.10"
 # dependencies = ["requests==2.27.1", "urllib3", "pip>=20"]
 # ///
 """
@@ -53,7 +53,7 @@ PIWHEEL_DOWNLOAD = "https://www.piwheels.org/simple/"
 logger = logging.getLogger(__name__)
 
 
-def get_path_with_arch(platform, path, abi, implementation, python_version):
+def get_path_with_arch(platform, path):
     """
     Calculate package path according to the platform.
     """
@@ -70,11 +70,6 @@ def get_path_with_arch(platform, path, abi, implementation, python_version):
     # Windows 64-bit
     if platform_split[0] == "win":
         return os.path.join(path, "Windows", "AMD64")
-
-    # Prior to CPython 3.3, there were two ABI-incompatible ways of building CPython
-    # There could be abi tag 'm' for narrow-unicode and abi tag 'mu' for wide-unicode
-    if implementation == "cp" and int(python_version) < 33:
-        return os.path.join(path, platform_split[0], abi, platform_split[1])
 
     return os.path.join(path, platform_split[0], platform_split[1])
 
@@ -180,9 +175,7 @@ def install_one(task):
     version_path = os.path.join(
         DIST_CEXT, abi if abi == "abi3" else implementation + python_version
     )
-    package_path = get_path_with_arch(
-        platform, version_path, abi, implementation, python_version
-    )
+    package_path = get_path_with_arch(platform, version_path)
 
     logger.info("Installing package %s...", filename)
     # Install the package using pip with cache_path as the cache directory
@@ -243,7 +236,14 @@ def run_installs(tasks, max_workers=DEFAULT_MAX_WORKERS):
         sys.exit("\n" + "\n".join(errors) + "\n")
 
 
-supported_python3_versions = ["36", "37", "38", "39", "310", "311"]
+supported_python3_versions = ["310", "311"]
+
+
+def runs_on_supported_python(python_version, abi):
+    if abi == "abi3":
+        # An abi3 wheel runs on the Python it is tagged with and every later one.
+        return int(python_version) <= max(map(int, supported_python3_versions))
+    return python_version in supported_python3_versions
 
 
 class PackagePageParser(HTMLParser):
@@ -290,7 +290,7 @@ def parse_package_page(files, pk_version, index_url, cache_path):
 
         if package_version != pk_version:
             continue
-        if python_version not in supported_python3_versions:
+        if not runs_on_supported_python(python_version, abi):
             continue
         if "macosx" in platform:
             continue

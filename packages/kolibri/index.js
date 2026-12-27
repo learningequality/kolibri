@@ -1,5 +1,4 @@
 import Vue from 'vue';
-import VueMeta from 'vue-meta';
 import VueRouter from 'vue-router';
 import KThemePlugin from 'kolibri-design-system/lib/KThemePlugin';
 import logger from 'kolibri-logging';
@@ -7,7 +6,6 @@ import ContentViewer from './components/internal/ContentViewer';
 import initializeTheme from './styles/internal/initializeTheme';
 import setupPluginMediator from './internal/pluginMediator';
 import apiSpec from './internal/apiSpec';
-import metaInfoTracker from './composables/internal/metaInfoTracker';
 
 export const logging = logger.getLogger(__filename);
 
@@ -27,8 +25,6 @@ initializeTheme();
 
 // Register Vue plugins and components
 Vue.use(VueRouter);
-Vue.use(VueMeta);
-Vue.mixin(metaInfoTracker);
 
 // - Installs helpers on Vue instances: $themeBrand, $themeTokens, $themePalette
 // - Set up global state, listeners, and styles

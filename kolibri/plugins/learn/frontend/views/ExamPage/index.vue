@@ -17,7 +17,7 @@
           class="column-pane"
         >
           <div class="column-contents-wrapper">
-            <KPageContainer style="padding: 0">
+            <KPageContainer style="padding: 0;">
               <AnswerHistory
                 :pastattempts="pastattempts"
                 :sections="sections"
@@ -40,7 +40,7 @@
             <KPageContainer
               v-if="windowIsLarge"
               dir="auto"
-              style="overflow-x: visible"
+              style="overflow-x: visible;"
             >
               <KGrid>
                 <KGridItem :layout12="{ span: 8 }">
@@ -122,10 +122,10 @@
                 />
               </KPageContainer>
             </div>
-            <KPageContainer style="min-height: 45vh; overflow-x: visible">
+            <KPageContainer style="min-height: 45vh; overflow-x: visible;">
               <KSelect
                 v-if="windowIsSmall || windowIsMedium"
-                style="margin-top: 1em"
+                style="margin-top: 1em;"
                 :value="currentQuestionOption"
                 :options="questionSelectOptions"
                 :label="questionsLabel$()"
@@ -202,6 +202,8 @@
       <BottomAppBar :maxWidth="null">
         <KButtonGroup :class="{ spread: !windowIsLarge }">
           <KButton
+            ref="previousButton"
+            v-bind="{ 'supports-modality': 'keyboard' }"
             :disabled="questionNumber === 0"
             :primary="true"
             :dir="layoutDirReset"
@@ -219,6 +221,8 @@
             <span v-if="displayNavigationButtonLabel">{{ $tr('previousQuestion') }}</span>
           </KButton>
           <KButton
+            ref="nextButton"
+            v-bind="{ 'supports-modality': 'keyboard' }"
             :disabled="questionNumber === exam.question_count - 1"
             :primary="true"
             :dir="layoutDirReset"
@@ -329,6 +333,7 @@
   import ResourceSyncingUiAlert from '../ResourceSyncingUiAlert';
   import useProgressTracking from '../../composables/useProgressTracking';
   import { PageNames, ClassesPageNames } from '../../constants';
+  import handOffQuestionNavigationFocus from '../../utils/handOffQuestionNavigationFocus';
   import AnswerHistory from './AnswerHistory';
 
   export default {
@@ -544,6 +549,9 @@
       },
     },
     watch: {
+      questionNumber() {
+        handOffQuestionNavigationFocus(this);
+      },
       attemptLogItemValue(newVal, oldVal) {
         if (newVal !== oldVal) {
           this.startTime = Date.now();

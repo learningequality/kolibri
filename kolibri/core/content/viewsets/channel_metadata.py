@@ -1,17 +1,17 @@
 from collections import defaultdict
 
+from django.db.models import Case
 from django.db.models import Exists
 from django.db.models import OuterRef
-from django.db.models.aggregates import Count
+from django.db.models import When
 from django.urls import reverse
 from django.utils.decorators import method_decorator
 from django_filters.rest_framework import BooleanFilter
+from django_filters.rest_framework import CharFilter
 from django_filters.rest_framework import DjangoFilterBackend
 from django_filters.rest_framework import FilterSet
 from le_utils.constants import content_kinds
 from le_utils.constants import modalities
-from rest_framework.decorators import action
-from rest_framework.response import Response
 from rest_framework.serializers import BooleanField
 from rest_framework.serializers import CharField
 from rest_framework.serializers import IntegerField
@@ -25,6 +25,8 @@ from kolibri.core.content.utils.cache import public_metadata_cache
 from kolibri.core.content.utils.cache import remote_metadata_cache
 from kolibri.core.content.utils.languages import expand_base_language_codes
 from kolibri.core.content.viewsets.contentnode.filters import CharInFilter
+from kolibri.core.content.viewsets.contentnode.filters import language_variant_id_tiers
+from kolibri.core.content.viewsets.contentnode.filters import UUIDInFilter
 from kolibri.core.device.utils import allow_peer_unlisted_channel_import
 from kolibri.core.serializers import DateTimeTzField
 from kolibri.core.serializers import KolibriModelSerializer
@@ -34,7 +36,9 @@ from .remote import RemoteViewSet
 
 
 class ChannelMetadataFilter(FilterSet):
+    ids = UUIDInFilter(field_name="id")
     base_languages = CharInFilter(method="filter_base_languages")
+    language_variant = CharFilter(method="filter_language_variant")
     available = BooleanFilter(method="filter_available", label="Available")
     contains_exercise = BooleanFilter(
         method="filter_contains_exercise", label="Has exercises"
@@ -49,12 +53,14 @@ class ChannelMetadataFilter(FilterSet):
     class Meta:
         model = models.ChannelMetadata
         fields = (
+            "ids",
             "available",
             "base_languages",
             "contains_exercise",
             "has_exercise",
             "contains_quiz",
             "include_coach_content",
+            "language_variant",
         )
 
     def filter_contains_exercise(self, queryset, name, value):
@@ -71,7 +77,9 @@ class ChannelMetadataFilter(FilterSet):
         return queryset.filter(contains_exercise=True)
 
     def filter_include_coach_content(self, queryset, name, value):
-        return queryset
+        if value:
+            return queryset
+        return queryset.filter(root__coach_content=False)
 
     def _visible_nodes(self, **filters):
         nodes = models.ContentNode.objects.filter(available=True, **filters)
@@ -83,10 +91,29 @@ class ChannelMetadataFilter(FilterSet):
         language_ids = models.Language.objects.filter(
             lang_code__in=expand_base_language_codes(value)
         ).values("id")
-        resources = self._visible_nodes(
-            tree_id=OuterRef("root__tree_id"), lang_id__in=language_ids
-        ).exclude(kind=content_kinds.TOPIC)
-        return queryset.filter(Exists(resources))
+        return queryset.filter(self._has_resource_in(language_ids))
+
+    def _has_resource_in(self, language_ids):
+        return Exists(
+            self._visible_nodes(
+                tree_id=OuterRef("root__tree_id"), lang_id__in=language_ids
+            ).exclude(kind=content_kinds.TOPIC)
+        )
+
+    def filter_language_variant(self, queryset, name, value):
+        tiers = language_variant_id_tiers(
+            value, self.form.cleaned_data.get("base_languages") or ()
+        )
+        if not tiers:
+            return queryset
+        rank = Case(
+            *(
+                When(self._has_resource_in(language_ids), then=tier)
+                for tier, language_ids in enumerate(tiers)
+            ),
+            default=len(tiers),
+        )
+        return queryset.order_by(rank, "order")
 
     def filter_contains_quiz(self, queryset, name, value):
         if value:
@@ -187,36 +214,6 @@ class BaseChannelMetadataMixin:
 @method_decorator(remote_metadata_cache, name="dispatch")
 class ChannelMetadataViewSet(BaseChannelMetadataMixin, RemoteViewSet):
     serializer_class = ChannelMetadataSerializer
-
-    @action(detail=False)
-    def filter_options(self, request, **kwargs):
-        channel_id = self.request.query_params.get("id")
-
-        nodes = models.ContentNode.objects.filter(channel_id=channel_id)
-        authors = (
-            nodes.exclude(author="")
-            .order_by("author")
-            .values_list("author")
-            .annotate(Count("author"))
-        )
-        kinds = nodes.order_by("kind").values_list("kind").annotate(Count("kind"))
-
-        tag_nodes = models.ContentTag.objects.filter(
-            tagged_content__channel_id=channel_id
-        )
-        tags = (
-            tag_nodes.order_by("tag_name")
-            .values_list("tag_name")
-            .annotate(Count("tag_name"))
-        )
-
-        data = {
-            "available_authors": dict(authors),
-            "available_kinds": dict(kinds),
-            "available_tags": dict(tags),
-        }
-
-        return Response(data)
 
 
 @method_decorator(public_metadata_cache, name="dispatch")

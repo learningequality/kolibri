@@ -88,6 +88,41 @@ describe('Utility Functions', () => {
   });
 });
 
+describe('navigation listeners', () => {
+  function renderNavigationViewer(listeners = {}) {
+    const buttonLabel = 'Next resource';
+    const Renderer = {
+      setup(props, context) {
+        return () =>
+          h(
+            'button',
+            {
+              attrs: { disabled: !context.listeners.navigateTo },
+              on: { click: () => context.emit('navigateTo', 'next-node') },
+            },
+            buttonLabel,
+          );
+      },
+    };
+    kolibri.presetViewerComponent.mockReturnValue(Renderer);
+    render(ContentViewer, { props: { preset: 'test-preset' }, listeners });
+    return screen.getByRole('button', { name: buttonLabel });
+  }
+
+  it('leaves navigation unavailable when the host does not listen', () => {
+    expect(renderNavigationViewer()).toBeDisabled();
+  });
+
+  it('forwards navigation to the host when it listens', async () => {
+    const navigateTo = jest.fn();
+    const button = renderNavigationViewer({ navigateTo });
+
+    expect(button).toBeEnabled();
+    await fireEvent.click(button);
+    expect(navigateTo).toHaveBeenCalledWith('next-node');
+  });
+});
+
 // A renderer that registers a reactive public API through useContentViewer,
 // mirroring how QTIViewer/PerseusRenderer expose checkAnswer + hints.
 const RegisteringRenderer = {
@@ -116,12 +151,31 @@ const SilentRenderer = {
   },
 };
 
-async function mountThroughContentViewer(renderer) {
+const ItemRenderer = {
+  name: 'ItemRenderer',
+  setup(props, context) {
+    const { itemId, registerAssessmentApi } = useContentViewer(context);
+    const mountedItemId = itemId.value;
+    if (mountedItemId === 'broken') {
+      return () => {
+        throw new Error('renderer failed');
+      };
+    }
+    registerAssessmentApi({ checkAnswer: () => ({ itemId: mountedItemId }) });
+    return () => h('div', 'renderer');
+  },
+};
+
+async function mountThroughContentViewer(renderer, props = {}) {
   kolibri.presetViewerComponent.mockImplementation(preset =>
     preset === 'test-preset' ? renderer : null,
   );
   const Harness = {
     components: { ContentViewer },
+    props: {
+      itemId: { type: String, default: undefined },
+      contentNode: { type: Object, default: null },
+    },
     data: () => ({ mounted: false, lastAnswer: 'none' }),
     computed: {
       cv() {
@@ -151,10 +205,16 @@ async function mountThroughContentViewer(renderer) {
       <span data-testid="answer">{{ lastAnswer }}</span>
       <button data-testid="check" @click="check">check</button>
       <button data-testid="take" @click="take">take</button>
-      <ContentViewer ref="cv" preset="test-preset" />
+      <ContentViewer
+        ref="cv"
+        preset="test-preset"
+        :itemId="itemId"
+        :contentNode="contentNode"
+        @error="err => $emit('error', err)"
+      />
     </div>`,
   };
-  const result = render(Harness);
+  const result = render(Harness, { props });
   // Let the mounted() flag flip and the API-reading computeds settle.
   await nextTick();
   return result;
@@ -183,5 +243,27 @@ describe('ContentViewer public API registration', () => {
     expect(screen.getByTestId('avail')).toHaveTextContent('0');
     await fireEvent.click(screen.getByTestId('check'));
     expect(screen.getByTestId('answer')).toHaveTextContent('null');
+  });
+});
+
+describe('ContentViewer renderer error', () => {
+  const contentNode = () => ({ files: [] });
+  const mountBroken = () =>
+    mountThroughContentViewer(ItemRenderer, { itemId: 'broken', contentNode: contentNode() });
+
+  it('renders the next item once itemId changes', async () => {
+    const { updateProps } = await mountBroken();
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    await updateProps({ itemId: 'ok' });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await fireEvent.click(screen.getByTestId('check'));
+    expect(screen.getByTestId('answer')).toHaveTextContent('{"itemId":"ok"}');
+  });
+
+  it('keeps the error view when only contentNode is replaced', async () => {
+    const { emitted, updateProps } = await mountBroken();
+    await updateProps({ contentNode: contentNode() });
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(emitted().error).toHaveLength(1);
   });
 });

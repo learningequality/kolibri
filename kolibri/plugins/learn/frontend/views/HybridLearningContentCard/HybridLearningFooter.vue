@@ -64,7 +64,7 @@
         :isOpen="isMenuOpen"
         :containFocus="true"
         @click.native.stop
-        @close="isMenuOpen = false"
+        @close="closeMenu"
         @shouldFocusFirstEl="findFirstEl()"
       >
         <template #options>
@@ -204,6 +204,12 @@
       }
     },
     methods: {
+      closeMenu() {
+        this.isMenuOpen = false;
+        this.$nextTick(() => {
+          this.$refs.moreOptionsButton.$el.focus();
+        });
+      },
       findFirstEl() {
         this.$nextTick(() => {
           this.$refs.menu.focusFirstEl();

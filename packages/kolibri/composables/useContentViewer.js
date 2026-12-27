@@ -29,7 +29,8 @@ import { CONTENT_VIEWER_CONTEXT_KEY } from '../components/internal/ContentViewer
  * @property {Function} registerAssessmentApi - Register the assessment renderer's
  * public API (checkAnswer, takeHint, availableHints, totalHints) so the ContentViewer
  * wrapper re-exposes it to consumers via `this.$refs.contentViewer.<member>`
- * @property {Ref} itemData - Raw assessment item payload
+ * @property {Ref} itemData - The host's payload, passed through uninterpreted: Perseus item
+ * JSON, QTI XML, slides, or the HTML5 content's `requestData()` answer, as the viewer reads it
  * @property {Ref<string>} itemId - Identifier of the current assessment item
  * @property {Ref<object>} answerState - Saved learner responses
  * @property {Ref<boolean>} interactive - Allows learner interaction when true

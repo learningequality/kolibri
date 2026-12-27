@@ -156,7 +156,6 @@
 
   .activity-button-text {
     margin: 0;
-    word-break: break-word;
     overflow-wrap: break-word;
   }
 

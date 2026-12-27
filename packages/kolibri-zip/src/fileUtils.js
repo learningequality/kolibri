@@ -3,6 +3,7 @@ import flatten from 'lodash/flatten';
 // Feature detection for lookbehind support
 let supportsLookbehind;
 try {
+  // eslint-disable-next-line es-x/no-regexp-lookbehind-assertions
   new RegExp('(?<!a)b');
   supportsLookbehind = true;
 } catch (e) {
@@ -66,7 +67,11 @@ export class Mapper {
 
 // Matches both url() and @import: url('path'), url(path), @import 'path'
 // Modern version with lookbehind (Safari 16.4+, Chrome 62+, Firefox 78+)
-const cssPathRegexModern = /(?:url\((['"]?)(.*?)(?<!\\)\1\)|@import\s+(['"])(.*?)(?<!\\)\3)/g;
+// Older engines reject a lookbehind literal at parse time, failing the whole bundle.
+const cssPathRegexModern = supportsLookbehind
+  ? // eslint-disable-next-line es-x/no-regexp-lookbehind-assertions
+    new RegExp(String.raw`(?:url\((['"]?)(.*?)(?<!\\)\1\)|@import\s+(['"])(.*?)(?<!\\)\3)`, 'g')
+  : null;
 
 // Legacy version without lookbehind for older browsers
 // Handles: url('...'), url("..."), url(...), @import '...', @import "..."

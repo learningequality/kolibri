@@ -15,6 +15,7 @@ from kolibri.core.auth.models import FacilityUser
 from kolibri.core.auth.models import Membership
 from kolibri.core.auth.test.helpers import DUMMY_PASSWORD
 from kolibri.core.auth.test.helpers import provision_device
+from kolibri.core.test.helpers import lower_sqlite_variable_limit
 
 
 def _session_list_url():
@@ -708,6 +709,44 @@ class AttendanceRecordAPITestCase(APITestCase):
             AttendanceRecord.objects.get(
                 attendance_session=session, user=self.learner2
             ).present
+        )
+
+    def test_bulk_update_of_more_learners_than_variable_limit(self):
+        limit = 40
+        session = self._create_session()
+        learners = [
+            FacilityUser.objects.create(username=f"rec_{i}", facility=self.facility)
+            for i in range(limit + 1)
+        ]
+        for learner in learners:
+            AttendanceRecord.objects.create(
+                attendance_session=session, user=learner, present=False
+            )
+        learners.append(self.learner1)
+        self._login(self.coach)
+
+        lower_sqlite_variable_limit(self, limit)
+        response = self.client.post(
+            _record_bulk_update_url(),
+            {
+                "attendance_session": session.id,
+                "records": [
+                    {"user": learner.id, "present": True} for learner in learners
+                ],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        expected = [(learner.id, True) for learner in learners]
+        self.assertCountEqual(
+            [(record["user"], record["present"]) for record in response.data], expected
+        )
+        self.assertCountEqual(
+            AttendanceRecord.objects.filter(attendance_session=session).values_list(
+                "user_id", "present"
+            ),
+            expected,
         )
 
     def test_bulk_update_moves_session_date_modified_forward(self):

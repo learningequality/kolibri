@@ -6,7 +6,7 @@ import {
 import { localizeUserInput, normalizeUserInput } from 'kolibri-common/utils/numeralNormalization';
 
 const NUMERIC_WIDGET_TYPES = new Set(['numeric-input', 'input-number']);
-// perseus-core 28.2.0's UserInputRegistry widgets with learner-typed numbers
+// perseus-core 42.5.1's UserInputRegistry widgets with learner-typed numbers
 // (free-response is prose); recheck on a Perseus upgrade.
 const TYPED_WIDGET_TYPES = new Set([...NUMERIC_WIDGET_TYPES, 'expression', 'matrix', 'table']);
 const PERCENT = '\\%';

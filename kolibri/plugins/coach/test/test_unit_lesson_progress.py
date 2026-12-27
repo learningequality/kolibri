@@ -5,6 +5,7 @@ from django.urls import reverse
 from django.utils import timezone
 from le_utils.constants import content_kinds
 from le_utils.constants import modalities
+from le_utils.constants.labels import learning_activities
 
 from kolibri.core.auth.models import Classroom
 from kolibri.core.auth.models import Facility
@@ -312,6 +313,30 @@ class UnitLessonProgressResponseShapeTests(UnitLessonProgressTestBase):
         lessons_by_id = {l["id"]: l for l in response.data["lessons"]}
         lesson2 = lessons_by_id[self.lesson2_node.id]
         self.assertEqual(lesson2["content_ids"], [self.resource2a.content_id])
+
+    def test_resource_learning_activities_are_lists(self):
+        ContentNode.objects.filter(id=self.resource1a.id).update(
+            learning_activities=f"{learning_activities.READ},{learning_activities.WATCH}"
+        )
+        ContentNode.objects.filter(id=self.resource1b.id).update(
+            learning_activities=None
+        )
+        response = self.client.get(self.url)
+        lessons_by_id = {l["id"]: l for l in response.data["lessons"]}
+        activities = {
+            r["id"]: r["learning_activities"]
+            for r in lessons_by_id[self.lesson1_node.id]["resources"]
+        }
+        self.assertEqual(
+            activities,
+            {
+                self.resource1a.id: [
+                    learning_activities.READ,
+                    learning_activities.WATCH,
+                ],
+                self.resource1b.id: [],
+            },
+        )
 
     def test_lessons_ordered_by_tree_position(self):
         """Lessons appear in the same order as the content tree (lft order)."""

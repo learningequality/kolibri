@@ -5,6 +5,7 @@ import os
 import tempfile
 import unittest
 from unittest.mock import MagicMock
+from unittest.mock import patch
 
 import wx
 
@@ -82,6 +83,11 @@ class TestScriptMessages(unittest.TestCase):
             self.view.OnScriptMessage(_message_event(json.dumps({"type": "print"})))
         wx.CallAfter.assert_called_once_with(self.view.show_print_dialog)
 
+    def test_print_message_is_logged(self):
+        with self.assertLogs(view.logging, "INFO") as logs:
+            self.view.OnScriptMessage(_message_event(json.dumps({"type": "print"})))
+        self.assertIn("Print requested", "\n".join(logs.output))
+
     def test_download_message_defers_the_save(self):
         payload = {"type": "download", "filename": "logs.csv", "data": "aGk="}
         self.view.OnScriptMessage(_message_event(json.dumps(payload)))
@@ -104,6 +110,19 @@ class TestScriptMessages(unittest.TestCase):
     def test_unknown_message_type_is_ignored(self):
         self.view.OnScriptMessage(_message_event(json.dumps({"type": "nope"})))
         wx.CallAfter.assert_not_called()
+
+
+class TestShowPrintDialog(unittest.TestCase):
+    def test_windows_logs_that_it_opens_the_print_ui(self):
+        instance = _bare_view()
+        with (
+            patch.object(view, "WINDOWS", True),
+            patch.object(view, "webview2_native", create=True) as webview2_native,
+            self.assertLogs(view.logging, "INFO") as logs,
+        ):
+            instance.show_print_dialog()
+        webview2_native.show_print_ui.assert_called_once()
+        self.assertIn("Opening the WebView2 print UI", "\n".join(logs.output))
 
 
 class TestRestoreScript(unittest.TestCase):

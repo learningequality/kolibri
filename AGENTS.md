@@ -13,7 +13,7 @@ uv sync --group dev --all-packages    # Python deps + venv (all workspace member
 pnpm install                          # Node deps
 prek install                          # Required — commits fail without this
 export KOLIBRI_RUN_MODE=dev
-kolibri configure setup               # Database migrations and updates
+kolibri configure setup --settings=kolibri.deployment.default.settings.dev  # Database migrations and updates, under the settings pnpm devserver serves
 ```
 
 Dev server:
@@ -91,7 +91,7 @@ class MyViewSet(ReadOnlyValuesViewset):
     queryset = MyModel.objects.all()
 ```
 
-The model should define a default `ordering` in its `Meta`, or the viewset's `queryset` should set an explicit `order_by()` — response ordering (and pagination) is nondeterministic otherwise.
+The model should define a default `ordering` in its `Meta`, or the viewset's `queryset` should set an explicit `order_by()` — response ordering (and pagination) is nondeterministic otherwise. A queryset that aggregates (`annotate()` with `Count`, `Sum`, etc.) needs the explicit `order_by()`: Django leaves `Meta.ordering` out of any `GROUP BY` query.
 
 Viewset permissions use `KolibriAuthPermissions` from `kolibri.core.auth.permissions`, which delegates object-level checks to the model's declarative permissions (e.g. `RoleBasedPermissions`). It only works for models that participate in Kolibri's auth/permissions system — models without those declarations need a different permission class.
 
@@ -107,11 +107,11 @@ See `docs/backend_architecture/api_patterns.rst`.
     it('renders', () => {
       const TITLE = 'Hello';
       render(MyComponent, { props: { title: TITLE } });
-      expect(screen.getByRole('heading', { name: TITLE })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(TITLE);
     });
   });
   ```
-- **Assertions:** Find elements by role + `name`, `within()` around a role query, or, when no role fits, test id + `toHaveTextContent`. Do NOT assert that a `*ByText` match exists, even inside `within()`; pair every negated `queryByText` with a test where the same query matches — the one place a `*ByText` match may be asserted. → "Assert on specific elements, not text presence" in `docs/frontend_architecture/unit_testing.rst`
+- **Assertions:** Find elements by role + `name` (or another option that singles the element out, such as `level`), `within()` around a role query, or, when no role fits, test id + `toHaveTextContent`. Do NOT assert that a `*ByText` match exists, even inside `within()`; pair every negated `queryByText` with a test where the same query matches — the one place a `*ByText` match may be asserted. → "Assert on specific elements, not text presence" in `docs/frontend_architecture/unit_testing.rst`
 - **TDD:** Write a failing test first, then make it pass. This is especially important for bug fixes — always write a test that reproduces the bug before fixing it.
 
 ### ⚠️ Pre-commit Auto-fixes Files
@@ -139,7 +139,7 @@ kolibri/
 
 ## Key Conventions
 
-**Python:** F-strings preferred. One import per line. `DateTimeTzField` for timestamps (not Django's `DateTimeField`). `UUIDField` from morango for syncable models. Descriptive migration names (no `_auto_`). All imports at file top — inline imports are only permitted to prevent circular imports.
+**Python:** F-strings preferred. One import per line. `DateTimeTzField` for timestamps (not Django's `DateTimeField`). `UUIDField` from morango for syncable models. Descriptive migration names (no `_auto_`). All imports at file top — inline imports are only permitted to prevent circular imports, or to keep an optional extra optional: `django.contrib.postgres` needs psycopg2 (the `postgres` extra), so import it inline or under `try/except ImportError`.
 
 **Vue:** PascalCase filenames. Component `name` must match filename. Use `computed()` for derived values.
 
@@ -153,7 +153,7 @@ kolibri/
 pytest kolibri/path/to/test/                          # Python (directory)
 pytest kolibri/core/auth/test/ -k test_login          # Python (filter by name)
 pnpm test-jest path/to/file.spec.js                   # Frontend (single file)
-pnpm test-jest --testPathPattern learn                # Frontend (filter by pattern)
+pnpm test-jest --testPathPatterns learn               # Frontend (filter by pattern)
 prek run                                              # Lint (staged files)
 prek run --from-ref upstream/develop --to-ref HEAD    # Lint (whole branch, committed)
 prek run --files path/to/File.vue                     # Lint (specific file)

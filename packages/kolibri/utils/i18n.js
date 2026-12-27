@@ -1,4 +1,5 @@
 import has from 'lodash/has';
+import mapValues from 'lodash/mapValues';
 import Vue, { ref } from 'vue';
 import logger from 'kolibri-logging';
 import plugin_data from 'kolibri-plugin-data';
@@ -77,7 +78,10 @@ function $trWrapper(nameSpace, defaultMessages, formatter, messageId, args) {
     defaultMessage: defaultMessageText,
   };
 
-  return formatter(message, args);
+  // intl-messageformat 1.3.0, bundled in vue-intl 3.1.0, renders a falsy bare argument as ''.
+  const values = mapValues(args, value => (value === 0 ? '0' : value));
+
+  return formatter(message, values);
 }
 
 const defaultLocale = defaultLanguage.id;

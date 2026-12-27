@@ -1,6 +1,6 @@
 /* global flushPromises */
 import { ref } from 'vue';
-import { render, screen, fireEvent } from '@testing-library/vue';
+import { render, screen, fireEvent, within } from '@testing-library/vue';
 import LessonResource from 'kolibri-common/apiResources/LessonResource';
 import { coreStrings } from 'kolibri/uiText/commonCoreStrings';
 import * as lessonSummaryActions from '../../../../../../modules/lessonSummary/actions';
@@ -15,7 +15,7 @@ jest.mock('kolibri/composables/useSnackbar', () => ({
 }));
 jest.mock('../../../../../../composables/useResourceSelection');
 
-const { saveAndFinishAction$ } = coreStrings;
+const { saveAndFinishAction$, closeAction$, closeConfirmationTitle$ } = coreStrings;
 
 const LESSON_ID = 'lesson-1';
 const NEW_RESOURCE = {
@@ -59,6 +59,12 @@ function makeStore() {
   };
 }
 
+const ROUTES = [
+  { path: '/', name: PageNames.LESSON_SELECT_RESOURCES_INDEX },
+  { path: '/preview', name: PageNames.LESSON_SELECT_RESOURCES_PREVIEW_SELECTION },
+  { path: '/summary', name: PageNames.LESSON_SUMMARY },
+];
+
 describe('LessonResourceSelection', () => {
   beforeEach(() => {
     useResourceSelection.mockReturnValue({
@@ -89,11 +95,7 @@ describe('LessonResourceSelection', () => {
       LessonResourceSelection,
       {
         store: makeStore(),
-        routes: [
-          { path: '/', name: PageNames.LESSON_SELECT_RESOURCES_INDEX },
-          { path: '/preview', name: PageNames.LESSON_SELECT_RESOURCES_PREVIEW_SELECTION },
-          { path: '/summary', name: PageNames.LESSON_SUMMARY },
-        ],
+        routes: ROUTES,
       },
       (vue, vuexStore) => {
         store = vuexStore;
@@ -105,5 +107,19 @@ describe('LessonResourceSelection', () => {
     await flushPromises();
 
     expect(store.state.lessonSummary.currentLesson.size).toBe(600);
+  });
+
+  it('shows the unsaved-changes confirmation inside the modal panel', async () => {
+    render(LessonResourceSelection, { store: makeStore(), routes: ROUTES });
+    await flushPromises();
+
+    await fireEvent.click(screen.getByRole('button', { name: closeAction$() }));
+
+    const panel = screen
+      .getAllByRole('dialog')
+      .find(dialog => dialog.getAttribute('aria-modal') === 'true');
+    expect(
+      within(panel).getByRole('dialog', { name: closeConfirmationTitle$() }),
+    ).toBeInTheDocument();
   });
 });

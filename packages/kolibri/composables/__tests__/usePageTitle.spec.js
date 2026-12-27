@@ -3,7 +3,6 @@ import { render } from '@testing-library/vue';
 import { error } from 'kolibri/utils/appError';
 import { i18nReady } from 'kolibri/utils/i18n';
 import usePageTitle from '../usePageTitle';
-import metaInfoTracker from '../internal/metaInfoTracker';
 
 let mockIsRtl = false;
 
@@ -195,31 +194,6 @@ describe('usePageTitle', () => {
     error.value = 'boom';
     await nextTick();
     expect(document.title).toBe(tabTitle('Setup'));
-  });
-
-  it('leaves the title to vue-meta while a metaInfo component is mounted', async () => {
-    const title = ref('Lessons');
-    const showLegacy = ref(true);
-    render({
-      components: {
-        Legacy: { mixins: [metaInfoTracker], metaInfo: { title: 'Legacy' }, template: '<div />' },
-        Page: titledPage(title),
-      },
-      setup() {
-        return { showLegacy };
-      },
-      template: '<div><Legacy v-if="showLegacy" /><Page /></div>',
-    });
-    await nextTick();
-    document.title = 'Legacy';
-    title.value = 'Quizzes';
-    await nextTick();
-    expect(document.title).toBe('Legacy');
-
-    showLegacy.value = false;
-    await nextTick();
-    await nextTick();
-    expect(document.title).toBe(tabTitle('Quizzes'));
   });
 
   it('can be imported before i18n is ready', () => {

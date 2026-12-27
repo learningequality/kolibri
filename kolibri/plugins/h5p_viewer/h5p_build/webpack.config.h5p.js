@@ -54,6 +54,16 @@ module.exports = {
             loader: 'css-loader',
             options: { sourceMap: false },
           },
+          {
+            loader: 'postcss-loader',
+            options: {
+              postcssOptions: {
+                // Upstream H5P ships native CSS nesting (h5p-table.css,
+                // h5p-confirmation-dialog.css), which browsers before Chrome 120 drop.
+                plugins: [require('postcss-nested')],
+              },
+            },
+          },
         ],
       },
       {

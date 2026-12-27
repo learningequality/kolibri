@@ -71,9 +71,12 @@
               >
                 <button
                   class="clickable"
-                  :class="{ 'current-question': question.item === questionItem }"
-                  :disabled="question.item === questionItem"
-                  @click="$emit('goToQuestion', section.startQuestionNumber + qIndex)"
+                  :class="{ 'current-question': isCurrentQuestion(section, qIndex) }"
+                  :aria-current="isCurrentQuestion(section, qIndex) ? 'step' : null"
+                  @click="
+                    !isCurrentQuestion(section, qIndex) &&
+                      $emit('goToQuestion', section.startQuestionNumber + qIndex)
+                  "
                 >
                   <KIcon
                     v-if="question.missing"
@@ -246,6 +249,9 @@
       itemRef(item) {
         return `answer-history-item-${item}`;
       },
+      isCurrentQuestion(section, qIndex) {
+        return section.startQuestionNumber + qIndex === this.questionNumber;
+      },
       questionText(num) {
         return this.questionNumberLabel$({ questionNumber: num });
       },
@@ -286,10 +292,10 @@
     text-align: left;
     cursor: pointer;
     user-select: none;
+    outline-offset: -2px;
     background-color: var(--tokens-surface);
     border: 0;
     border-radius: 4px;
-    outline-offset: -2px;
     transition: background-color $core-time;
 
     &:hover {

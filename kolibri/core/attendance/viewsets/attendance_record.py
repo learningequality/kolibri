@@ -67,7 +67,7 @@ class BulkUpdateSerializer(Serializer):
         user_ids = {r["user"] for r in records}
         existing_ids = set(
             FacilityUser.objects.filter(
-                id__in=user_ids, dataset_id=data["attendance_session"].dataset_id
+                id__inline_in=user_ids, dataset_id=data["attendance_session"].dataset_id
             ).values_list("id", flat=True)
         )
         missing = user_ids - existing_ids
@@ -106,7 +106,7 @@ class AttendanceRecordViewSet(ReadOnlyValuesViewset):
             existing = {
                 str(uid)
                 for uid in AttendanceRecord.objects.filter(
-                    attendance_session=session, user_id__in=user_ids
+                    attendance_session=session, user_id__inline_in=user_ids
                 ).values_list("user_id", flat=True)
             }
             for present_val in (True, False):
@@ -117,7 +117,7 @@ class AttendanceRecordViewSet(ReadOnlyValuesViewset):
                 ]
                 if batch_user_ids:
                     AttendanceRecord.objects.filter(
-                        attendance_session=session, user_id__in=batch_user_ids
+                        attendance_session=session, user_id__inline_in=batch_user_ids
                     ).update(present=present_val)
             records_to_create = []
             for user_id, present in user_to_present.items():
@@ -136,6 +136,6 @@ class AttendanceRecordViewSet(ReadOnlyValuesViewset):
                 AttendanceRecord.objects.bulk_create(records_to_create)
             session.save()
         all_records = AttendanceRecord.objects.filter(
-            attendance_session=session, user_id__in=user_ids
+            attendance_session=session, user_id__inline_in=user_ids
         )
         return Response(self.serialize(all_records))

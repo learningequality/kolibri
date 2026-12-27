@@ -1,4 +1,4 @@
-import { h, ref, onErrorCaptured, provide, computed, unref } from 'vue';
+import { h, ref, onErrorCaptured, provide, computed, unref, watch } from 'vue';
 import logger from 'kolibri-logging';
 import heartbeat from 'kolibri/heartbeat';
 import kolibri from 'kolibri';
@@ -108,7 +108,6 @@ const interactionEvents = [
   'updateProgress',
   'updateContentState',
   'startTracking',
-  'navigateTo',
   'finished',
 ];
 
@@ -226,6 +225,13 @@ export default {
   },
   setup(props, context) {
     const error = ref(null);
+
+    watch(
+      () => props.itemId,
+      () => {
+        error.value = null;
+      },
+    );
 
     // Generate unique viewer ID for this instance
     const viewerId = `content-viewer-${++viewerIdCounter}`;

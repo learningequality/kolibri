@@ -7,6 +7,7 @@ from kolibri.core.auth.models import FacilityUser
 from kolibri.core.auth.permissions import KolibriAuthPermissions
 from kolibri.core.content.models import ContentNode
 from kolibri.core.courses.models import CourseSession
+from kolibri.core.serializers import split_text
 
 from .class_summary import fetch_notification_maps
 from .class_summary import get_content_log_values
@@ -80,7 +81,14 @@ class UnitLessonProgressViewSet(viewsets.ViewSet):
                 available=True,
             )
             .order_by("lft")
-            .values("parent_id", "id", "content_id", "title", "kind")
+            .values(
+                "parent_id",
+                "id",
+                "content_id",
+                "title",
+                "kind",
+                "learning_activities",
+            )
         )
 
         lesson_content_ids = {}
@@ -95,6 +103,7 @@ class UnitLessonProgressViewSet(viewsets.ViewSet):
                     "content_id": row["content_id"],
                     "title": row["title"],
                     "kind": row["kind"],
+                    "learning_activities": split_text(row["learning_activities"]),
                 }
             )
             content_id_to_node_ids.setdefault(row["content_id"], []).append(row["id"])

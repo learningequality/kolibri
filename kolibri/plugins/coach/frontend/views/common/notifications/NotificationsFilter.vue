@@ -22,17 +22,32 @@
 
 <script>
 
-  import { ContentNodeKinds } from 'kolibri/constants';
+  import { ContentNodeKinds, LearningActivities } from 'kolibri/constants';
   import commonCoreStrings from 'kolibri/uiText/commonCoreStrings';
+  import useLearningActivities from 'kolibri-common/composables/useLearningActivities';
   import {
     NotificationEvents,
     NotificationObjects,
   } from '../../../constants/notificationsConstants';
   import commonCoach from '../../common';
 
+  const ACTIVITY_OPTIONS = [
+    LearningActivities.WATCH,
+    LearningActivities.READ,
+    LearningActivities.PRACTICE,
+    LearningActivities.REFLECT,
+    LearningActivities.LISTEN,
+    LearningActivities.CREATE,
+    LearningActivities.EXPLORE,
+  ];
+
   export default {
     name: 'NotificationsFilter',
     mixins: [commonCoach, commonCoreStrings],
+    setup() {
+      const { getLearningActivityLabel } = useLearningActivities();
+      return { getLearningActivityLabel };
+    },
     props: {
       enabledFilters: {
         type: Object,
@@ -85,31 +100,11 @@
             value: 'quiz',
             disabled: this.resourceIsDisabled(NotificationObjects.QUIZ),
           },
-          {
-            label: this.$tr('exercisesLabel'),
-            value: ContentNodeKinds.EXERCISE,
-            disabled: this.resourceIsDisabled(ContentNodeKinds.EXERCISE),
-          },
-          {
-            label: this.$tr('videosLabel'),
-            value: ContentNodeKinds.VIDEO,
-            disabled: this.resourceIsDisabled(ContentNodeKinds.VIDEO),
-          },
-          {
-            label: this.$tr('audioLabel'),
-            value: ContentNodeKinds.AUDIO,
-            disabled: this.resourceIsDisabled(ContentNodeKinds.AUDIO),
-          },
-          {
-            label: this.$tr('documentsLabel'),
-            value: ContentNodeKinds.DOCUMENT,
-            disabled: this.resourceIsDisabled(ContentNodeKinds.DOCUMENT),
-          },
-          {
-            label: this.$tr('appsLabel'),
-            value: ContentNodeKinds.HTML5,
-            disabled: this.resourceIsDisabled(ContentNodeKinds.HTML5),
-          },
+          ...ACTIVITY_OPTIONS.map(activity => ({
+            label: this.getLearningActivityLabel(activity),
+            value: activity,
+            disabled: this.resourceIsDisabled(activity),
+          })),
         ];
       },
     },
@@ -126,22 +121,6 @@
       },
     },
     $trs: {
-      appsLabel: {
-        message: 'Apps',
-        context: 'Type of resource material.',
-      },
-      audioLabel: {
-        message: 'Audio',
-        context: 'Type of resource material.',
-      },
-      documentsLabel: {
-        message: 'Documents',
-        context: 'Type of resource material.',
-      },
-      exercisesLabel: {
-        message: 'Exercises',
-        context: 'Type of resource material.',
-      },
       progressTypeLabel: {
         message: 'Progress type',
         context: 'Filter where coach can check learner progress based on different statuses.',
@@ -150,10 +129,6 @@
         message: 'Resource type',
         context:
           'Coaches can filter learner activity by the type of resources they are working on.',
-      },
-      videosLabel: {
-        message: 'Videos',
-        context: 'Type of resource material.',
       },
     },
   };

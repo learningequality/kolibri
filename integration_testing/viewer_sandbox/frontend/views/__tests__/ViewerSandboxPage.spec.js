@@ -401,24 +401,21 @@ describe('Viewer sandbox', () => {
   it('exposes response editors for exactly the widgets perseus_viewer scores', async () => {
     await openFixture();
     const item = JSON.parse(fixture.item);
+    const graded = 'dropdown 2';
     const ungraded = 'dropdown 1';
     const program = 'python-program 1';
-    item.question.widgets[ungraded] = {
-      type: 'dropdown',
-      graded: false,
-      options: { choices: [{ content: 'A', correct: true }] },
-    };
+    const options = { choices: [{ content: 'A', correct: true }] };
+    item.question.widgets[graded] = { type: 'dropdown', options };
+    item.question.widgets[ungraded] = { type: 'dropdown', graded: false, options };
     item.question.widgets[program] = { type: 'python-program', options: { programID: '1' } };
-    item.question.content += `\n\n[[☃ ${ungraded}]] [[☃ ${program}]]`;
+    item.question.content += `\n\n[[☃ ${graded}]] [[☃ ${ungraded}]] [[☃ ${program}]]`;
     await fireEvent.update(
       screen.getByRole('textbox', { name: labels.source }),
       JSON.stringify(item),
     );
+    expect(screen.getByRole('textbox', { name: graded })).toBeEnabled();
     expect(screen.queryByRole('textbox', { name: ungraded })).not.toBeInTheDocument();
-    const programEditor = screen.getByRole('textbox', { name: program });
-    expect(programEditor).toBeEnabled();
-    await fireEvent.update(programEditor, '{');
-    expect(programEditor).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.queryByRole('textbox', { name: program })).not.toBeInTheDocument();
   });
 
   it('rejects a malformed dropdown answer', async () => {

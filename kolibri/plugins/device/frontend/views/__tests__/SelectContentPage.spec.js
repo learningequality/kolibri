@@ -12,11 +12,14 @@ import ChannelContentsSummary from '../SelectContentPage/ChannelContentsSummary'
 import ContentTreeViewer from '../SelectContentPage/ContentTreeViewer';
 import NewChannelVersionBanner from '../ManageContentPage/NewChannelVersionBanner';
 import SelectionBottomBar from '../ManageContentPage/SelectionBottomBar';
+import ContentWizardUiAlert from '../SelectContentPage/ContentWizardUiAlert';
+import { ContentWizardErrors } from '../../constants';
 import router from './testRouter';
 
 const summaryTr = createTranslator('ChannelContentsSummary', ChannelContentsSummary.$trs);
 const bannerTr = createTranslator('NewChannelVersionBanner', NewChannelVersionBanner.$trs);
 const treeViewerTr = createTranslator('ContentTreeViewer', ContentTreeViewer.$trs);
+const alertTr = createTranslator('ContentWizardUiAlert', ContentWizardUiAlert.$trs);
 const bottomBarTr = createTranslator('SelectionBottomBar', SelectionBottomBar.$trs);
 
 function renderComponent(options) {
@@ -118,6 +121,17 @@ describe('SelectContentPage', () => {
     expect(
       screen.queryByText(bannerTr.$tr('versionAvailable', { version })),
     ).not.toBeInTheDocument();
+  });
+
+  it('names the metadata download when it fails', () => {
+    store.commit(
+      'manageContent/wizard/SET_WIZARD_STATUS',
+      ContentWizardErrors.CHANNEL_METADATA_DOWNLOAD_ERROR,
+    );
+    renderComponent({ store });
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      alertTr.$tr('channelMetadataDownloadError'),
+    );
   });
 
   describe('draft channel (installed version = 0)', () => {

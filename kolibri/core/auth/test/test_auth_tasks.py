@@ -1,4 +1,5 @@
 import datetime
+import json
 import os
 from unittest.mock import Mock
 from unittest.mock import patch
@@ -57,6 +58,7 @@ from kolibri.core.tasks.exceptions import JobRunning
 from kolibri.core.tasks.job import Job
 from kolibri.core.tasks.job import State
 from kolibri.core.tasks.main import job_storage
+from kolibri.core.tasks.models import Job as ORMJob
 
 from .helpers import clear_process_cache
 from .helpers import create_superuser
@@ -93,6 +95,36 @@ class dummy_orm_job_data:
     max_retries = 3
     last_finished_state = None
     last_finished_time = None
+
+
+def fake_orm_job(**kwargs):
+    data = fake_job_defaults.copy()
+    data.update(kwargs)
+    saved = {
+        "facility_id": data["facility_id"],
+        "exception": data["exception"],
+        "traceback": data["traceback"],
+        "progress": data["percentage_progress"],
+        "total_progress": 0,
+        "cancellable": data["cancellable"],
+        "extra_metadata": data["extra_metadata"],
+        "args": list(data["args"]),
+        "kwargs": data["kwargs"],
+    }
+    return Mock(
+        spec=ORMJob,
+        id=data["job_id"],
+        func=data["func"],
+        state=data["state"],
+        saved_job=json.dumps(saved),
+        scheduled_time=dummy_orm_job_data.scheduled_time,
+        repeat=dummy_orm_job_data.repeat,
+        interval=dummy_orm_job_data.interval,
+        retry_interval=dummy_orm_job_data.retry_interval,
+        max_retries=dummy_orm_job_data.max_retries,
+        last_finished_state=dummy_orm_job_data.last_finished_state,
+        last_finished_time=dummy_orm_job_data.last_finished_time,
+    )
 
 
 @patch("kolibri.core.tasks.viewsets.tasks.job_storage")
@@ -142,7 +174,7 @@ class FacilityTasksAPITestCase(APITestCase):
         self.assertEqual(extra, response.data.get("extra_metadata"))
 
     def test_list_unprovisioned(self, mock_job_storage):
-        mock_job_storage.get_all_jobs.return_value = []
+        mock_job_storage.filter_orm_jobs.return_value = []
         response = self.client.get(reverse("kolibri:core:task-list"), format="json")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data, [])
@@ -160,8 +192,7 @@ class FacilityTasksAPITestCase(APITestCase):
             "cancellable": False,
             "extra_metadata": {"this_is_extra": True},
         }
-        mock_job_storage.get_job.return_value = fake_job(**fake_job_data)
-        mock_job_storage.get_orm_job.return_value = dummy_orm_job_data
+        mock_job_storage.get_orm_job.return_value = fake_orm_job(**fake_job_data)
 
         response = self.client.post(
             reverse("kolibri:core:task-list"),
@@ -199,8 +230,7 @@ class FacilityTasksAPITestCase(APITestCase):
             "cancellable": False,
             "extra_metadata": {"this_is_extra": True},
         }
-        mock_job_storage.get_job.return_value = fake_job(**fake_job_data)
-        mock_job_storage.get_orm_job.return_value = dummy_orm_job_data
+        mock_job_storage.get_orm_job.return_value = fake_orm_job(**fake_job_data)
 
         response = self.client.post(
             reverse("kolibri:core:task-list"),
@@ -271,8 +301,7 @@ class FacilityTasksAPITestCase(APITestCase):
             "extra_metadata": {"this_is_extra": True},
         }
         fake_job_data["extra_metadata"].update(extra_metadata)
-        mock_job_storage.get_job.return_value = fake_job(**fake_job_data)
-        mock_job_storage.get_orm_job.return_value = dummy_orm_job_data
+        mock_job_storage.get_orm_job.return_value = fake_orm_job(**fake_job_data)
 
         req_data = {
             "facility": self.facility.id,
@@ -334,8 +363,7 @@ class FacilityTasksAPITestCase(APITestCase):
             "extra_metadata": {"this_is_extra": True},
         }
         fake_job_data["extra_metadata"].update(extra_metadata)
-        mock_job_storage.get_job.return_value = fake_job(**fake_job_data)
-        mock_job_storage.get_orm_job.return_value = dummy_orm_job_data
+        mock_job_storage.get_orm_job.return_value = fake_orm_job(**fake_job_data)
 
         req_data = {
             "facility": self.facility.id,
@@ -381,8 +409,7 @@ class FacilityTasksAPITestCase(APITestCase):
             "extra_metadata": {"this_is_extra": True},
         }
         fake_job_data["extra_metadata"].update(extra_metadata)
-        mock_job_storage.get_job.return_value = fake_job(**fake_job_data)
-        mock_job_storage.get_orm_job.return_value = dummy_orm_job_data
+        mock_job_storage.get_orm_job.return_value = fake_orm_job(**fake_job_data)
 
         response = self.client.post(
             reverse("kolibri:core:task-list"),

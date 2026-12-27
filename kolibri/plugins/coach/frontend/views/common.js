@@ -229,7 +229,6 @@ export default {
     missingResourceObj(dummyId) {
       return {
         node_id: dummyId,
-        kind: 'warning',
         title: coreStrings.$tr('resourceNotFoundOnDevice'),
         missing: true,
       };

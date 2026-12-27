@@ -66,7 +66,7 @@
           @stopTracking="stopTracking"
           @updateProgress="updateProgress"
           @updateContentState="updateContentState"
-          @error="err => $emit('error', err)"
+          @error="handleRendererError"
         />
       </div>
 
@@ -448,6 +448,10 @@
         this.itemError = true;
         this.complete = true;
         this.updateAttempt();
+      },
+      handleRendererError(err) {
+        this.handleItemError();
+        this.$emit('error', err);
       },
       updateInteraction(...args) {
         this.$emit('updateInteraction', ...args);

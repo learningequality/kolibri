@@ -1,3 +1,4 @@
+import { ref } from 'vue';
 import { shallowMount, createLocalVue } from '@vue/test-utils';
 import { render, screen } from '@testing-library/vue';
 import flushPromises from 'flush-promises';
@@ -22,6 +23,7 @@ jest.mock('kolibri-common/apiResources/ContentNodeResource');
 jest.mock('../../composables/useDownloadRequests');
 jest.mock('kolibri-common/composables/useChannels');
 jest.mock('../../composables/useCoreLearn');
+jest.mock('../../composables/currentDeviceData');
 jest.mock('../../composables/useDevices');
 jest.mock('vue-router/composables', () => ({
   useRoute: jest.fn(() => ({ params: {}, query: {}, name: null })),
@@ -119,14 +121,14 @@ describe('TopicsContentPage', () => {
     // reset back to defaults
     useChannels.mockImplementation(() =>
       useChannelsMock({
-        channelsMap: {
+        channelsMap: ref({
           [CHANNEL_ID]: {
             id: CHANNEL_ID,
             name: 'test channel',
             root: 'test root',
             thumbnail: 'test thumbnail',
           },
-        },
+        }),
       }),
     );
   });

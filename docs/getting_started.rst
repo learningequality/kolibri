@@ -71,7 +71,7 @@ Python and uv
 
 Kolibri uses `uv <https://docs.astral.sh/uv/>`__ to manage Python versions and virtual environments. Install uv following the `official installation guide <https://docs.astral.sh/uv/getting-started/installation/>`__.
 
-uv will automatically install the correct Python version when you set up the project — you do not need to install Python separately or use pyenv.
+Kolibri requires Python 3.10 or later. uv will automatically install the correct Python version when you set up the project — you do not need to install Python separately or use pyenv.
 
 .. note::
   Direct development on Windows is not supported. If you're using a Windows machine, please set up your development environment using WSL (Windows Subsystem for Linux).
@@ -473,7 +473,7 @@ You can run tests for a specific Python version using:
 
 .. code-block:: bash
 
-  uv run --python 3.9 pytest   # Runs tests with Python 3.9
+  uv run --python 3.10 pytest   # Runs tests with Python 3.10
 
 CI runs tests across all supported Python versions automatically.
 

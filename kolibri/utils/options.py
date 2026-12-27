@@ -69,7 +69,9 @@ def calculate_thread_pool():
     MAX_POOL = 150
 
     pool_size = MIN_POOL
-    if psutil:
+    if sys.platform.startswith("darwin"):  # Considering MacOS has at least 4 Gb of RAM
+        pool_size = MAX_POOL
+    elif psutil:
         MIN_MEM = 2
         MAX_MEM = 6
         total_memory = psutil.virtual_memory().total / pow(10, 9)  # in GB
@@ -82,10 +84,6 @@ def calculate_thread_pool():
             )
         elif total_memory >= MAX_MEM:
             pool_size = MAX_POOL
-    elif sys.platform.startswith(
-        "darwin"
-    ):  # Considering MacOS has at least 4 Gb of RAM
-        pool_size = MAX_POOL
 
     # ensure (number of threads) x (open file descriptors) < (fd limit)
     max_threads = (get_fd_limit() - MIN_RESERVED_FD) // FD_PER_THREAD

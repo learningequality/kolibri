@@ -1,11 +1,14 @@
+from django.db import transaction
 from rest_framework import serializers
 from rest_framework.exceptions import AuthenticationFailed
 from rest_framework.exceptions import NotFound
 
 from kolibri.core import error_constants
 from kolibri.core.auth.backends import FACILITY_CREDENTIAL_KEY
+from kolibri.core.auth.constants.collection_kinds import ADHOCLEARNERSGROUP
 from kolibri.core.auth.constants.demographics import NOT_SPECIFIED
 from kolibri.core.auth.models import AdHocGroup
+from kolibri.core.auth.models import FacilityUser
 from kolibri.core.auth.models import Membership
 from kolibri.core.auth.utils.bulk_create import _prepare_for_bulk_create
 from kolibri.core.discovery.utils.network.client import NetworkClient
@@ -16,21 +19,89 @@ from kolibri.core.serializers import sanitize_remote_list
 from kolibri.core.utils.urls import reverse_path
 
 
-def bulk_create_adhoc_group_memberships(adhoc_group, learners):
-    distinct_learners = {learner.id: learner for learner in learners}.values()
-    memberships = [
+def _derived_adhoc_group(item):
+    return AdHocGroup(
+        name="Ad hoc",
+        parent_id=item.collection_id,
+        dataset_id=item.dataset_id,
+        _morango_source_id=item.id,
+    )
+
+
+def _set_memberships(adhoc_group, learners):
+    learners_by_id = {learner.id: learner for learner in learners}
+    memberships = Membership.objects.filter(collection=adhoc_group)
+    current_ids = set(memberships.values_list("user_id", flat=True))
+    stale_ids = current_ids - learners_by_id.keys()
+    if stale_ids:
+        memberships.filter(user_id__inline_in=stale_ids).delete()
+    new_memberships = [
         Membership(user=learner, collection=adhoc_group)
-        for learner in distinct_learners
+        for learner_id, learner in learners_by_id.items()
+        if learner_id not in current_ids
     ]
-    for membership in memberships:
+    for membership in new_memberships:
         _prepare_for_bulk_create(membership)
-    Membership.objects.bulk_create(memberships)
+    Membership.objects.bulk_create(new_memberships)
 
 
-def create_adhoc_group_for_learners(classroom, learners):
-    adhoc_group = AdHocGroup.objects.create(name="Ad hoc", parent=classroom)
-    bulk_create_adhoc_group_memberships(adhoc_group, learners)
-    return adhoc_group
+def set_adhoc_learners(item, learners, assignment_model, parent_field, assigned_by):
+    """
+    :param parent_field: the assignment model's foreign key to the item, e.g. ``"exam"``
+    :param assigned_by: when ``None``, an item that needs a new ad hoc assignment is
+        left as it is
+    """
+    with transaction.atomic():
+        groups = list(
+            AdHocGroup.objects.filter(
+                id__in=assignment_model.objects.filter(**{parent_field: item}).values(
+                    "collection_id"
+                )
+            )
+        )
+        if not learners:
+            for group in groups:
+                group.delete()
+            return
+        if len(groups) == 1:
+            _set_memberships(groups[0], learners)
+            return
+        derived_group = _derived_adhoc_group(item)
+        derived_id = derived_group.calculate_uuid()
+        kept = next((group for group in groups if group.id == derived_id), None)
+        if kept is None:
+            if assigned_by is None:
+                return
+            kept = derived_group
+            kept.save()
+            assignment_model.objects.create(
+                **{parent_field: item},
+                collection=kept,
+                assigned_by=assigned_by,
+            )
+        _set_memberships(kept, learners)
+        for group in groups:
+            if group.id != derived_id:
+                group.delete()
+
+
+def merge_adhoc_groups(item, assignment_model, parent_field):
+    assignments = assignment_model.objects.filter(
+        **{parent_field: item}, collection__kind=ADHOCLEARNERSGROUP
+    )
+    authored = (
+        assignments.exclude(assigned_by=None).select_related("assigned_by").first()
+    )
+    learners = FacilityUser.all_objects.filter(
+        memberships__collection_id__in=assignments.values("collection_id")
+    )
+    set_adhoc_learners(
+        item,
+        list(learners),
+        assignment_model,
+        parent_field,
+        authored.assigned_by if authored else None,
+    )
 
 
 class _RemoteFacilityUserSerializer(serializers.Serializer):

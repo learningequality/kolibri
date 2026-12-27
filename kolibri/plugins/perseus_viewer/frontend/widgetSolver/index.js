@@ -18,7 +18,6 @@ import table from './table';
 
 const widgetSolvers = {
   categorizer,
-  'deprecated-standin': () => ({}),
   dropdown,
   expression,
   grapher,

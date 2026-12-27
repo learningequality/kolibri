@@ -135,6 +135,7 @@
         if (intersectionObserver) {
           intersectionObserver.disconnect();
         }
+        // eslint-disable-next-line compat/compat
         intersectionObserver = new IntersectionObserver(
           entries => {
             isIntersecting.value = entries[0].isIntersecting;

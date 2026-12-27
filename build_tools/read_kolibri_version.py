@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.6"
+# requires-python = ">=3.10"
 # dependencies = []
 # ///
 """Print the Kolibri version from ``kolibri/_version.py`` -- the setuptools-scm

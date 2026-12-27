@@ -15,5 +15,5 @@ MESSAGES = {
     NO_FACILITY: _(
         "No default facility exists. Make sure to set up a facility on the device before running this command"
     ),
-    FILE_WRITE_ERROR: _("Error trying to write csv file: {}"),
+    FILE_WRITE_ERROR: _("Error trying to write csv file"),
 }

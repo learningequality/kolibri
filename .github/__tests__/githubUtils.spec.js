@@ -3,6 +3,7 @@
 
 const {
   findPrByHeadSha,
+  generateAssetComment,
   validateNpmVersionData,
   renderNpmVersionMarkdown,
 } = require('../githubUtils.js');
@@ -173,5 +174,31 @@ describe('renderNpmVersionMarkdown', () => {
     expect(result).toContain('my-lib');
     expect(result).toContain('WARNING');
     expect(result).toContain('other-pkg');
+  });
+});
+
+describe('generateAssetComment', () => {
+  function makeArgs(artifacts) {
+    const github = {
+      rest: { actions: { listWorkflowRunArtifacts: { endpoint: { merge: jest.fn() } } } },
+      paginate: jest.fn().mockResolvedValue(artifacts),
+    };
+    const context = {
+      repo: { owner: 'learningequality', repo: 'kolibri' },
+      payload: {
+        workflow_run: { id: 1, html_url: 'https://example.org/run', check_suite_id: 7 },
+        repository: { html_url: 'https://github.com/learningequality/kolibri' },
+      },
+    };
+    return [github, context];
+  }
+
+  it('links the unzipped browser smoke test screenshot', async () => {
+    const text = await generateAssetComment(
+      ...makeArgs([{ id: 42, name: 'smoke_test_screenshot.png', expired: false }]),
+    );
+    expect(text).toContain(
+      '[Download screenshot](https://github.com/learningequality/kolibri/suites/7/artifacts/42)',
+    );
   });
 });

@@ -16,6 +16,7 @@ from kolibri.core.auth.models import Classroom
 from kolibri.core.auth.models import Facility
 from kolibri.core.auth.models import FacilityUser
 from kolibri.core.auth.models import LearnerGroup
+from kolibri.core.auth.test.helpers import AdHocLearnersAPITestMixin
 from kolibri.core.auth.test.helpers import create_collections_outside_classroom
 from kolibri.core.auth.test.helpers import create_superuser
 from kolibri.core.auth.test.helpers import KolibriAPITestCase as APITestCase
@@ -29,6 +30,7 @@ from kolibri.core.logger.utils.pre_post_test import get_synthetic_content_id
 from kolibri.core.notifications.models import LearnerProgressNotification
 from kolibri.core.notifications.models import NotificationEventType
 from kolibri.core.notifications.models import NotificationObjectType
+from kolibri.core.test.helpers import lower_sqlite_variable_limit
 
 from .. import models
 from ..models import TestType
@@ -42,8 +44,41 @@ def raise_integrity_error(sender, **kwargs):
     raise IntegrityError
 
 
-class CourseSessionAPITestCase(APITestCase):
+class CourseSessionAPITestCase(AdHocLearnersAPITestMixin, APITestCase):
     databases = "__all__"
+    assignment_model = models.CourseSessionAssignment
+    parent_field = "course_session"
+    detail_url_name = "kolibri:core:coursesession-detail"
+
+    @property
+    def adhoc_item(self):
+        return self.courseSession
+
+    def post_item_for_learners(self, *learners):
+        response = self.client.post(
+            reverse("kolibri:core:coursesession-list"),
+            {
+                "active": True,
+                "collection": self.classroom.id,
+                "course": self.course.id,
+                "learner_ids": [learner.id for learner in learners],
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        return response.data["id"]
+
+    def test_update_assignments_keeps_every_adhoc_assignment(self):
+        learner_a, learner_b = self.create_classroom_learners("a", "b")
+        groups = [
+            self.assign_adhoc_group(learner_a),
+            self.assign_adhoc_group(learner_b),
+        ]
+        self.patch_item(self.courseSession.id, {"assignments": []})
+        self.assertCountEqual(
+            self.adhoc_group_ids(self.courseSession.id),
+            [group.id for group in groups],
+        )
 
     @classmethod
     def setUpTestData(cls):
@@ -1288,6 +1323,31 @@ class CourseSessionProgressAPITestCase(APITestCase):
         self.assertEqual(progress["started"], 1)
         self.assertEqual(progress["notStarted"], 0)
         self.assertEqual(progress["total"], 2)
+
+    def test_active_test_progress_with_more_learners_than_variable_limit(self):
+        limit = 40
+        for i in range(limit - 1):
+            self.classroom.add_member(
+                FacilityUser.objects.create(username=f"l{i}", facility=self.facility)
+            )
+        self._create_test_assignment(TestType.Pre, closed=False)
+        synthetic_cid = get_synthetic_content_id(
+            str(self.course_session.id), str(self.unit.id), TestType.Pre
+        )
+        self._make_learner_log(self.learner1, synthetic_cid, True)
+
+        lower_sqlite_variable_limit(self, limit)
+        data = self._get_session_data()
+
+        self.assertEqual(
+            data["test_learner_progress"],
+            {
+                "completed": 1,
+                "started": 0,
+                "notStarted": limit,
+                "total": limit + 1,
+            },
+        )
 
     def test_log_without_pre_post_test_criterion_not_counted(self):
         self._create_test_assignment(TestType.Pre, closed=False)

@@ -171,6 +171,19 @@ function nextRunMsg(task) {
     : getTaskString('syncNextRunLabel', { relativeTime });
 }
 
+export function currentSyncState(task) {
+  if (taskIsFinished(task)) {
+    return undefined;
+  }
+  // extra_metadata carries over between runs, so a run that has not reported a
+  // step yet still holds the previous run's sync_state.
+  const syncState = task.extra_metadata.sync_state;
+  if (describesOwnRun(task) && FINISHED_SYNC_STATES.includes(syncState)) {
+    return SyncTaskStatuses.PENDING;
+  }
+  return syncState;
+}
+
 // Consolidates logic on how Sync-Facility Tasks should be displayed
 export function syncFacilityTaskDisplayInfo(task) {
   let statusMsg;
@@ -197,13 +210,7 @@ export function syncFacilityTaskDisplayInfo(task) {
       task.extra_metadata.device_id,
     );
   }
-  // extra_metadata carries over between runs, so a run that has not reported a
-  // step yet still holds the previous run's sync_state.
-  const startingNewRun = describesOwnRun(task) && !FINISHED_STATUSES.includes(task.status);
-  const syncState =
-    startingNewRun && FINISHED_SYNC_STATES.includes(task.extra_metadata.sync_state)
-      ? SyncTaskStatuses.PENDING
-      : task.extra_metadata.sync_state;
+  const syncState = currentSyncState(task);
   const syncStep = syncTaskStatusToStepMap[syncState];
   const statusDescription =
     syncStatusToDescriptionMap[syncState] ||
@@ -221,8 +228,11 @@ export function syncFacilityTaskDisplayInfo(task) {
       description: statusDescription(),
     });
   } else {
-    if (task.type === TaskTypes.SYNCLOD && status === TaskStatuses.FAILED)
-      statusMsg = `${statusDescription()}: ${task.exception}`;
+    if (task.type === TaskTypes.IMPORTLODUSER && status === TaskStatuses.FAILED)
+      statusMsg = coreString('labelColonThenDetails', {
+        label: statusDescription(),
+        details: task.exception,
+      });
     else statusMsg = statusDescription();
   }
 

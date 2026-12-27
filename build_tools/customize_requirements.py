@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.6"
+# requires-python = ">=3.10"
 # dependencies = ["requests==2.27.1"]
 # ///
 """

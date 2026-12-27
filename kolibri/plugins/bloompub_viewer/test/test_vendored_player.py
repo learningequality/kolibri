@@ -4,7 +4,9 @@ import re
 
 from django.test import SimpleTestCase
 
-from kolibri.core.content.zip_wsgi import INITIALIZE_SANDBOX_FROM_IFRAME
+from kolibri.utils.kolibri_whitenoise.html_injection import (
+    INITIALIZE_SANDBOX_FROM_IFRAME,
+)
 
 PLUGIN_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 

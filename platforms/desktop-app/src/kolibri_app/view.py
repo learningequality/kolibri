@@ -214,8 +214,8 @@ class KolibriView(object):
         self.webview.Bind(html2.EVT_WEBVIEW_NAVIGATING, self.OnBeforeLoad)
         self.webview.Bind(html2.EVT_WEBVIEW_LOADED, self.OnLoadComplete)
         self.webview.Bind(html2.EVT_WEBVIEW_TITLE_CHANGED, self.OnTitleChanged)
-        # wx 3.2 backends cancel target="_blank" and window.open() navigations
-        # after sending this event.
+        # wx 3.3 backends open a child WebView for target="_blank" and
+        # window.open() unless the handler vetoes this event.
         self.webview.Bind(html2.EVT_WEBVIEW_NEWWINDOW, self.OnNewWindow)
 
         self._print_pending = False
@@ -402,10 +402,15 @@ class KolibriView(object):
             event.Skip()
 
     def OnBeforeLoad(self, event):
+        # wxWidgets 3.3's Edge backend raises this event for sub-frames, which
+        # 3.2's did not; the WebKit backend always has.
+        if WINDOWS and not event.IsTargetMainFrame():
+            return
         if not self.app.should_load_url(event.URL):
             event.Veto()
 
     def OnNewWindow(self, event):
+        event.Veto()
         url = event.GetURL()
         if url.startswith("http"):
             webbrowser.open(url)
@@ -419,6 +424,7 @@ class KolibriView(object):
             logging.warning(f"Unparseable {BRIDGE_NAME} message: {raw!r}")
             return
         if message_type == BRIDGE_MSG_PRINT:
+            logging.info("Print requested")
             # Defer so we leave the WebView2 message callback before re-entering
             # the COM object. Coalesce rapid-fire calls (e.g. JS in a loop) so
             # we only enqueue one dialog.
@@ -460,6 +466,7 @@ class KolibriView(object):
     def show_print_dialog(self):
         self._print_pending = False
         if WINDOWS:
+            logging.info("Opening the WebView2 print UI")
             try:
                 webview2_native.show_print_ui(
                     self.webview.GetNativeBackend(),

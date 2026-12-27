@@ -263,7 +263,7 @@ A ``*ByText`` query matches anywhere in the DOM, so asserting that its match exi
 
 Instead, find the element by what it is, then assert on it:
 
-- a role query with ``name``
+- a role query with ``name``, or another option that singles the element out, such as ``level``
 - ``within()`` scoping a role query to the region under test
 - ``getByTestId(...)`` with `toHaveTextContent <https://github.com/testing-library/jest-dom#tohavetextcontent>`__ when no role fits
 

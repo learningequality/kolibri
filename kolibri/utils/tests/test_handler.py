@@ -1,6 +1,7 @@
 import logging
 import os
 import shutil
+import sys
 import tempfile
 import threading
 from io import StringIO
@@ -9,6 +10,7 @@ from time import sleep
 from time import time
 from unittest.mock import patch
 
+import pytest
 from django.conf import settings
 from django.test import override_settings
 from django.test import TestCase
@@ -180,6 +182,9 @@ class KolibriTimedRotatingFileHandlerTestCase(TestCase):
         ) as f:
             self.assertEqual(f.read(), "archived first\nrotated again\n")
 
+    @pytest.mark.skipif(
+        sys.platform == "win32", reason="Windows refuses to rename an open log file"
+    )
     def test_file_rotated_by_another_process_is_not_rotated_again(self):
         handler, log_file = self._handler_due_for_rollover()
         with open(log_file, "w", encoding="utf-8") as f:
@@ -200,6 +205,9 @@ class KolibriTimedRotatingFileHandlerTestCase(TestCase):
         with open(log_file, encoding="utf-8") as f:
             self.assertEqual(f.read(), "other process\nthis process\n")
 
+    @pytest.mark.skipif(
+        sys.platform == "win32", reason="Windows refuses to delete an open log file"
+    )
     def test_a_deleted_log_file_is_recreated_without_a_rollover(self):
         handler, log_file = self._handler_due_for_rollover()
         os.remove(log_file)

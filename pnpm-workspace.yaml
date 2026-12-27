@@ -17,13 +17,13 @@ catalog:
   "@vueuse/core": ^11.3.0
   xhr-mock: ^2.5.1
   core-js: ^3.49.0
+  core-js-compat: ^3.49.0
   kolibri-constants: 0.2.16
   kolibri-design-system: 5.9.0
   lodash: ^4.18.1
   markdown-it: 14.3.3
   mathjax-full: 3.2.2
   vue: 2.7.16
-  vue-meta: ^2.4.0
   vue-router: ^3.6.5
   vuex: ^3.6.2
   web-streams-polyfill: ^4.2.0

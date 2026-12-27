@@ -36,8 +36,14 @@ function parse(fileContents, mimeType) {
   return domParser.parseFromString(fileContents.trim(), mimeType);
 }
 
-function getAudioFiles(fileContents, mimeType) {
-  return getAudioReferences(parse(fileContents, mimeType)).map(({ path }) => path);
+function serialize(dom, mimeType) {
+  if (mimeType === 'text/html') {
+    // Remove the namespace attribute from the root element
+    // as serializeToString adds it by default and without this
+    // it gets repeated.
+    dom.documentElement.removeAttribute('xmlns');
+  }
+  return domSerializer.serializeToString(dom);
 }
 
 function replaceAudioFiles(dom, packageFiles) {
@@ -61,40 +67,64 @@ function keepOriginalHrefs(dom, packageFiles) {
   }
 }
 
-function replaceBloomPaths(fileContents, packageFiles, mimeType) {
-  const dom = parse(fileContents, mimeType);
-  keepOriginalHrefs(dom, packageFiles);
-  replaceAudioFiles(dom, packageFiles);
-  if (mimeType === 'text/html') {
-    // Remove the namespace attribute from the root element
-    // as serializeToString adds it by default and without this
-    // it gets repeated.
-    dom.documentElement.removeAttribute('xmlns');
-  }
-  return domSerializer.serializeToString(dom);
-}
-
 class BloomDOMMapper extends DOMMapper {
+  constructor(file, zipcontentUrl) {
+    super(file);
+    const dom = parse(file.toString(), file.mimeType);
+    this.audioPaths = getAudioReferences(dom).map(({ path }) => path);
+    this.iframeSources = [];
+    if (zipcontentUrl) {
+      this.zipcontentUrl = zipcontentUrl;
+      this.archiveBase = new URL(
+        zipcontentEntryUrl(`${window.location.protocol}//archive.invalid`, file.name),
+      );
+      this.iframeSources = Array.from(dom.querySelectorAll('iframe[src]'), iframe =>
+        iframe.getAttribute('src'),
+      );
+    }
+  }
+
   getPaths() {
     const paths = super.getPaths();
-    return paths.concat(getAudioFiles(this.file.toString(), this.file.mimeType));
+    for (const src of this.iframeSources) {
+      // Normalised as kolibri-zip's getDOMPaths does (fileUtils.js queryParamRegex).
+      const index = paths.indexOf(decodeURIComponent(src.replace(/([^?)]+)?(\?.*)/g, '$1')));
+      if (index !== -1) {
+        paths.splice(index, 1);
+      }
+    }
+    return paths.concat(this.audioPaths);
   }
 
   replacePaths(packageFiles) {
-    const newFileContents = super.replacePaths(packageFiles);
-    return replaceBloomPaths(newFileContents, packageFiles, this.file.mimeType);
+    const dom = parse(super.replacePaths(packageFiles), this.file.mimeType);
+    const iframes = dom.querySelectorAll('iframe[src]');
+    this.iframeSources.forEach((src, index) => {
+      iframes[index].setAttribute('src', this.resolveIframeSrc(src));
+    });
+    keepOriginalHrefs(dom, packageFiles);
+    replaceAudioFiles(dom, packageFiles);
+    return serialize(dom, this.file.mimeType);
+  }
+
+  resolveIframeSrc(src) {
+    if (/^[\t\n\f\r ]*$/.test(src)) {
+      return src;
+    }
+    try {
+      const base = this.archiveBase;
+      const target = new URL(src, base);
+      const inheritsArchiveOrigin =
+        target.origin === base.origin &&
+        new URL(src, `${base.protocol}//relative.invalid/`).origin !== base.origin;
+      return inheritsArchiveOrigin
+        ? this.zipcontentUrl + target.href.slice(base.origin.length)
+        : target.href;
+    } catch {
+      return src;
+    }
   }
 }
-
-// Override the default file path mappers to include our custom BloomDOMMapper
-// which handles the special audio file references.
-const filePathMappers = {
-  ...defaultFilePathMappers,
-  htm: BloomDOMMapper,
-  html: BloomDOMMapper,
-  xml: BloomDOMMapper,
-  xhtml: BloomDOMMapper,
-};
 
 /*
  * Class that manages loading, parsing, and running an Bloom file.
@@ -118,9 +148,31 @@ export default class BloomRunner {
     this.filepath = filepath;
     // A fallback URL to the zipcontent endpoint for this Bloom file
     this.zipcontentUrl = zipcontentArchiveUrl(this.filepath);
+    const zipcontentUrl = this.zipcontentUrl;
+    class BookDOMMapper extends BloomDOMMapper {
+      constructor(file) {
+        super(file, file.name === bookName ? zipcontentUrl : undefined);
+      }
+    }
+    // Override the default file path mappers to include our custom BookDOMMapper
+    // which handles the special audio file references and the book's iframes.
+    const filePathMappers = {
+      ...defaultFilePathMappers,
+      htm: BookDOMMapper,
+      html: BookDOMMapper,
+      xml: BookDOMMapper,
+      xhtml: BookDOMMapper,
+    };
     const largeFileUrlGenerator = filePath => zipcontentEntryUrl(this.zipcontentUrl, filePath);
     this.zip = new ZipFile(this.filepath, { filePathMappers, largeFileUrlGenerator });
-    await this.processFiles();
+    const names = await this.zip.getFileNames();
+    const bookName = names.includes('index.htm')
+      ? 'index.htm'
+      : names.find(name => name.endsWith('.htm'));
+    if (!bookName) {
+      throw new Error('No .htm book found in the Bloom archive');
+    }
+    await this.processFiles(bookName);
     this.initBloom();
   }
 
@@ -150,12 +202,10 @@ export default class BloomRunner {
   /*
    * Get the htm file, distribution file, and meta.json file from the zip.
    */
-  processFiles() {
+  processFiles(bookName) {
     return Promise.all([
-      // The htm file does not have a predictable name, so we find
-      // the first one in the zip.
-      this.zip.filesFromExtension('.htm').then(htmFile => {
-        this.contentUrl = htmFile[0].toUrl();
+      this.zip.file(bookName).then(book => {
+        this.contentUrl = book.toUrl();
       }),
       this.zip.file('.distribution').then(distributionFile => {
         this.distributionUrl = distributionFile?.toUrl();

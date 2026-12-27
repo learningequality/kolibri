@@ -1,6 +1,8 @@
 import { render, screen } from '@testing-library/vue';
+import { LearningActivities } from 'kolibri/constants';
+import { iconsIn } from '../../../../__tests__/utils/stubKIcon';
 import NotificationCard from '../NotificationCard';
-import { nStrings } from '../notificationStrings';
+import { cardTextForNotification, nStrings } from '../notificationStrings';
 import { PageNames } from '../../../../constants';
 import { CollectionTypes } from '../../../../constants/lessonsConstants';
 import {
@@ -13,6 +15,7 @@ const notification = {
   object: NotificationObjects.LESSON,
   resource: {
     type: 'lesson',
+    learning_activities: [],
   },
   assignment: {
     name: 'Lesson 1',
@@ -43,7 +46,7 @@ function renderComponent({ notification: notificationOverrides = {}, props = {} 
     props: {
       notification: {
         assignment: {},
-        resource: {},
+        resource: { learning_activities: [] },
         learnerSummary: {},
         collection: {},
         ...notificationOverrides,
@@ -94,5 +97,65 @@ describe('NotificationCard', () => {
   it('shows no context line with neither group nor assignment', () => {
     renderComponent({ notification: { ...notification, collection: {}, assignment: {} } });
     expect(screen.getByTestId('context')).toHaveTextContent('');
+  });
+
+  describe('content icon', () => {
+    const courseNotification = {
+      ...notification,
+      course_session_id: 'course_session_1',
+      classroom_id: 'classroom_1',
+    };
+
+    function resourceNotification(resource) {
+      return {
+        ...courseNotification,
+        object: NotificationObjects.RESOURCE,
+        resource: { name: 'Resource 1', ...resource },
+      };
+    }
+
+    function iconsBesideLink(cardNotification) {
+      renderComponent({ notification: cardNotification });
+      const link = screen.getByRole('link', { name: cardTextForNotification(cardNotification) });
+      return iconsIn(link.parentElement);
+    }
+
+    it.each([
+      ['one learning activity', [LearningActivities.EXPLORE], 'interactSolid'],
+      [
+        'several learning activities',
+        [LearningActivities.WATCH, LearningActivities.READ],
+        'allActivities',
+      ],
+    ])("shows a resource's icon for %s", (_, learningActivities, icon) => {
+      const icons = iconsBesideLink(
+        resourceNotification({ type: 'h5p', learning_activities: learningActivities }),
+      );
+      expect(icons).toEqual([icon]);
+    });
+
+    it('shows no icon for a resource with no learning activities', () => {
+      const icons = iconsBesideLink(
+        resourceNotification({ type: 'video', learning_activities: [] }),
+      );
+      expect(icons).toEqual([]);
+    });
+
+    it('shows the warning icon for a resource not found on the device', () => {
+      const icons = iconsBesideLink(resourceNotification({ type: '', learning_activities: [] }));
+      expect(icons).toEqual(['warning']);
+    });
+
+    it.each([
+      ['lesson', NotificationObjects.LESSON, 'lesson'],
+      ['quiz', NotificationObjects.QUIZ, 'quiz'],
+    ])('shows the %s icon for a %s notification', (_, object, icon) => {
+      const icons = iconsBesideLink({
+        ...courseNotification,
+        object,
+        resource: { name: '', type: 'video', learning_activities: [LearningActivities.WATCH] },
+      });
+      expect(icons).toEqual([icon]);
+    });
   });
 });

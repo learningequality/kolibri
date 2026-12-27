@@ -20,15 +20,13 @@ from kolibri.core.api import ValuesViewset
 from kolibri.core.auth.constants.collection_kinds import ADHOCLEARNERSGROUP
 from kolibri.core.auth.models import Collection
 from kolibri.core.auth.models import FacilityUser
-from kolibri.core.auth.models import Membership
 from kolibri.core.auth.permissions import _ensure_raw_dict
 from kolibri.core.auth.permissions import KolibriAuthPermissions
 from kolibri.core.auth.permissions import KolibriAuthPermissionsFilter
 from kolibri.core.auth.serializers import AssignableCollectionField
 from kolibri.core.auth.serializers import consolidate_assignments
 from kolibri.core.auth.serializers import validate_classroom_assignments
-from kolibri.core.auth.utils.users import bulk_create_adhoc_group_memberships
-from kolibri.core.auth.utils.users import create_adhoc_group_for_learners
+from kolibri.core.auth.utils.users import set_adhoc_learners
 from kolibri.core.content.models import ContentNode
 from kolibri.core.content.utils.annotation import total_file_size
 from kolibri.core.lessons.models import Lesson
@@ -121,7 +119,7 @@ class LessonSerializer(ModelSerializer):
             len(learner_ids)
             != FacilityUser.objects.filter(
                 memberships__collection=collection,
-                id__in=[u.id for u in learner_ids],
+                id__inline_in=[u.id for u in learner_ids],
             ).count()
         ):
             raise ValidationError(
@@ -160,13 +158,13 @@ class LessonSerializer(ModelSerializer):
             for collection in collections:
                 self._create_lesson_assignment(lesson=new_lesson, collection=collection)
 
-            if learners:
-                adhoc_group = create_adhoc_group_for_learners(
-                    new_lesson.collection, learners
-                )
-                self._create_lesson_assignment(
-                    lesson=new_lesson, collection=adhoc_group
-                )
+            set_adhoc_learners(
+                new_lesson,
+                learners,
+                LessonAssignment,
+                "lesson",
+                self.context["request"].user,
+            )
 
             return new_lesson
 
@@ -200,50 +198,16 @@ class LessonSerializer(ModelSerializer):
                 ).exclude(collection__kind=ADHOCLEARNERSGROUP).delete()
 
             if "learner_ids" in validated_data:
-                self._update_learner_ids(instance, validated_data["learner_ids"])
+                set_adhoc_learners(
+                    instance,
+                    validated_data["learner_ids"],
+                    LessonAssignment,
+                    "lesson",
+                    self.context["request"].user,
+                )
 
             instance.save()
         return instance
-
-    def _update_learner_ids(self, instance, learners):
-        try:
-            adhoc_group_assignment = LessonAssignment.objects.select_related(
-                "collection"
-            ).get(lesson_id=instance.id, collection__kind=ADHOCLEARNERSGROUP)
-        except LessonAssignment.DoesNotExist:
-            adhoc_group_assignment = None
-        if not learners:
-            if adhoc_group_assignment is not None:
-                adhoc_group_assignment.collection.delete()
-        else:
-            if adhoc_group_assignment is None:
-                adhoc_group = create_adhoc_group_for_learners(
-                    instance.collection, learners
-                )
-                self._create_lesson_assignment(lesson=instance, collection=adhoc_group)
-            else:
-                original_learner_ids_set = set(
-                    Membership.objects.filter(
-                        collection=adhoc_group_assignment.collection
-                    ).values_list("user_id", flat=True)
-                )
-                learner_ids_set = {learner.id for learner in learners}
-                if original_learner_ids_set != learner_ids_set:
-                    deleted_learner_ids = original_learner_ids_set - learner_ids_set
-
-                    Membership.objects.filter(
-                        collection=adhoc_group_assignment.collection,
-                        user_id__in=deleted_learner_ids,
-                    ).delete()
-
-                    bulk_create_adhoc_group_memberships(
-                        adhoc_group_assignment.collection,
-                        [
-                            learner
-                            for learner in learners
-                            if learner.id not in original_learner_ids_set
-                        ],
-                    )
 
     def _create_lesson_assignment(self, **params):
         serializer = LessonAssignmentSerializer(data={}, context=self.context)
@@ -290,7 +254,7 @@ class LessonViewset(ValuesViewset):
         lessons_set = []
         for lesson in lessons:
             resource_nodes = ContentNode.objects.filter(
-                id__in=[r["contentnode_id"] for r in lesson.resources]
+                id__inline_in=[r["contentnode_id"] for r in lesson.resources]
             )
             lessons_set.append({lesson.id: total_file_size(resource_nodes)})
 

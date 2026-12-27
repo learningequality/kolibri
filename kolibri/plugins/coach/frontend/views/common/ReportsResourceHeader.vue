@@ -27,10 +27,11 @@
         :multiple="false"
       />
       <h1>
-        <KLabeledIcon
-          :icon="resource.kind"
-          :label="resource.title"
-        />
+        <KLabeledIcon :label="resource.title">
+          <template #icon>
+            <LearningActivityIcon :kind="resource.learning_activities || []" />
+          </template>
+        </KLabeledIcon>
       </h1>
     </section>
 
@@ -149,6 +150,7 @@
   import Modalities from 'kolibri-constants/Modalities';
   import InfoIcon from 'kolibri-common/components/labels/CoreInfoIcon';
   import SlotTruncator from 'kolibri-common/components/SlotTruncator';
+  import LearningActivityIcon from 'kolibri-common/components/ResourceDisplayAndSearch/LearningActivityIcon.vue';
   import commonCoreStrings from 'kolibri/uiText/commonCoreStrings';
   import MissingResourceAlert from 'kolibri-common/components/MissingResourceAlert';
   import { licenseLongName, licenseDescriptionForConsumer } from 'kolibri/uiText/licenses';
@@ -163,6 +165,7 @@
       HeaderWithOptions,
       InfoIcon,
       SlotTruncator,
+      LearningActivityIcon,
     },
     mixins: [commonCoach, commonCoreStrings],
     props: {

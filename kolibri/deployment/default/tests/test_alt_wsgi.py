@@ -59,3 +59,6 @@ class AltWsgiSandboxPolyfillTestCase(TestCase):
             url = FrontEndCoreAppAssetHook().plugin_data["urls"]["__sandboxPolyfillUrl"]
 
         self.assertEqual(self._get(url), "200 OK")
+
+    def test_path_outside_served_locations_returns_404(self):
+        self.assertEqual(self._get("/not-a-served-path/"), "404 Not Found")

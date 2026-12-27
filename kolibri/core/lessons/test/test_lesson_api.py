@@ -12,6 +12,7 @@ from kolibri.core.auth.models import Classroom
 from kolibri.core.auth.models import Facility
 from kolibri.core.auth.models import FacilityUser
 from kolibri.core.auth.models import LearnerGroup
+from kolibri.core.auth.test.helpers import AdHocLearnersAPITestMixin
 from kolibri.core.auth.test.helpers import create_collections_outside_classroom
 from kolibri.core.auth.test.helpers import create_superuser
 from kolibri.core.auth.test.helpers import KolibriAPITestCase as APITestCase
@@ -20,6 +21,7 @@ from kolibri.core.content.models import ChannelMetadata
 from kolibri.core.content.models import ContentNode
 from kolibri.core.content.models import File
 from kolibri.core.content.models import LocalFile
+from kolibri.core.test.helpers import lower_sqlite_variable_limit
 
 from .. import models
 
@@ -30,8 +32,28 @@ def raise_integrity_error(sender, **kwargs):
     raise IntegrityError
 
 
-class LessonAPITestCase(APITestCase):
+class LessonAPITestCase(AdHocLearnersAPITestMixin, APITestCase):
     databases = "__all__"
+    assignment_model = models.LessonAssignment
+    parent_field = "lesson"
+    detail_url_name = "kolibri:core:lesson-detail"
+
+    @property
+    def adhoc_item(self):
+        return self.lesson
+
+    def post_item_for_learners(self, *learners):
+        response = self.client.post(
+            reverse("kolibri:core:lesson-list"),
+            {
+                "title": "Ad hoc lesson",
+                "collection": self.classroom.id,
+                "learner_ids": [learner.id for learner in learners],
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        return response.data["id"]
 
     @classmethod
     def setUpTestData(cls):
@@ -576,15 +598,6 @@ class LessonAPITestCase(APITestCase):
         self.lesson.refresh_from_db()
         self.assertEqual(self.lesson.title, "title")
 
-    def create_classroom_learners(self, *usernames):
-        learners = [
-            FacilityUser.objects.create(username=username, facility=self.facility)
-            for username in usernames
-        ]
-        for learner in learners:
-            self.classroom.add_member(learner)
-        return learners
-
     def assertLessonAdHocMembers(self, *learners):
         adhoc_group = AdHocGroup.objects.get(parent=self.classroom)
         self.assertEqual(
@@ -921,6 +934,39 @@ class LessonAPITestCase(APITestCase):
         )
 
         self.assertEqual(response.status_code, 200)  # passing!
+
+    def test_lesson_size_with_more_resources_than_variable_limit(self):
+        limit = 40
+        node = ContentNode.objects.create(
+            id=uuid.uuid4().hex,
+            channel_id=uuid.uuid4().hex,
+            content_id=uuid.uuid4().hex,
+            title="node",
+            available=True,
+        )
+        local_file = LocalFile.objects.create(
+            id=uuid.uuid4().hex, file_size=1000, extension="mp4", available=True
+        )
+        File.objects.create(
+            id=uuid.uuid4().hex, local_file=local_file, contentnode=node
+        )
+        self.lesson.resources = [
+            {
+                "contentnode_id": node_id,
+                "channel_id": node.channel_id,
+                "content_id": node.content_id,
+            }
+            for node_id in [node.id, *(uuid.uuid4().hex for _ in range(limit))]
+        ]
+        self.lesson.save()
+        self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
+
+        lower_sqlite_variable_limit(self, limit)
+        response = self.client.get(
+            reverse("kolibri:core:lesson-size"), {"collection": self.classroom.id}
+        )
+
+        self.assertIn({self.lesson.id: 1000}, response.data)
 
     def test_can_update_lesson_active(self):
         self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)

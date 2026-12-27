@@ -1,8 +1,8 @@
 """
 Direct COM access to the WebView2 control underlying ``wx.html2.WebView``
 on Windows. Used to call ``ICoreWebView2_16::ShowPrintUI`` since
-wxPython 4.2.2's ``WebView.Print()`` is a no-op on the Edge backend (it
-predates the SDK version that introduced ShowPrintUI).  Also used to call
+wxPython 4.3.2's ``WebView.Print()`` on the Edge backend only runs
+``window.print()`` (wxWidgets 3.3.4 ``webview_edge.cpp``).  Also used to call
 ``ICoreWebView2::OpenDevToolsWindow`` for the Troubleshooting devtools menu
 item.
 
@@ -108,8 +108,8 @@ def show_print_ui(native_backend_ptr, dialog_kind=PRINT_DIALOG_KIND_BROWSER):
 
     ``native_backend_ptr`` is the integer returned by
     ``wx.html2.WebView.GetNativeBackend()`` on the Edge backend, where it is
-    an ``ICoreWebView2_2*``. We QI for ``ICoreWebView2_16`` (introduced in
-    a later runtime than wxWidgets 3.2.x targets) and invoke ShowPrintUI.
+    an ``ICoreWebView2_2*``. We QI for ``ICoreWebView2_16`` and invoke
+    ShowPrintUI.
     """
     # wxPython hands the native backend back as a sip.voidptr; coerce to int.
     ptr = int(native_backend_ptr) if native_backend_ptr else 0

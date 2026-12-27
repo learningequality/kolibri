@@ -13,9 +13,15 @@
           <div>
             <h1 class="item-detail-section title">
               <ContentIcon
+                v-if="exam"
                 class="item-detail-icons"
-                :kind="kind"
+                :kind="ContentNodeKinds.EXAM"
                 :showTooltip="false"
+              />
+              <LearningActivityIcon
+                v-else
+                class="item-detail-icons"
+                :kind="exercise.learning_activities || []"
               />
               {{ title }}
               <CoachContentLabel
@@ -77,10 +83,12 @@
 <script>
 
   import { mapGetters, mapState } from 'vuex';
+  import { ContentNodeKinds } from 'kolibri/constants';
   import usePageTitle from 'kolibri/composables/usePageTitle';
   import InteractionList from 'kolibri-common/components/quizzes/InteractionList';
   import MultiPaneLayout from 'kolibri-common/components/MultiPaneLayout';
   import CoachContentLabel from 'kolibri-common/components/labels/CoachContentLabel';
+  import LearningActivityIcon from 'kolibri-common/components/ResourceDisplayAndSearch/LearningActivityIcon.vue';
   import commonCoreStrings from 'kolibri/uiText/commonCoreStrings';
   import { pageLoading } from 'kolibri-common/composables/usePageLoading';
   import commonCoach from '../../common';
@@ -97,11 +105,12 @@
       MultiPaneLayout,
       CoachContentLabel,
       CoachImmersivePage,
+      LearningActivityIcon,
     },
     mixins: [commonCoach, commonCoreStrings],
     setup() {
       usePageTitle(() => store.state.questionDetail.title, { hasVisibleHeading: true });
-      return { pageLoading };
+      return { pageLoading, ContentNodeKinds };
     },
     data() {
       return {
@@ -111,6 +120,7 @@
     },
     computed: {
       ...mapState('questionDetail', [
+        'exam',
         'exercise',
         'interactionIndex',
         'learnerId',
@@ -123,7 +133,6 @@
         'currentInteractionHistory',
         'learners',
         'learnerIndex',
-        'kind',
       ]),
       // Do not pass in answerState if showCorrectAnswer is set to true
       // answerState has a precedence over showCorrectAnswer

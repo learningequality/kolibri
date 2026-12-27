@@ -2,7 +2,7 @@ import { isSuccess, parseAndMigrateUserInputMap } from '@khanacademy/perseus-cor
 import { getWidgetScorer, isWidgetScoreable } from '@khanacademy/perseus-score';
 import isPlainObject from 'lodash/isPlainObject';
 
-// perseus-core 39.2.2's parseAndMigrateUserInputMap accepts any label-image marker count and
+// perseus-core 42.5.1's parseAndMigrateUserInputMap accepts any label-image marker count and
 // any dropdown number.
 function hasMarkerPerRubricMarker(widget, userInput) {
   return userInput?.markers?.length === widget.options?.markers?.length;
@@ -13,7 +13,7 @@ function isDropdownChoice(choices, userInput) {
   return Number.isInteger(value) && value >= 0 && value <= choices.length;
 }
 
-// perseus-core 39.2.2's parseAndMigrateUserInputMap parses a group's children by their id
+// perseus-core 42.5.1's parseAndMigrateUserInputMap parses a group's children by their id
 // strings, not by their declared types.
 function isValidGroupInput(widget, userInput) {
   return (

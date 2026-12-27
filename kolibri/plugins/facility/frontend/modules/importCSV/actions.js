@@ -3,6 +3,7 @@ import TaskResource from 'kolibri/apiResources/TaskResource';
 import { currentLanguage } from 'kolibri/utils/i18n';
 import { TaskStatuses, TaskTypes } from 'kolibri-common/utils/syncTaskUtils';
 import { handleApiError } from 'kolibri/utils/appError';
+import useUser from 'kolibri/composables/useUser';
 
 const logging = logger.getLogger(__filename);
 
@@ -22,10 +23,16 @@ function startImportUsers(store, file, filename, deleting, validate, commitStart
   } else if (filename) {
     params.csvfilename = filename;
   }
-  return TaskResource.startTask(params, true).then(task => {
-    store.commit(commitStart, task);
-    return task.id;
-  });
+  store.commit('SET_START_FAILED', false);
+  return TaskResource.startTask(params, true)
+    .then(task => {
+      store.commit(commitStart, task);
+      return task.id;
+    })
+    .catch(error => {
+      logging.error('Could not start the user CSV import: ', error);
+      store.commit('SET_START_FAILED', true);
+    });
 }
 
 function startValidating(store, payload) {
@@ -51,11 +58,21 @@ function startSavingUsers(store) {
 }
 
 function checkTaskStatus(store, newTasks, taskType, taskId, commitFinish) {
+  const { currentUserId, logout } = useUser();
+  const isUnfinishedImport = ({ type, status }) =>
+    type === taskType && status !== TaskStatuses.COMPLETED && status !== TaskStatuses.FAILED;
+  const task = newTasks.find(taskId ? ({ id }) => id === taskId : isUnfinishedImport);
+  if (task && task.kwargs.userid !== currentUserId.value) {
+    store.commit('SET_REMOVES_OWN_ADMIN_ROLE', false);
+  } else if (task && 'removes_own_admin_role' in task.extra_metadata) {
+    store.commit('SET_REMOVES_OWN_ADMIN_ROLE', task.extra_metadata.removes_own_admin_role);
+  }
   // if task job has already been fetched, just continually check if its completed
   if (taskId) {
-    const task = newTasks.find(task => task.id === taskId);
-
-    if (task && task.status === TaskStatuses.COMPLETED) {
+    if (store.getters.willBeLoggedOut && (!task || task.status === TaskStatuses.COMPLETED)) {
+      store.commit('SET_STATE', { taskId: '' });
+      logout();
+    } else if (task && task.status === TaskStatuses.COMPLETED) {
       store.commit(commitFinish, task);
     } else if (task && task.status === TaskStatuses.FAILED) {
       if (typeof task.extra_metadata.overall_error === 'undefined') {
@@ -64,33 +81,27 @@ function checkTaskStatus(store, newTasks, taskType, taskId, commitFinish) {
 
       store.commit('SET_FAILED', task);
     }
-  } else {
-    const running = newTasks.filter(task => {
-      return (
-        task.type === taskType &&
-        task.status !== TaskStatuses.COMPLETED &&
-        task.status !== TaskStatuses.FAILED
-      );
-    });
-    if (running.length > 0) {
-      const task = running[0];
-      if (task.kwargs.dryrun) {
-        store.commit('START_VALIDATE_USERS', task);
-      } else {
-        store.commit('START_SAVE_USERS', task);
-      }
+  } else if (task) {
+    if (task.kwargs.dryrun) {
+      store.commit('START_VALIDATE_USERS', task);
+    } else {
+      store.commit('START_SAVE_USERS', task);
     }
   }
 }
 
 function refreshTaskList(store) {
+  const taskId = store.getters.taskId;
   return TaskResource.list()
     .then(data => {
+      if (store.getters.taskId !== taskId) {
+        return;
+      }
       checkTaskStatus(
         store,
         data,
         TaskTypes.IMPORTUSERSFROMCSV,
-        store.getters.taskId,
+        taskId,
         'SET_FINISHED_IMPORT_USERS',
       );
     })

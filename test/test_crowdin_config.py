@@ -8,15 +8,12 @@ path no translation is attached to.
 
 import os
 
-import pytest
+import yaml
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def _config():
-    # PyYAML rides in transitively via drf-yasg (gated to python_version >=
-    # '3.8'); skip on the 3.6/3.7 no-uv CI where it isn't installed.
-    yaml = pytest.importorskip("yaml")
     with open(os.path.join(REPO_ROOT, "crowdin.yml"), encoding="utf-8") as f:
         return yaml.safe_load(f)
 

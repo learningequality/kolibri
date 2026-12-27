@@ -5,7 +5,7 @@ A module-mode plugin is not its own distribution, so its
 ``kolibri.plugins`` entry point must be inserted into the nearest
 enclosing ``pyproject.toml``. The insertion is text-based (not via a TOML
 library) to preserve comments and formatting and to stay dependency-free
-on the Python 3.6 floor, where ``tomllib`` is unavailable.
+on the Python 3.10 floor, where ``tomllib`` is unavailable.
 
 Package-mode plugins declare their own entry point via a rendered
 ``pyproject.toml`` template, so this module is module-mode logic only.

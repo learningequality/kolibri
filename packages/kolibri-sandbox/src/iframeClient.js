@@ -150,7 +150,7 @@ export default class SandboxEnvironment {
   }
 
   /**
-   * The message zip_wsgi's error page carries, if the content frame is showing one.
+   * The message zipcontent's error page carries, if the content frame is showing one.
    * @returns {string|null}
    */
   _loadingError() {
@@ -168,11 +168,13 @@ export default class SandboxEnvironment {
    * @param {string} [options.polyfillUrl] - URL to the core-js polyfill bundle
    * @param {object} [options.contentState] - Saved state keyed by shim name
    * @param {object} [options.userData] - The learner's user data
+   * @param {string} [options.version] - Kolibri version
    * @param {number} options.now - Current server time
    * @returns {Promise<void>} Resolves when the content has loaded, or failed to
    */
   async createIframe({
     contentNamespace,
+    version,
     startUrl = '',
     handlerUrl = null,
     polyfillUrl = null,
@@ -184,6 +186,7 @@ export default class SandboxEnvironment {
       return;
     }
     this.contentNamespace = contentNamespace;
+    this.version = version;
     this.startUrl = startUrl;
     this.iframe = document.createElement('iframe');
     this.iframe.style.border = 0;
@@ -194,7 +197,7 @@ export default class SandboxEnvironment {
     this.iframe.height = '100%';
     document.body.appendChild(this.iframe);
     // Fires on every navigation of the frame, not only the entry point: a broken link
-    // followed inside a zip lands on the same zip_wsgi error body. A listener rather
+    // followed inside a zip lands on the same zipcontent error body. A listener rather
     // than onload, which handlers assign for their own load detection.
     this.iframe.addEventListener('load', () => {
       const error = this._loadingError();

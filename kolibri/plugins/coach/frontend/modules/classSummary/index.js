@@ -70,13 +70,13 @@ function defaultState() {
     examLearnerStatusMap: {},
     /*
      * contentMap := {
-     *   [content_id]: { content_id, node_id, kind, title }
+     *   [content_id]: { content_id, node_id, kind, title, learning_activities }
      * }
      */
     contentMap: {},
     /*
      * contentNodeMap := {
-     *   [node_id]: { content_id, node_id, kind, title }
+     *   [node_id]: { content_id, node_id, kind, title, learning_activities }
      * }
      */
     contentNodeMap: {},
@@ -255,7 +255,7 @@ export default {
     },
     /*
      * content := [
-     *   { content_id, node_id, kind, title }, ...
+     *   { content_id, node_id, kind, title, learning_activities }, ...
      * ]
      */
     content(state) {
@@ -372,11 +372,6 @@ export default {
         // convert dates
         status.last_activity = status.last_activity ? new Date(status.last_activity) : null;
       }
-      const patchedSummaryContent = summary.content.map(item => {
-        const obj = Object.assign({}, item);
-        obj['kind'] = obj['kind'] == 'h5p' ? 'html5' : obj['kind'];
-        return obj;
-      });
       Object.assign(state, {
         id: summary.id,
         facility_id: summary.facility_id,
@@ -388,8 +383,8 @@ export default {
         adHocGroupsMap: _itemMap(summary.adhoclearners, 'id'),
         examMap,
         examLearnerStatusMap: _statusMap(summary.exam_learner_status, 'exam_id'),
-        contentMap: _itemMap(patchedSummaryContent, 'content_id'),
-        contentNodeMap: _itemMap(patchedSummaryContent, 'node_id'),
+        contentMap: _itemMap(summary.content, 'content_id'),
+        contentNodeMap: _itemMap(summary.content, 'node_id'),
         contentLearnerStatusMap: _statusMap(summary.content_learner_status, 'content_id'),
         lessonMap: _mapLessons(summary.lessons),
       });

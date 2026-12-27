@@ -23,6 +23,7 @@ if WINDOWS:
     import win32gui
 
     from kolibri_app.i18n import kolibri_language
+    from kolibri_app.i18n import windows_display_language
     from kolibri_app.server_manager_windows import WindowsServerManager as ServerManager
     from kolibri_app.windows.taskbar_icon import KolibriTaskBarIcon
     from kolibri_app.windows_registry import get_installer_language
@@ -57,6 +58,21 @@ def _show_running_instance_ui():
         ctypes.byref(reply),
     )
     return bool(sent) and reply.value != RELAUNCH_REFUSED
+
+
+def _display_language_locale():
+    display_language = windows_display_language()
+    if not display_language:
+        return None
+    # wxLocale reports a language it cannot set with wxLogWarning, which wxLogGui
+    # shows as a dialog.
+    no_log = wx.LogNull()
+    try:
+        # A non-empty locale name reaches wxUILocale::UseLocaleName, which parses
+        # it as a BCP 47 tag (wxWidgets 3.3 intl.cpp, wxLocale::Init).
+        return wx.Locale(display_language, display_language, display_language)
+    finally:
+        del no_log
 
 
 def _claim_single_instance(instance_name):
@@ -101,6 +117,9 @@ class KolibriApp(wx.App):
 
         # We are the first/only instance
         if WINDOWS:
+            # wxWidgets 3.3 passes the current wxUILocale to WebView2 as its
+            # language, which is "C" unless the app selects a locale.
+            self.locale = _display_language_locale()
             self.task_bar_icon = KolibriTaskBarIcon(self)
             # Create a hidden window to receive messages
             self.create_hidden_window()

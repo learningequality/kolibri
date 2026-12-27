@@ -28,13 +28,15 @@ Cross-platform Kolibri app
 ### Supported Platforms
 
 - Linux
-- macOS
+- macOS (Apple Silicon)
 - Windows (Git Bash)
 
 
 **Windows Note:** Build must be run in Git Bash on Windows.
 
 **Note:** Builds must be run natively on the platform you're targeting.
+
+**macOS Note:** The macOS app is arm64-only, so it must be built on an Apple Silicon Mac. On an Intel Mac, PyInstaller's architecture validation fails on the x86_64-only extension modules.
 
 
 ## Development Environment Setup

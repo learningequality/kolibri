@@ -1,4 +1,4 @@
-import { ContentNodeKinds } from 'kolibri/constants';
+import { ContentNodeKinds, LearningActivities } from 'kolibri/constants';
 import { coursesStrings } from 'kolibri-common/strings/coursesStrings';
 import { allNotifications } from '../getters';
 import { NotificationEvents, NotificationObjects } from '../../../constants/notificationsConstants';
@@ -42,6 +42,7 @@ function makeNotification(overrides = {}) {
     quiz_id: null,
     title: null,
     kind: null,
+    learning_activities: null,
     lesson_title: null,
     test_type: null,
     ...overrides,
@@ -109,18 +110,20 @@ describe('coachNotifications allNotifications getter', () => {
     });
 
     it('leaves a quiz without a resource, so its unit does not enter the resource filter', () => {
-      // ActivityList builds its resource-kind filter from every notification's resource.type.
+      // ActivityList builds its activity filter from every resource.learning_activities.
       const result = getNotifications([
         makeCourseNotification({
           quiz_id: UNIT_QUIZ_ID,
           title: 'Fractions',
           kind: ContentNodeKinds.TOPIC,
+          learning_activities: [LearningActivities.WATCH],
           test_type: TestType.PRE,
         }),
       ]);
       expect(result).toHaveLength(1);
       expect(result[0].resource.type).toEqual('');
       expect(result[0].resource.name).toEqual('');
+      expect(result[0].resource.learning_activities).toEqual([]);
     });
 
     it('names a resource and its lesson from the notification', () => {
@@ -131,17 +134,20 @@ describe('coachNotifications allNotifications getter', () => {
           lesson_id: LESSON_NODE_ID,
           title: 'Adding fractions',
           kind: ContentNodeKinds.VIDEO,
+          learning_activities: [LearningActivities.WATCH],
           lesson_title: 'Lesson 1',
         }),
       ]);
       expect(result).toHaveLength(1);
       expect(result[0].resource.name).toEqual('Adding fractions');
       expect(result[0].resource.type).toEqual(ContentNodeKinds.VIDEO);
+      expect(result[0].resource.learning_activities).toEqual([LearningActivities.WATCH]);
       expect(result[0].assignment.name).toEqual('Lesson 1');
     });
 
-    it('gives a resource whose node is gone an empty type rather than a null one', () => {
-      // NotificationCard and ActivityList both read resource.type.length unguarded.
+    it('gives a resource whose node is gone an empty type and no activities', () => {
+      // NotificationCard and ActivityList read resource.type and
+      // resource.learning_activities unguarded.
       const result = getNotifications([
         makeCourseNotification({
           object: NotificationObjects.RESOURCE,
@@ -153,6 +159,7 @@ describe('coachNotifications allNotifications getter', () => {
       expect(result).toHaveLength(1);
       expect(result[0].resource.type).toEqual('');
       expect(result[0].resource.name).toEqual('');
+      expect(result[0].resource.learning_activities).toEqual([]);
     });
 
     it('drops a lesson whose lesson node is gone', () => {
@@ -190,6 +197,51 @@ describe('coachNotifications allNotifications getter', () => {
         type: ContentNodeKinds.EXAM,
         id: 'quiz_1',
       });
+    });
+
+    it("takes a resource's learning activities from the class summary", () => {
+      const result = getNotifications(
+        [
+          makeNotification({
+            object: NotificationObjects.RESOURCE,
+            lesson_id: 'lesson_1',
+            contentnode_id: RESOURCE_NODE_ID,
+          }),
+        ],
+        makeClassSummary({
+          lessons: { lesson_1: { id: 'lesson_1', title: 'Lesson 1' } },
+          contentNodes: {
+            [RESOURCE_NODE_ID]: {
+              node_id: RESOURCE_NODE_ID,
+              content_id: 'content_1',
+              title: 'Adding fractions',
+              kind: ContentNodeKinds.H5P,
+              learning_activities: [LearningActivities.EXPLORE, LearningActivities.READ],
+            },
+          },
+        }),
+      );
+      expect(result).toHaveLength(1);
+      expect(result[0].resource.learning_activities).toEqual([
+        LearningActivities.EXPLORE,
+        LearningActivities.READ,
+      ]);
+    });
+
+    it('gives a resource missing from the class summary no activities', () => {
+      const result = getNotifications(
+        [
+          makeNotification({
+            object: NotificationObjects.RESOURCE,
+            lesson_id: 'lesson_1',
+            contentnode_id: RESOURCE_NODE_ID,
+          }),
+        ],
+        makeClassSummary({ lessons: { lesson_1: { id: 'lesson_1', title: 'Lesson 1' } } }),
+      );
+      expect(result).toHaveLength(1);
+      expect(result[0].resource.type).toEqual('');
+      expect(result[0].resource.learning_activities).toEqual([]);
     });
 
     it('drops a quiz and a lesson that the class summary does not know', () => {

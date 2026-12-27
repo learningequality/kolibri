@@ -4,6 +4,8 @@ import { inject, provide, ref, markRaw, onBeforeUnmount } from 'vue';
 // distinct from any render function or null (unregister).
 const ACTIVATE = Symbol('activate');
 
+let nextRegistrationKey = 0;
+
 /**
  * Composable that encapsulates a "requestable slot" — a slot that nested
  * ResourceLayout components can claim (deepest wins, focus overrides).
@@ -27,15 +29,17 @@ const ACTIVATE = Symbol('activate');
  * hasContent       - Boolean check for any content source
  * activate         - Signal that this component's subtree gained focus
  * isRegistered     - Whether this instance currently has a registration with parent
+ * contentKey       - VNode key of the resolved child override (null for own slot)
  */
 export default function useRequestableSlot(injectionKey, slots, slotKey) {
   const parentRequest = inject(injectionKey, null);
   const contentRef = ref(null);
+  let resolvedKey = null;
 
   // Unique identity for this instance, used to track registrations
   const callerId = Symbol();
 
-  // Ordered map of child registrations: id → { fn, depth }
+  // Ordered map of child registrations: id → { fn, depth, key }
   // Only used by the root-level instance (the one without a parentRequest).
   const registrations = new Map();
 
@@ -57,12 +61,15 @@ export default function useRequestableSlot(injectionKey, slots, slotKey) {
   function resolveContent() {
     if (registrations.size === 0) {
       contentRef.value = null;
+      resolvedKey = null;
       return;
     }
 
     // If there's an active (focused) registration, prefer it
     if (activeId !== null && registrations.has(activeId)) {
-      contentRef.value = markRaw(registrations.get(activeId).fn);
+      const active = registrations.get(activeId);
+      contentRef.value = markRaw(active.fn);
+      resolvedKey = active.key;
       return;
     }
 
@@ -74,6 +81,7 @@ export default function useRequestableSlot(injectionKey, slots, slotKey) {
       }
     }
     contentRef.value = best ? markRaw(best.fn) : null;
+    resolvedKey = best ? best.key : null;
   }
 
   const requestFn = (renderFn, id, depth = 1) => {
@@ -86,7 +94,7 @@ export default function useRequestableSlot(injectionKey, slots, slotKey) {
       resolveContent();
     } else if (renderFn) {
       // Register
-      registrations.set(id, { fn: renderFn, depth });
+      registrations.set(id, { fn: renderFn, depth, key: ++nextRegistrationKey });
       resolveContent();
     } else {
       // Unregister
@@ -141,6 +149,10 @@ export default function useRequestableSlot(injectionKey, slots, slotKey) {
     return null;
   }
 
+  function contentKey() {
+    return resolvedKey;
+  }
+
   function hasContent() {
     return Boolean(contentRef.value || slots[slotKey]);
   }
@@ -150,6 +162,7 @@ export default function useRequestableSlot(injectionKey, slots, slotKey) {
     contentRef,
     syncRegistration,
     getContent,
+    contentKey,
     hasContent,
     activate,
     isRegistered,

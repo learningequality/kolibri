@@ -20,6 +20,13 @@
       <template v-else-if="showLoaderState">
         <div class="loader-wrapper"><KCircularLoader class="loader" /> {{ $tr('loading') }}</div>
       </template>
+      <p
+        aria-live="polite"
+        aria-atomic="true"
+        :class="startFailed ? 'start-error' : 'visuallyhidden'"
+        data-testid="import-start-status"
+        v-text="startFailed ? defaultErrorMessage$() : ''"
+      ></p>
     </KPageContainer>
   </ImmersivePage>
 
@@ -29,6 +36,7 @@
 <script>
 
   import { mapState, mapActions } from 'vuex';
+  import { coreStrings } from 'kolibri/uiText/commonCoreStrings';
   import ImmersivePage from 'kolibri/components/pages/ImmersivePage';
   import usePageTitle from 'kolibri/composables/usePageTitle';
   import { createTranslator } from 'kolibri/utils/i18n';
@@ -54,10 +62,11 @@
     setup() {
       const { pageHeader$ } = pageTitleStrings;
       usePageTitle(pageHeader$, { hasVisibleHeading: true });
-      return { pageLoading, pageHeader$ };
+      const { defaultErrorMessage$ } = coreStrings;
+      return { pageLoading, pageHeader$, defaultErrorMessage$ };
     },
     computed: {
-      ...mapState('importCSV', ['status']),
+      ...mapState('importCSV', ['status', 'startFailed']),
       CSVImportStatuses: () => CSVImportStatuses,
       showPreviewState() {
         return [
@@ -119,6 +128,10 @@
 
 
 <style lang="scss" scoped>
+
+  .start-error {
+    color: var(--tokens-error);
+  }
 
   .loader-wrapper {
     margin: 32px;

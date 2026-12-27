@@ -45,7 +45,7 @@
       />
 
       <h2 class="resource-title">
-        <KLabeledIcon :label="contentNode.kind">
+        <KLabeledIcon>
           <template #icon>
             <LearningActivityIcon :kind="learningActivities" />
           </template>

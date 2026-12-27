@@ -121,6 +121,15 @@ describe('FacilityNameAndSyncStatus', () => {
     expectLastSyncedAt('2022-04-21T16:00:00Z');
   });
 
+  it('shows a failed status when the only sync attempt failed', () => {
+    renderComponent({
+      facility: createFacility({ last_failed_sync: '2022-06-25T13:00:00Z' }),
+    });
+
+    expect(screen.getByTestId('sync-status')).toHaveTextContent(syncFailed$());
+    expect(screen.queryByTestId('last-synced')).not.toBeInTheDocument();
+  });
+
   it('does not show a failed status when the last successful sync is more recent', () => {
     renderComponent({
       facility: createFacility({

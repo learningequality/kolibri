@@ -69,11 +69,12 @@ require_tools() {
   done
 }
 
-# setup_workdir — set $WORK to a fresh temp dir, removed on exit along with any
-# gpg-agent make_ephemeral_signing_key left holding $GNUPGHOME.
+# setup_workdir [cleanup] — set $WORK to a fresh temp dir, removed on exit along
+# with any gpg-agent make_ephemeral_signing_key left holding $GNUPGHOME, after
+# running the optional <cleanup> command.
 setup_workdir() {
   WORK=$(mktemp -d)
-  trap 'gpgconf --kill gpg-agent >/dev/null 2>&1 || true; rm -rf "$WORK"' EXIT
+  trap "${1:+$1; }"'gpgconf --kill gpg-agent >/dev/null 2>&1 || true; rm -rf "$WORK"' EXIT
 }
 
 # fake_gcloud — put a stub `gcloud` on PATH that serves the `gcloud storage`
@@ -167,17 +168,18 @@ EOF
   export PATH
 }
 
-# make_ephemeral_signing_key — generate an unprotected ed25519 key under
-# $WORK/gnupg; set GNUPGHOME + FPR (its fingerprint). %no-protection stops
-# reprepro's non-interactive Release signing hanging on a pinentry prompt.
+# make_ephemeral_signing_key — generate an unprotected RSA 3072 key under
+# $WORK/gnupg; set GNUPGHOME + FPR (its fingerprint). Ubuntu 16.04's gpgv 1.4
+# cannot verify Ed25519 signatures. %no-protection stops reprepro's
+# non-interactive Release signing hanging on a pinentry prompt.
 make_ephemeral_signing_key() {
   export GNUPGHOME="$WORK/gnupg"
   mkdir -p "$GNUPGHOME"
   chmod 700 "$GNUPGHOME"
   cat > "$WORK/key.spec" <<'EOF'
 %no-protection
-Key-Type: eddsa
-Key-Curve: ed25519
+Key-Type: RSA
+Key-Length: 3072
 Name-Real: Kolibri Test
 Name-Email: test@example.com
 Expire-Date: 0
@@ -207,9 +209,10 @@ Description: test package $1 $2
 EOF
 }
 
-# pack_deb <out> — build the tree staged at $STAGE into <out>.
+# pack_deb <out> — build the tree staged at $STAGE into <out>. Gzip, because
+# dpkg on Ubuntu 16.04 without its 2021 updates cannot read zstd members.
 pack_deb() {
-  dpkg-deb --build "$STAGE" "$1" >/dev/null
+  dpkg-deb -Zgzip --build "$STAGE" "$1" >/dev/null
 }
 
 # build_min_deb <name> [version] — payload-free .deb at
@@ -229,20 +232,60 @@ serve_docroot() {
   shift 2
   for _h in "$@"; do printf '127.0.0.1 %s\n' "$_h" >> /etc/hosts; done
   python3 -m http.server 80 --directory "$_doc" >/dev/null 2>&1 &
-  for _i in 1 2 3 4 5 6 7 8 9 10; do
-    python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:80/$_probe')" 2>/dev/null \
-      && return
-    sleep 0.5
-  done
-  fail "http.server never served $_probe"
+  await_url "http://127.0.0.1:80/$_probe"
 }
 
-# run_debian_container <label> — run the script on stdin in debian:trixie-slim
-# with the repo bind-mounted read-only at /src, and require it to reach a PASS
-# line. Callers quote the heredoc (<<'EOF') so $VAR resolves in-container.
-run_debian_container() {
-  _out=$(docker run --rm -i -v "$REPO_ROOT:/src:ro" debian:trixie-slim sh -eu) \
-    || { printf '%s\n' "$_out" >&2; fail "$1 container run exited non-zero"; }
+serve_docroot_tls() {
+  _doc=$1
+  _cert=$2
+  _key=$3
+  _probe=$4
+  _host=$5
+  printf '127.0.0.1 %s\n' "$_host" >> /etc/hosts
+  no_proxy=${no_proxy:-${NO_PROXY:-}}
+  export no_proxy="${no_proxy:+$no_proxy,}$_host"
+  python3 - "$_doc" "$_cert" "$_key" <<'PYTHON' &
+import http.server
+import os
+import ssl
+import sys
+
+class RepoHandler(http.server.SimpleHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+os.chdir(sys.argv[1])
+server = http.server.HTTPServer(("127.0.0.1", 443), RepoHandler)
+context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+context.load_cert_chain(sys.argv[2], sys.argv[3])
+server.socket = context.wrap_socket(server.socket, server_side=True)
+server.serve_forever()
+PYTHON
+  await_url "https://$_host/$_probe"
+}
+
+await_url() {
+  for _i in 1 2 3 4 5 6 7 8 9 10; do
+    python3 -c 'import sys, urllib.request; urllib.request.urlopen(sys.argv[1], timeout=2)' \
+      "$1" 2>/dev/null && return
+    sleep 0.5
+  done
+  fail "server never answered $1"
+}
+
+# run_container <image> <label> [docker-run-arg]... — run the script on stdin in
+# <image> with the repo bind-mounted read-only at /src, and require it to reach
+# a PASS line. Callers quote the heredoc (<<'EOF') so $VAR resolves in-container.
+run_container() {
+  _image=$1
+  _label=$2
+  shift 2
+  _out=$(docker run --rm -i -v "$REPO_ROOT:/src:ro" "$@" "$_image" sh -eu) \
+    || { printf '%s\n' "$_out" >&2; fail "$_label ($_image) container run exited non-zero"; }
   printf '%s\n' "$_out"
-  assert_output_contains "$_out" '^PASS:' "$1 did not reach its PASS assertion"
+  assert_output_contains "$_out" '^PASS:' "$_label ($_image) did not reach its PASS assertion"
+}
+
+# run_debian_container <label> — run_container in debian:trixie-slim.
+run_debian_container() {
+  run_container debian:trixie-slim "$1"
 }

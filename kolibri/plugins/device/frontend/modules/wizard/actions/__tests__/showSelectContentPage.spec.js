@@ -2,6 +2,7 @@ import TaskResource from 'kolibri/apiResources/TaskResource';
 import { TaskTypes } from 'kolibri-common/utils/syncTaskUtils';
 import { loadChannelMetadata } from '../selectContentActions';
 import ChannelResource from '../../../../apiResources/deviceChannel';
+import { ContentWizardErrors } from '../../../../constants';
 import { defaultChannel } from '../../../../__tests__/utils/data';
 import { makeSelectContentPageStore } from '../../../../__tests__/utils/makeStore';
 
@@ -88,8 +89,8 @@ describe('loadChannelMetadata action', () => {
 
     it('errors from startTask are handled', () => {
       TaskResource.startTask.mockRejectedValue();
-      return loadChannelMetadata(store).then(() => {
-        expect(store.state.manageContent.wizard.status).toEqual('CONTENT_DB_LOADING_ERROR');
+      return expect(loadChannelMetadata(store)).rejects.toEqual({
+        error: ContentWizardErrors.CHANNEL_METADATA_DOWNLOAD_ERROR,
       });
     });
   });
@@ -137,8 +138,8 @@ describe('loadChannelMetadata action', () => {
 
     it('errors from startTask are handled', () => {
       TaskResource.startTask.mockRejectedValue();
-      return loadChannelMetadata(store).then(() => {
-        expect(store.state.manageContent.wizard.status).toEqual('CONTENT_DB_LOADING_ERROR');
+      return expect(loadChannelMetadata(store)).rejects.toEqual({
+        error: ContentWizardErrors.CHANNEL_METADATA_DOWNLOAD_ERROR,
       });
     });
   });
@@ -154,7 +155,4 @@ describe('loadChannelMetadata action', () => {
       return testNoChannelsAreImported(store);
     });
   });
-
-  // Not tested:
-  // * When channel import Tasks fail
 });

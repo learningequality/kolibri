@@ -278,7 +278,7 @@ class Storage:
             return self._orm_to_job(orm_job)
         return None
 
-    def filter_jobs(
+    def filter_orm_jobs(
         self,
         queue=None,
         queues=None,
@@ -321,8 +321,27 @@ class Storage:
         if func:
             queryset = queryset.filter(func=func)
 
-        queryset = self._filter_owner(queryset, supervisor_id, include_unowned)
+        return self._filter_owner(queryset, supervisor_id, include_unowned)
 
+    def filter_jobs(
+        self,
+        queue=None,
+        queues=None,
+        state=None,
+        repeating=None,
+        func=None,
+        supervisor_id=NO_VALUE,
+        include_unowned=False,
+    ):
+        queryset = self.filter_orm_jobs(
+            queue=queue,
+            queues=queues,
+            state=state,
+            repeating=repeating,
+            func=func,
+            supervisor_id=supervisor_id,
+            include_unowned=include_unowned,
+        )
         return [self._orm_to_job(o) for o in queryset]
 
     def _filter_owner(self, queryset, supervisor_id, include_unowned):

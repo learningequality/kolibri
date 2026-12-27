@@ -9,7 +9,10 @@
             :layout12="{ span: 9 }"
           >
             <h1>
-              <KLabeledIcon :icon="content.kind">
+              <KLabeledIcon>
+                <template #icon>
+                  <LearningActivityIcon :kind="content.learning_activities || []" />
+                </template>
                 <template>
                   {{ content.title }}
                 </template>
@@ -147,6 +150,7 @@
   import CoachContentLabel from 'kolibri-common/components/labels/CoachContentLabel';
   import InfoIcon from 'kolibri-common/components/labels/CoreInfoIcon';
   import SlotTruncator from 'kolibri-common/components/SlotTruncator';
+  import LearningActivityIcon from 'kolibri-common/components/ResourceDisplayAndSearch/LearningActivityIcon.vue';
   import MasteryModel from 'kolibri-common/components/labels/MasteryModel';
   import commonCoreStrings from 'kolibri/uiText/commonCoreStrings';
   import { licenseLongName, licenseDescriptionForConsumer } from 'kolibri/uiText/licenses';
@@ -166,6 +170,7 @@
       MultiPaneLayout,
       MasteryModel,
       SlotTruncator,
+      LearningActivityIcon,
     },
     mixins: [commonCoreStrings, commonCoach],
     props: {

@@ -3,8 +3,10 @@ import { nextTick, ref, reactive } from 'vue';
 import { render, screen, fireEvent } from '@testing-library/vue';
 import VueRouter from 'vue-router';
 import { useRoute, useRouter } from 'vue-router/composables';
+import LearningActivities from 'kolibri-constants/labels/LearningActivities';
 import { coursesStrings } from 'kolibri-common/strings/coursesStrings';
 import { pageHeading } from 'kolibri/composables/usePageTitle';
+import { iconsIn } from '../../../__tests__/utils/stubKIcon';
 import { PageNames } from '../../../constants';
 // eslint-disable-next-line import-x/named
 import useUnitDetail, { useUnitDetailMock } from '../../../composables/useUnitDetail';
@@ -50,8 +52,20 @@ const LESSONS_WITH_RESOURCES = [
     kind: 'lesson',
     content_ids: ['c1', 'c2'],
     resources: [
-      { id: 'r1', content_id: 'c1', title: 'Skeletal Structure - Reading', kind: 'document' },
-      { id: 'r2', content_id: 'c2', title: 'Skeletal Structure - Practice', kind: 'exercise' },
+      {
+        id: 'r1',
+        content_id: 'c1',
+        title: 'Skeletal Structure - Reading',
+        kind: 'document',
+        learning_activities: [LearningActivities.READ],
+      },
+      {
+        id: 'r2',
+        content_id: 'c2',
+        title: 'Skeletal Structure - Practice',
+        kind: 'exercise',
+        learning_activities: [],
+      },
     ],
   },
 ];
@@ -139,6 +153,33 @@ describe('UnitDetailPage', () => {
 
     expect(resourceTally).toHaveBeenCalledWith('c1');
     expect(resourceTally).toHaveBeenCalledWith('c2');
+  });
+
+  describe('resource rows', () => {
+    function iconsInTitleCell(title) {
+      const cell = screen.getByRole('cell', { name: title });
+      return iconsIn(cell);
+    }
+
+    beforeEach(() => {
+      useUnitDetail.mockImplementation(() =>
+        useUnitDetailMock({ lessons: ref(LESSONS_WITH_RESOURCES) }),
+      );
+    });
+
+    it("show the resource's learning activity icon", async () => {
+      render(UnitDetailPage);
+      await flushPromises();
+
+      expect(iconsInTitleCell(LESSONS_WITH_RESOURCES[0].resources[0].title)).toEqual(['readSolid']);
+    });
+
+    it('show no icon for a resource without learning activities', async () => {
+      render(UnitDetailPage);
+      await flushPromises();
+
+      expect(iconsInTitleCell(LESSONS_WITH_RESOURCES[0].resources[1].title)).toEqual([]);
+    });
   });
 
   it('shows learning objective text after switching to the learning objectives tab', async () => {

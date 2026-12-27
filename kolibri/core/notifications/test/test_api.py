@@ -1,4 +1,3 @@
-import sqlite3
 import uuid
 from datetime import timedelta
 from unittest.mock import patch
@@ -63,6 +62,7 @@ from kolibri.core.notifications.models import HelpReason
 from kolibri.core.notifications.models import LearnerProgressNotification
 from kolibri.core.notifications.models import NotificationEventType
 from kolibri.core.notifications.models import NotificationObjectType
+from kolibri.core.test.helpers import lower_sqlite_variable_limit
 from kolibri.utils.time_utils import local_now
 
 
@@ -3135,24 +3135,13 @@ class CourseSessionSyncNotificationsTestCase(APITestCase):
         assert self._course_rows(NotificationEventType.Completed)
 
     def test_summarylogs_beyond_sqlite_variable_limit_create_course_rows(self):
-        if connection.vendor != "sqlite" or not hasattr(
-            connection.connection, "setlimit"
-        ):
-            self.skipTest("Needs sqlite3.Connection.setlimit (Python 3.11+)")
         learners = [
             FacilityUserFactory.create(facility=self.facility) for _ in range(20)
         ]
         for learner in learners:
             self.classroom.add_member(learner)
             self._create_course_summarylog(self.resource_node, user=learner)
-        old_limit = connection.connection.setlimit(
-            sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, 10
-        )
-        self.addCleanup(
-            connection.connection.setlimit,
-            sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER,
-            old_limit,
-        )
+        lower_sqlite_variable_limit(self, 10)
 
         batch_process_summarylogs(
             ContentSummaryLog.objects.values_list("id", flat=True)

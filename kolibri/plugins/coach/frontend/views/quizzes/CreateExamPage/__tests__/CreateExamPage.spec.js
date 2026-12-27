@@ -89,7 +89,8 @@ async function openRecipientsPanel() {
   await global.flushPromises();
 }
 
-const EDIT_SECTION_ORDER = `${coreStrings.editAction$()} - ${enhancedQuizManagementStrings.sectionOrderLabel$()}`;
+const editSectionOrder = () =>
+  `${coreStrings.editAction$()} - ${enhancedQuizManagementStrings.sectionOrderLabel$()}`;
 
 async function waitForFocusMoves() {
   await global.flushPromises();
@@ -131,7 +132,7 @@ describe('CreateExamPage', () => {
         ],
       },
     ]);
-    const control = screen.getByText(EDIT_SECTION_ORDER).closest('a, button');
+    const control = screen.getByText(editSectionOrder()).closest('a, button');
     control.focus();
     await fireEvent.click(control);
     await waitForFocusMoves();

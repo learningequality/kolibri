@@ -66,11 +66,8 @@ describe('isValidUserInput', () => {
     ['an image', { type: 'image', options: {} }, {}],
     ['an ungraded widget', { type: 'dropdown', graded: false }, { value: 1 }],
     ['null input for input-number', { type: 'input-number' }, null],
+    ['input for a deprecated-standin', { type: 'deprecated-standin', options: {} }, 'anything'],
   ])('rejects %s', (_, widget, input) => {
     expect(isValidUserInput(widget, input)).toBe(false);
-  });
-
-  it.each(['anything', null])('accepts %j for a deprecated-standin', input => {
-    expect(isValidUserInput({ type: 'deprecated-standin', options: {} }, input)).toBe(true);
   });
 });

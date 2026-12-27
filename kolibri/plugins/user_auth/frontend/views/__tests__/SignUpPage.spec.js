@@ -162,7 +162,6 @@ describe('picture password modal behavior', () => {
   });
 
   it('stores picture password in sessionStorage and redirects when picture password is assigned', async () => {
-    // `__setPayload` calls `mockReset()`, so it has to precede `renderComponent`.
     client.__setPayload({ id: 'new_user', picture_password: '3.7.12' });
     const { container } = renderComponent({
       step: 2,

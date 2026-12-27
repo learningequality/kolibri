@@ -116,6 +116,20 @@ describe('HybridLearningFooter', () => {
       expect(router.currentRoute).toBe(initialRoute);
     });
 
+    it('focuses More options when Esc closes the menu', async () => {
+      const { user, option } = await openMenu();
+
+      option.focus();
+      await user.keyboard('{Escape}');
+
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: coreStrings.moreOptions$() })).toHaveFocus(),
+      );
+      expect(
+        screen.queryByRole('menuitem', { name: removeFromMyLibraryAction$() }),
+      ).not.toBeInTheDocument();
+    });
+
     it('cancels removal and stays on the page', async () => {
       const { user, router, initialRoute, option } = await openMenu();
       await user.click(option);

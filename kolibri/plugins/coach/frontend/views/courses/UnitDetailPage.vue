@@ -73,13 +73,13 @@
                       <tr>
                         <th
                           scope="col"
-                          class="visually-hidden"
+                          class="visuallyhidden"
                         >
                           {{ titleLabel$() }}
                         </th>
                         <th
                           scope="col"
-                          class="visually-hidden"
+                          class="visuallyhidden"
                         >
                           {{ progressLabel$() }}
                         </th>
@@ -94,8 +94,8 @@
                           class="resource-name"
                           :style="windowIsSmall ? { paddingInlineEnd: '24px' } : {}"
                         >
-                          <ContentIcon
-                            :kind="resource.kind"
+                          <LearningActivityIcon
+                            :kind="resource.learning_activities || []"
                             class="resource-icon"
                           />
                           {{ resource.title }}
@@ -162,13 +162,13 @@
                       <tr>
                         <th
                           scope="col"
-                          class="visually-hidden"
+                          class="visuallyhidden"
                         >
                           {{ learningObjectiveLabel$() }}
                         </th>
                         <th
                           scope="col"
-                          class="visually-hidden"
+                          class="visuallyhidden"
                         >
                           {{ learnerDistributionChartLabel$() }}
                         </th>
@@ -217,6 +217,7 @@
   import { enhancedQuizManagementStrings } from 'kolibri-common/strings/enhancedQuizManagementStrings';
   import usePageTitle from 'kolibri/composables/usePageTitle';
   import ContentIcon from 'kolibri-common/components/labels/ContentIcon';
+  import LearningActivityIcon from 'kolibri-common/components/ResourceDisplayAndSearch/LearningActivityIcon.vue';
   import AccordionContainer from 'kolibri-common/components/accordion/AccordionContainer';
   import AccordionItem from 'kolibri-common/components/accordion/AccordionItem';
   import store from '../../store';
@@ -251,6 +252,7 @@
       AccordionItem,
       CoachAppBarPage,
       ContentIcon,
+      LearningActivityIcon,
       SparklineBar,
       StatusSummary,
     },
@@ -429,18 +431,6 @@
   .resource-icon {
     flex-shrink: 0;
     margin-inline-end: 8px;
-  }
-
-  .visually-hidden {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    margin: -1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
-    border: 0;
   }
 
   .lo-table {

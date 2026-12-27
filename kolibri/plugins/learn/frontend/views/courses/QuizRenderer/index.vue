@@ -73,9 +73,11 @@
       >
         <div class="navigation-buttons-wrapper">
           <KButton
+            ref="nextButton"
             class="btn-flex"
             primary
             :disabled="questionNumber === questionsTotal - 1"
+            v-bind="{ 'supports-modality': 'keyboard' }"
             :aria-label="$tr('nextQuestion')"
             :text="displayNavigationButtonLabel ? $tr('nextQuestion') : ''"
             @click="goToQuestion(questionNumber + 1)"
@@ -89,8 +91,10 @@
             </template>
           </KButton>
           <KButton
+            ref="previousButton"
             class="btn-flex"
             :disabled="questionNumber === 0"
+            v-bind="{ 'supports-modality': 'keyboard' }"
             :aria-label="$tr('previousQuestion')"
             :text="displayNavigationButtonLabel ? $tr('previousQuestion') : ''"
             @click="goToQuestion(questionNumber - 1)"
@@ -157,6 +161,7 @@
   import useKResponsiveWindow from 'kolibri-design-system/lib/composables/useKResponsiveWindow';
   import commonCoreStrings from 'kolibri/uiText/commonCoreStrings';
   import shuffled from 'kolibri-common/utils/shuffled';
+  import handOffQuestionNavigationFocus from '../../../utils/handOffQuestionNavigationFocus';
   import ResourceLayout from '../../ResourceLayout/index.vue';
   import AnswerHistory from './AnswerHistory';
   import QuizReport from './QuizReport';
@@ -296,6 +301,9 @@
       },
     },
     watch: {
+      questionNumber() {
+        handOffQuestionNavigationFocus(this);
+      },
       itemId(newVal, oldVal) {
         if (newVal !== oldVal) {
           this.startTime = Date.now();
@@ -497,10 +505,10 @@
 
   .navigation-buttons-wrapper {
     display: flex;
+    flex-grow: 1;
     // Using row-reverse to make the "next" button come first in the DOM order for better
     // accessibility, but still have it appear on the right side visually.
     flex-direction: row-reverse;
-    flex-grow: 1;
     gap: 16px;
     justify-content: space-between;
   }
