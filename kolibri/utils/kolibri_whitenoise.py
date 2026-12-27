@@ -502,6 +502,8 @@ class DynamicWhiteNoise(WhiteNoise):
         sandbox_dynamic_locations=False,
         **kwargs,
     ):
+        # Opt-in because the alt origin mounts the sandbox's own HTML and JS as
+        # dynamic locations, and this CSP would stop them running.
         self.sandbox_dynamic_locations = sandbox_dynamic_locations
         whitenoise_settings = {
             # Use 120 seconds as the default cache time for static assets
@@ -549,9 +551,6 @@ class DynamicWhiteNoise(WhiteNoise):
             self.sandbox_dynamic_locations
             and self.dynamic_check is not None
             and self.dynamic_check.match(url)
-            and not (
-                self.static_prefix is not None and url.startswith(self.static_prefix)
-            )
         ):
             headers["X-Content-Type-Options"] = "nosniff"
             headers["Content-Security-Policy"] = "sandbox; default-src 'none'"
