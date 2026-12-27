@@ -11,6 +11,9 @@ logger = logging.getLogger(__name__)
 
 class OIDCKolibriAuthenticationBackend(OIDCAuthenticationBackend):
     def get_username(self, claim):
+        username_claim = self.get_settings("OIDC_USERNAME_CLAIM", "")
+        if username_claim:
+            return claim.get(username_claim)
         username = claim.get(
             "nickname"
         )  # according to https://openid.net/specs/openid-connect-core-1_0.html#StandardClaims
@@ -21,6 +24,22 @@ class OIDCKolibriAuthenticationBackend(OIDCAuthenticationBackend):
     def get_or_create_user(self, access_token, id_token, payload):
         """Returns a User instance if 1 user is found. Creates a user if not found
         and configured to do so. Returns nothing if multiple users are matched."""
+        # Check allowed domains against the verified ID token payload rather
+        # than verify_claims(user_info), which only sees unverified userinfo data.
+        allowed_domains = self.get_settings("OIDC_ALLOWED_DOMAINS", [])
+        if allowed_domains:
+            if (
+                not isinstance(payload, dict)
+                or payload.get("email_verified") is not True
+            ):
+                raise SuspiciousOperation("Email not verified in ID token")
+            hosted_domain = payload.get("hd")
+            if (
+                not isinstance(hosted_domain, str)
+                or hosted_domain.lower() not in allowed_domains
+            ):
+                raise SuspiciousOperation("ID token domain is not allowed")
+
         user_info = self.get_userinfo(access_token, id_token, payload)
         username = self.get_username(user_info)
         claims_verified = self.verify_claims(user_info)
