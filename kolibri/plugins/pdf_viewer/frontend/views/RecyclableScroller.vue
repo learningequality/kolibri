@@ -160,7 +160,7 @@
       const scroller = ref(null);
       const instance = getCurrentInstance();
       // handleResize is an Options API method, only available after setup returns.
-      useElementResize(scroller, () => instance?.proxy?.handleResize());
+      useElementResize(scroller, () => instance.proxy.handleResize());
       return { scroller };
     },
 

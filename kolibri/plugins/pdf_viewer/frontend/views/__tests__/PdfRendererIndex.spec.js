@@ -383,19 +383,40 @@ describe('PdfRendererIndex', () => {
     });
   });
 
+  describe('Viewer resize', () => {
+    it('re-fits the page scale when the viewer width changes', async () => {
+      localStorage.removeItem('pdf_scale');
+      await loadPdfContainer();
+      const scroller = vm.$refs.recycleList.$el;
+      vm.firstPageWidth = 100;
+      Object.defineProperty(scroller, 'clientWidth', { value: 800, configurable: true });
+      await fireEvent(window, new Event('resize'));
+      await global.flushPromises();
+      const initialScale = vm.scale;
+      expect(initialScale).toBeGreaterThan(0);
+
+      Object.defineProperty(scroller, 'clientWidth', { value: 400, configurable: true });
+      await fireEvent(window, new Event('resize'));
+      await global.flushPromises();
+
+      expect(vm.scale).toBeCloseTo(initialScale / 2);
+    });
+  });
+
   describe('Sidebar toggle', () => {
     it('notifies the scroller of resize when toggling the bookmarks sidebar', async () => {
       mockPDFJS.PdfDocument.getOutline.mockResolvedValueOnce([
         { title: 'Chapter 1', dest: null, items: [] },
       ]);
       await loadPdfContainer();
-      const handleResizeSpy = jest.spyOn(vm.$refs.recycleList, 'handleResize');
+      const onUpdate = jest.fn();
+      vm.$refs.recycleList.$on('update', onUpdate);
 
       const bookmarksBtn = screen.getByRole('button', { name: bookmarksLabel$() });
       await fireEvent.click(bookmarksBtn);
       await global.flushPromises();
 
-      expect(handleResizeSpy).toHaveBeenCalled();
+      expect(onUpdate).toHaveBeenCalled();
     });
   });
 });

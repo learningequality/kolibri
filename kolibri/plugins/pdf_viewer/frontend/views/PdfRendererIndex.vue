@@ -96,6 +96,7 @@
               class="pdf-container scroller-height"
               keyField="index"
               @update="handleUpdate"
+              @resize="fitToWidth"
             >
               <template #default="{ item }">
                 <PdfPage
@@ -482,6 +483,11 @@
           return this.$refs.recycleList.$el.clientWidth;
         }
         return this.$refs.pdfViewer ? this.$refs.pdfViewer.$el.clientWidth : 0;
+      },
+      fitToWidth() {
+        if (this.firstPageWidth) {
+          this.scale = this.viewerWidth() / (this.firstPageWidth * this.screenSizeMultiplier);
+        }
       },
       zoomIn() {
         this.setScale(Math.min(scaleIncrement * 20, this.scale + scaleIncrement));

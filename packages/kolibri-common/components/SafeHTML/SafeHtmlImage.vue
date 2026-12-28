@@ -116,9 +116,7 @@
       }
 
       // Rendered size is viewport-dependent through the 80vh cap, and
-      // container-dependent besides. Both auto-dispose on unmount; the observer
-      // catches a container narrowed without a window resize, the listener
-      // covers the browserslist targets that predate ResizeObserver.
+      // container-dependent besides.
       useElementResize(imgRef, updateExpandAvailability);
 
       return {
