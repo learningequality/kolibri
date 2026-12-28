@@ -1,7 +1,6 @@
 import itertools
 import logging
 import types
-from collections import OrderedDict
 
 from django.db import transaction
 from django.db.models import Exists
@@ -180,8 +179,6 @@ class CourseSessionSerializer(ModelSerializer):
         return attrs
 
     def to_internal_value(self, data):
-        data = OrderedDict(data)
-
         instance = super().to_internal_value(data)
 
         # course is a UUIDField on the model (not a FK); validate and resolve
