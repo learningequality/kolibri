@@ -1,5 +1,6 @@
 from rest_framework import filters
 from rest_framework import permissions
+from rest_framework.exceptions import ValidationError
 
 
 class KolibriAuthPermissionsFilter(filters.BaseFilterBackend):
@@ -21,6 +22,8 @@ class KolibriAuthPermissionsFilter(filters.BaseFilterBackend):
 def _ensure_raw_dict(d):
     if hasattr(d, "dict"):
         d = d.dict()
+    if not isinstance(d, dict):
+        raise ValidationError("Expected a JSON object.")
     return dict(d)
 
 
