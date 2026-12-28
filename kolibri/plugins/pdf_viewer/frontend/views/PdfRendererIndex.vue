@@ -297,9 +297,6 @@
       },
       showSideBar() {
         this.$nextTick(() => {
-          if (this.firstPageWidth) {
-            this.scale = this.viewerWidth() / (this.firstPageWidth * this.screenSizeMultiplier);
-          }
           // Without ResizeObserver, nothing else reports the sidebar changing the width.
           this.$refs.recycleList?.handleResize();
         });
@@ -485,7 +482,7 @@
         return this.$refs.pdfViewer ? this.$refs.pdfViewer.$el.clientWidth : 0;
       },
       fitToWidth() {
-        if (this.firstPageWidth) {
+        if (this.firstPageWidth && localStorage.getItem('pdf_scale') === null) {
           this.scale = this.viewerWidth() / (this.firstPageWidth * this.screenSizeMultiplier);
         }
       },

@@ -384,6 +384,10 @@ describe('PdfRendererIndex', () => {
   });
 
   describe('Viewer resize', () => {
+    afterEach(() => {
+      localStorage.removeItem('pdf_scale');
+    });
+
     it('re-fits the page scale when the viewer width changes', async () => {
       localStorage.removeItem('pdf_scale');
       await loadPdfContainer();
@@ -400,6 +404,18 @@ describe('PdfRendererIndex', () => {
       await global.flushPromises();
 
       expect(vm.scale).toBeCloseTo(initialScale / 2);
+    });
+
+    it('keeps a saved zoom when the viewer resizes', async () => {
+      await loadPdfContainer();
+      vm.firstPageWidth = 100;
+      localStorage.setItem('pdf_scale', '2');
+      vm.scale = 2;
+      await global.flushPromises();
+
+      vm.$refs.recycleList.$emit('resize');
+
+      expect(vm.scale).toBe(2);
     });
   });
 
