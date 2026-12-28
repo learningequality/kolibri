@@ -21,7 +21,8 @@
 <script>
 
   import { onMounted, onUpdated, ref } from 'vue';
-  import { useEventListener, useMutationObserver, useResizeObserver } from '@vueuse/core';
+  import { useMutationObserver } from '@vueuse/core';
+  import useElementResize from '../../composables/useElementResize';
 
   export default {
     name: 'SafeHtmlTable',
@@ -43,8 +44,7 @@
       // Both auto-dispose on unmount. The observer catches a container narrowed
       // without a window resize; the listener covers the browserslist targets
       // that predate ResizeObserver.
-      useResizeObserver(container, measure);
-      useEventListener(window, 'resize', measure);
+      useElementResize(container, measure);
       // A child component, such as SafeHtmlMath, can widen the table in its own
       // re-render, which onUpdated here never sees.
       useMutationObserver(container, measure, { childList: true, subtree: true });

@@ -1,6 +1,7 @@
 <template>
 
   <div
+    ref="scroller"
     v-observe-visibility="handleVisibilityChange"
     class="vue-recycle-scroller"
     :class="{
@@ -81,8 +82,6 @@
     >
       <slot name="after"></slot>
     </div>
-
-    <ResizeObserver @notify="handleResize" />
   </div>
 
 </template>
@@ -90,10 +89,11 @@
 
 <script>
 
-  import { ResizeObserver } from 'vue-resize';
+  import { getCurrentInstance, ref } from 'vue';
   import { ObserveVisibility } from 'vue-observe-visibility';
   import ScrollParent from 'scrollparent';
   import logger from 'kolibri-logging';
+  import useElementResize from 'kolibri-common/composables/useElementResize';
 
   const logging = logger.getLogger(__filename);
 
@@ -152,12 +152,16 @@
   export default {
     name: 'RecyclableScroller',
 
-    components: {
-      ResizeObserver,
-    },
-
     directives: {
       ObserveVisibility,
+    },
+
+    setup() {
+      const scroller = ref(null);
+      const instance = getCurrentInstance();
+      // handleResize is an Options API method, only available after setup returns.
+      useElementResize(scroller, () => instance?.proxy?.handleResize());
+      return { scroller };
     },
 
     props: {

@@ -12,7 +12,7 @@ jest.mock('pdfjs-dist/legacy/build/pdf', () => require('../__mocks__/pdfjsMock')
 jest.mock('lodash/debounce', () => fn => fn);
 jest.mock('lodash/throttle', () => fn => fn);
 
-const { zoomIn$, zoomOut$ } = coreStrings;
+const { zoomIn$, zoomOut$, bookmarksLabel$ } = coreStrings;
 
 const DUMMY_PDF_URL = 'http://localhost:8000/test.pdf';
 
@@ -380,6 +380,22 @@ describe('PdfRendererIndex', () => {
       await global.flushPromises();
 
       expect(localStorage.getItem('pdf_scale')).toBeNull();
+    });
+  });
+
+  describe('Sidebar toggle', () => {
+    it('notifies the scroller of resize when toggling the bookmarks sidebar', async () => {
+      mockPDFJS.PdfDocument.getOutline.mockResolvedValueOnce([
+        { title: 'Chapter 1', dest: null, items: [] },
+      ]);
+      await loadPdfContainer();
+      const handleResizeSpy = jest.spyOn(vm.$refs.recycleList, 'handleResize');
+
+      const bookmarksBtn = screen.getByRole('button', { name: bookmarksLabel$() });
+      await fireEvent.click(bookmarksBtn);
+      await global.flushPromises();
+
+      expect(handleResizeSpy).toHaveBeenCalled();
     });
   });
 });

@@ -16,7 +16,6 @@
     "scrollparent": "^2.1.0",
     "vue": "catalog:",
     "vue-observe-visibility": "^1.0.0",
-    "vue-resize": "^1.0.1",
     "web-streams-polyfill": "catalog:"
   },
   "devDependencies": {
