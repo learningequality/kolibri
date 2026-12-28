@@ -3,13 +3,11 @@ from unittest.mock import Mock
 from django.test import TestCase
 from django.urls import reverse
 from rest_framework import status
-from rest_framework.exceptions import ValidationError
 from rest_framework.test import APITestCase
 
 from ..models import Facility
 from ..models import FacilityUser
 from ..models import KolibriAnonymousUser
-from ..permissions import _ensure_raw_dict
 from ..permissions import KolibriAuthPermissions
 from ..permissions.base import BasePermissions
 from ..permissions.general import AllowAll
@@ -155,34 +153,6 @@ class KolibriAuthPermissionsTestCase(TestCase):
         obj = Mock()
         perm_obj = KolibriAuthPermissions()
         self.assertFalse(perm_obj.has_object_permission(request, view, obj))
-
-    def test_non_object_post_bodies_raise_validation_error(self):
-        perm_obj = KolibriAuthPermissions()
-        view = Mock()
-        for body in (5, "ab", [5], [[1, 2]]):
-            with self.subTest(body=body):
-                request = Mock(method="POST", data=body)
-                with self.assertRaises(ValidationError):
-                    perm_obj.has_permission(request, view)
-
-
-class EnsureRawDictTestCase(TestCase):
-    def test_dict_is_returned(self):
-        data = {"username": "test"}
-        self.assertEqual(_ensure_raw_dict(data), data)
-
-    def test_object_with_dict_method_is_unwrapped(self):
-        class FakeQueryDict:
-            def dict(self):
-                return {"a": 1}
-
-        self.assertEqual(_ensure_raw_dict(FakeQueryDict()), {"a": 1})
-
-    def test_non_object_bodies_raise_validation_error(self):
-        for body in (5, "ab", [1, 2], None):
-            with self.subTest(body=body):
-                with self.assertRaises(ValidationError):
-                    _ensure_raw_dict(body)
 
 
 class MalformedPostBodyTestCase(APITestCase):
