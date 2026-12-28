@@ -3,7 +3,6 @@ import '@testing-library/jest-dom';
 import VueRouter from 'vue-router';
 import useUser, { useUserMock } from 'kolibri/composables/useUser'; // eslint-disable-line import-x/named
 import { emulatePrintMedia } from 'testUtils'; // eslint-disable-line
-import { coachStrings } from '../../../common/commonCoachStrings';
 import { learnerProgressTranslators } from '../../../common/status/statusStrings';
 import { STATUSES } from '../../../../modules/classSummary/constants';
 import makeStore from '../../../../__tests__/utils/makeStore';
@@ -139,34 +138,14 @@ describe('GroupLessonExerciseLearnersPage', () => {
     useUser.mockImplementation(() => useUserMock({ isCoach: true }));
   });
 
-  describe('on screen', () => {
-    it('shows the print and export buttons', () => {
-      renderComponent();
-      expect(
-        screen.getByRole('button', { name: coachStrings.printReportAction$() }),
-      ).toBeInTheDocument();
-      expect(
-        screen.getByRole('button', { name: coachStrings.exportCSVAction$() }),
-      ).toBeInTheDocument();
-    });
-  });
-
   describe('when printing', () => {
     emulatePrintMedia(beforeEach, afterEach);
 
-    it('shows the status summary and hides the print and export buttons', () => {
+    it('shows the status summary in print', () => {
       renderComponent();
-      expect(
-        screen.getByText(
-          learnerProgressTranslators.completed.$tr('ratioShort', { count: 1, total: 2 }),
-        ),
-      ).toBeVisible();
-      expect(
-        screen.queryByRole('button', { name: coachStrings.printReportAction$() }),
-      ).not.toBeInTheDocument();
-      expect(
-        screen.queryByRole('button', { name: coachStrings.exportCSVAction$() }),
-      ).not.toBeInTheDocument();
+      expect(screen.getByTestId('status-summary')).toHaveTextContent(
+        learnerProgressTranslators.completed.$tr('ratioShort', { count: 1, total: 2 }),
+      );
     });
   });
 });

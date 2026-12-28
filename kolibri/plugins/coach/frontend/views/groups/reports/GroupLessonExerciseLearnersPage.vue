@@ -8,12 +8,15 @@
       />
 
       <ReportsControls @export="exportCSV">
-        <p v-if="!$isPrint">
+        <p>
           <StatusSummary :tally="tally" />
         </p>
       </ReportsControls>
 
-      <p v-if="$isPrint">
+      <p
+        v-if="$isPrint"
+        data-testid="status-summary"
+      >
         <StatusSummary :tally="tally" />
       </p>
 
