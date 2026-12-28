@@ -8,10 +8,14 @@
       />
 
       <ReportsControls @export="exportCSV">
-        <p>
+        <p v-if="!$isPrint">
           <StatusSummary :tally="tally" />
         </p>
       </ReportsControls>
+
+      <p v-if="$isPrint">
+        <StatusSummary :tally="tally" />
+      </p>
 
       <ReportsLearnersTable
         :entries="table"
