@@ -1,10 +1,13 @@
 import { get, set } from '@vueuse/core';
+import flushPromises from 'flush-promises';
 import omit from 'lodash/omit';
 import client from 'kolibri/client';
 import { UserKinds } from 'kolibri/constants';
 import useUser, { useUserMock } from 'kolibri/composables/useUser'; // eslint-disable-line
 import useTotalProgress, { useTotalProgressMock } from 'kolibri/composables/useTotalProgress'; // eslint-disable-line
 import { ref } from 'vue';
+import TrackProgressResource from 'kolibri-common/apiResources/TrackProgressResource';
+import pending from '../../__tests__/utils/pending';
 import useProgressTracking from '../useProgressTracking';
 
 jest.mock('kolibri/urls');
@@ -1361,6 +1364,60 @@ describe('useProgressTracking composable', () => {
       await updateContentSession({ progress: 1 });
 
       expect(client.mock.calls[0][0].data.progress_delta).toEqual(1);
+    });
+
+    describe('when the next session starts before a save lands', () => {
+      const nextNode = { ...node, id: 'next_node', content_id: 'next_content_id' };
+      const nextAttempt = { id: 'next_attempt', item: 'next_item', time_spent: 5 };
+      let tracking;
+      let updateSession;
+
+      beforeEach(async () => {
+        useUser.mockImplementation(() =>
+          useUserMock({ isUserLoggedIn: true, kind: [UserKinds.LEARNER] }),
+        );
+        set(totalProgressMock.totalProgress, 0);
+        tracking = await initStore();
+        const firstSave = pending();
+        updateSession = jest
+          .spyOn(TrackProgressResource, 'updateSession')
+          .mockReturnValueOnce(firstSave.promise)
+          .mockResolvedValue({ complete: true });
+        tracking.updateContentSession({ progress: 1 });
+        tracking.updateContentSession({ contentState: { test: 'test' }, immediate: true });
+        await flushPromises();
+        client.__setPayload({
+          session_id: 'next_session_id',
+          context: { node_id: nextNode.id },
+          complete: false,
+          progress: 0.4,
+          pastattempts: [{ ...nextAttempt }],
+        });
+        await tracking.initContentSession({ node: nextNode });
+        firstSave.resolve({ complete: true, attempts: [{ ...nextAttempt, time_spent: 9 }] });
+        await flushPromises();
+      });
+
+      afterEach(() => {
+        updateSession.mockRestore();
+      });
+
+      it('keeps the progress and attempts of the next session', () => {
+        expect(get(tracking.complete)).toBe(false);
+        expect(get(tracking.progress)).toEqual(0.4);
+        expect(get(tracking.pastattempts)).toEqual([nextAttempt]);
+      });
+
+      it('sends a queued save to the session it was made in', () => {
+        expect(updateSession.mock.calls.map(([sessionId]) => sessionId)).toEqual([
+          'test_session_id',
+          'test_session_id',
+        ]);
+      });
+
+      it('adds the completed resource to the total progress once', () => {
+        expect(get(totalProgressMock.totalProgress)).toEqual(1);
+      });
     });
   });
 });

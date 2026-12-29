@@ -1,9 +1,10 @@
-import { ref } from 'vue';
+import { del, ref } from 'vue';
 import { fireEvent, render, screen } from '@testing-library/vue';
 import flushPromises from 'flush-promises';
 import { clearError, error } from 'kolibri/utils/appError';
 import TrackProgressResource from 'kolibri-common/apiResources/TrackProgressResource';
 import pending from '../../../__tests__/utils/pending';
+import useContentNodeProgress from '../../../composables/useContentNodeProgress';
 import useCourseContentProgress, {
   injectCourseContentProgress,
 } from '../useCourseContentProgressTracking';
@@ -52,8 +53,11 @@ function renderSession({ contentNode = ref(null), activeTest = ref(null) }) {
 }
 
 describe('useCourseContentProgress', () => {
+  const { contentNodeProgressMap } = useContentNodeProgress();
+
   afterEach(() => {
     clearError();
+    Object.keys(contentNodeProgressMap).forEach(id => del(contentNodeProgressMap, id));
     jest.resetAllMocks();
   });
 
@@ -112,6 +116,28 @@ describe('useCourseContentProgress', () => {
       await flushPromises();
       expect(screen.getByTestId('session')).toHaveTextContent('0.25');
     });
+  });
+
+  it('records progress reported by a closing viewer under its own resource', async () => {
+    const left = resource('left');
+    const opened = resource('opened');
+    const openedSession = pending();
+    TrackProgressResource.create
+      .mockResolvedValueOnce(sessionFor(left.id, 0.5))
+      .mockReturnValueOnce(openedSession.promise);
+    TrackProgressResource.updateSession.mockResolvedValue({});
+    const contentNode = ref(left);
+    renderSession({ contentNode });
+    await flushPromises();
+    expect(contentNodeProgressMap[left.content_id]).toBe(0.5);
+    contentNode.value = opened;
+    await flushPromises();
+    await fireEvent.click(screen.getByTestId('add-progress'));
+    openedSession.resolve(sessionFor(opened.id, 0));
+    await flushPromises();
+    expect(screen.getByTestId('session')).toHaveTextContent(/^0$/);
+    expect(contentNodeProgressMap[left.content_id]).toBe(0.8);
+    expect(contentNodeProgressMap[opened.content_id]).toBe(0);
   });
 
   it.each([

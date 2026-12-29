@@ -66,16 +66,18 @@ export default function useCourseContentProgress({
     sessionRequestId++;
   });
 
+  const contentIds = {};
+
   /**
-   * Update the progress of the content node in the shared progress store
+   * Update the progress of the session's content node in the shared progress store
    * in the useContentNodeProgress composable. Do this to have a single
    * source of truth for referencing progress of content nodes.
    */
   const cacheProgress = () => {
-    const node = contentNode.value;
-    if (node) {
+    const contentId = contentIds[context.value?.node_id];
+    if (contentId) {
       setContentNodeProgress({
-        content_id: node.content_id,
+        content_id: contentId,
         progress: progress.value,
       });
     }
@@ -141,6 +143,7 @@ export default function useCourseContentProgress({
         payload.courseTest = test;
       } else {
         payload.node = node;
+        contentIds[node.id] = node.content_id;
       }
 
       await initContentSession(payload);
