@@ -359,7 +359,8 @@
         })
           .then() // If successful, should redirect to LessonSummaryPage
           .catch(error => {
-            const errors = CatchErrors(error, [ERROR_CONSTANTS.UNIQUE]);
+            this.detailsModalIsDisabled = false;
+            const errors = CatchErrors(error, [ERROR_CONSTANTS.UNIQUE, 'BLANK']);
             if (errors) {
               this.$refs.detailsModal.handleSubmitTitleFailure();
             } else if (error.response && error.response.data && error.response.data.learner_ids) {
@@ -367,7 +368,6 @@
             } else {
               this.$refs.detailsModal.handleSubmitFailure();
             }
-            this.detailsModalIsDisabled = false;
           });
       },
       // modal about lesson sizes should only exist of LODs exist in the class

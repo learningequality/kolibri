@@ -435,9 +435,11 @@
       handleSubmitTitleFailure() {
         this.formIsSubmitted = false;
         this.showTitleError = true;
-        this.$refs.titleField.focus();
-        // Scroll to the title field in case focus() didn't do that immediately
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        this.$nextTick(() => {
+          this.$refs.titleField.focus();
+          // Scroll to the title field in case focus() didn't do that immediately
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        });
       },
       /**
        * Clear the displayed validation and server-error notices after a
