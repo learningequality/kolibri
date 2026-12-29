@@ -135,7 +135,7 @@ You can now begin using Pyenv.
 Use the `pyenv` command in your terminal to install a recent version of Python:
 
 ```
-pyenv install 3.9.9
+pyenv install 3.10.21
 ```
 
 The [PyEnv installation wiki](https://github.com/pyenv/pyenv/wiki/Common-build-problems) provides a list of common issues when installing Python versions on different operating systems.
@@ -143,10 +143,10 @@ The [PyEnv installation wiki](https://github.com/pyenv/pyenv/wiki/Common-build-p
 You can now activate this version of Python just for this shell session:
 
 ```
-pyenv shell 3.9.9
+pyenv shell 3.10.21
 ```
 
-Now if you check the Python version it should be 3.9.9:
+Now if you check the Python version it should be 3.10.21:
 
 ```
 python --version

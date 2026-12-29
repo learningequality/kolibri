@@ -389,11 +389,11 @@ jobs:
           archive: false
           if-no-files-found: ignore
   test_whl_file:
-    name: Test WHL file with uv-supported Python versions
+    name: Test WHL file
     needs: whl
     strategy:
       matrix:
-        python-version: ['3.8', '3.9', '3.10', '3.11', '3.12', '3.13', '3.14']
+        python-version: ['3.10', '3.11', '3.12', '3.13', '3.14']
         cext: [true, false]
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -420,28 +420,6 @@ jobs:
         env:
           KOLIBRI_NO_C_EXTENSIONS: ${{ matrix.cext == false && '1' || '' }}
         run: .venv/bin/kolibri configure setup
-  test_whl_file_no_uv:
-    name: Test WHL file with Python versions without uv support
-    needs: whl
-    strategy:
-      matrix:
-        python-version: [3.6, 3.7]
-        cext: [true, false]
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    container:
-      image: python:${{ matrix.python-version }}-buster
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          name: ${{ needs.whl.outputs.whl-file-name }}
-          path: dist
-      - name: Install WHL file
-        run: pip install dist/${{ needs.whl.outputs.whl-file-name }}
-      - name: Smoke test WHL file
-        env:
-          KOLIBRI_NO_C_EXTENSIONS: ${{ matrix.cext == false && '1' || '' }}
-        run: kolibri configure setup
   # Single stable check for branch protection. Gate on this one job so matrix
   # or implementation changes in the smoke tests don't require updating the
   # required-checks list in branch protection.
@@ -451,7 +429,6 @@ jobs:
       - whl
       - browser_smoke_test
       - test_whl_file
-      - test_whl_file_no_uv
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10

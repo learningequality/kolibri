@@ -1437,7 +1437,8 @@ class ReferentiallyBrokenChannelTestCase(TransactionTestCase):
     """
 
     def setUp(self):
-        _, self.content_db_path = tempfile.mkstemp(suffix=".sqlite3")
+        fd, self.content_db_path = tempfile.mkstemp(suffix=".sqlite3")
+        os.close(fd)
         self.addCleanup(os.remove, self.content_db_path)
         data = load_content_fixture_data(CONTENT_SCHEMA_VERSION)
         data["content_file"].append(

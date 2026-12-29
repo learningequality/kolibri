@@ -5,13 +5,13 @@ Kolibri Content hooks
 Hooks for managing the display and viewing of content.
 """
 
+import importlib.resources
 import json
 from abc import abstractmethod
 
 from django.conf import settings
 from django.core.serializers.json import DjangoJSONEncoder
 from django.utils.safestring import mark_safe
-from importlib_resources import files
 from le_utils.constants import file_formats
 from le_utils.constants import format_presets
 
@@ -131,7 +131,7 @@ class SandboxedContentViewerHook(ContentViewerHook):
         """
         Returns the filesystem path to the plugin's static directory.
         """
-        return str(files(self._module_path).joinpath("static"))
+        return str(importlib.resources.files(self._module_path).joinpath("static"))
 
     @property
     def sandbox_handler_unique_id(self):

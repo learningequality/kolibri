@@ -1,6 +1,5 @@
 import os
-
-from importlib_resources import files
+from importlib.resources import files
 
 from kolibri.core.content.hooks import SandboxedContentViewerHook
 from kolibri.core.kolibri_plugin import FrontEndPolyfillAssetHook

@@ -19,3 +19,4 @@ build:
       - UV_PROJECT_ENVIRONMENT="${READTHEDOCS_VIRTUALENV_PATH}" uv sync --frozen --group docs
 sphinx:
   configuration: docs/conf.py
+  fail_on_warning: true

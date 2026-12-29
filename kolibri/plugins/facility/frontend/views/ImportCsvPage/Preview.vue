@@ -163,23 +163,28 @@
         />
       </p>
     </template>
-    <p v-else>
-      <KButtonGroup>
-        <KButton
-          :text="$tr('back')"
-          appearance="raised-button"
-          class="back-button"
-          @click="reset"
-        />
-        <KButton
-          v-if="!isError && hasChanges"
-          :text="$tr('import')"
-          appearance="raised-button"
-          primary
-          @click="startSavingUsers"
-        />
-      </KButtonGroup>
-    </p>
+    <template v-else>
+      <p v-if="!isError && removesOwnAdminRole">
+        {{ $tr('forceLogoutWarning') }}
+      </p>
+      <p>
+        <KButtonGroup>
+          <KButton
+            :text="$tr('back')"
+            appearance="raised-button"
+            class="back-button"
+            @click="reset"
+          />
+          <KButton
+            v-if="!isError && hasChanges"
+            :text="$tr('import')"
+            appearance="raised-button"
+            primary
+            @click="startSavingUsers"
+          />
+        </KButtonGroup>
+      </p>
+    </template>
   </div>
   <!-- eslint-enable max-len -->
 
@@ -224,6 +229,7 @@
         'per_line_errors',
         'classes_report',
         'users_report',
+        'removesOwnAdminRole',
         'status',
       ]),
     },
@@ -312,6 +318,12 @@
       import: {
         message: 'Import',
         context: 'Refers to importing CSV files.',
+      },
+      forceLogoutWarning: {
+        message:
+          'Warning: By making yourself a non-admin, you will be logged out after clicking "Import".',
+        context:
+          "Warning on the 'Import users' preview screen, displayed if the CSV file changes the user type of the admin who is importing it to a non-admin.",
       },
     },
   };

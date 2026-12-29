@@ -71,6 +71,10 @@ describe.each([
   ['a practice quiz', practiceQuiz],
   ['a coach quiz', coachQuiz],
 ])('questionDetail/actions setLearners for %s', (_, contentParams) => {
+  beforeEach(() => {
+    client.__reset();
+  });
+
   it("requests only each learner's latest attempt", async () => {
     client.__setPayload([]);
     await setLearners(makeStore(), contentParams);
@@ -85,6 +89,10 @@ describe.each([
 });
 
 describe('questionDetail/actions setLearners for an exercise', () => {
+  beforeEach(() => {
+    client.__reset();
+  });
+
   it('requests every attempt', async () => {
     client.__setPayload([]);
     await setLearners(makeStore({ modality: null }), { exerciseId: EXERCISE_ID });

@@ -17,6 +17,10 @@ function makeContext(permissions) {
 }
 
 describe('addOrUpdateUserPermissions', () => {
+  beforeEach(() => {
+    client.__reset();
+  });
+
   it('PATCHes the existing row when the user already has device permissions', async () => {
     client.__setPayload(SAVED_USER);
     const context = makeContext({

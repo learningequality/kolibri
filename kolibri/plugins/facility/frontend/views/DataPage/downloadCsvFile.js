@@ -1,7 +1,6 @@
 import urls from 'kolibri/urls';
 
-// csvType is 'session', 'summary' or 'user'. Clicked rather than opened because
-// `window.open` silently does nothing in the webviews the installed apps render Kolibri in.
+// csvType is 'session', 'summary' or 'user'.
 export default function downloadCsvFile(csvType, facilityId) {
   const link = document.createElement('a');
   link.href = urls['kolibri:kolibri.plugins.facility:download_csv_file'](csvType, facilityId);

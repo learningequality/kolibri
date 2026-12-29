@@ -3,7 +3,7 @@ import { get } from '@vueuse/core';
 import isEqual from 'lodash/isEqual';
 import { useRoute } from 'vue-router/composables';
 import useBaseSearch from 'kolibri-common/composables/useBaseSearch';
-import { currentDeviceData } from './useDevices';
+import { currentDeviceData } from './currentDeviceData';
 import useContentNodeProgress from './useContentNodeProgress';
 import useLanguageFilter from './useLanguageFilter';
 

@@ -383,7 +383,7 @@ We use the Crowdin platform to enable third parties to translate the strings in 
 Prerequisites
 ~~~~~~~~~~~~~
 
-The tooling requires a minimum Python version of 3.9 (for ``functools.cache`` support).
+The tooling requires a minimum Python version of 3.10, as Kolibri does.
 
 You'll need to have GNU ``gettext`` available on your path. You may be able to install it using your system's package manager.
 

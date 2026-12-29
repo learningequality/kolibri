@@ -1881,6 +1881,26 @@ class ContentNodeAPITestCase(ContentNodeAPIBase, APITestCase):
         returned_ids = {ch["id"] for ch in with_filter_response.data}
         self.assertIn(quiz_channel_id, returned_ids)
 
+    def test_channelmetadata_include_coach_content_filter(self):
+        for name, coach_content in (("coach only", True), ("learner", False)):
+            root = self._make_variant_node(
+                name, content_kinds.TOPIC, None, coach_content=coach_content
+            )
+            content.ChannelMetadata.objects.create(
+                id=root.channel_id, name=name, root=root, public=True
+            )
+        for prefix in ("", "public"):
+            url = reverse(f"kolibri:core:{prefix}channel-list")
+            for params, expected in (
+                ({}, {"coach only", "learner"}),
+                ({"include_coach_content": "true"}, {"coach only", "learner"}),
+                ({"include_coach_content": "false"}, {"learner"}),
+            ):
+                with self.subTest(url=url, params=params):
+                    response = self.client.get(url, params)
+                    names = {channel["name"] for channel in response.data}
+                    self.assertEqual(names & {"coach only", "learner"}, expected)
+
     def test_base_languages_partial_index(self):
         table = content.ContentNode._meta.db_table
         index = "contentnode_tree_lang_lft_idx"

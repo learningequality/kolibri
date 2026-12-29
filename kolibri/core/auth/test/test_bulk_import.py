@@ -13,6 +13,7 @@ from django.test import override_settings
 from django.test import TestCase
 from django.utils import timezone
 from django.utils import translation
+from morango.models import DeletedModels
 
 from kolibri.core.auth.constants import demographics
 from kolibri.core.auth.constants import role_kinds
@@ -26,6 +27,7 @@ from kolibri.core.utils.csv import open_csv_for_writing
 from ..utils import bulk_import as b
 from ..utils.bulk_export import labels
 from .helpers import create_dummy_facility_data
+from .helpers import enable_picture_password
 from .test_api import FacilityUserFactory
 
 CLASSROOMS = 2
@@ -715,6 +717,129 @@ class ImportTestCase(TestCase):
                 self.assertEqual(
                     FacilityUser.objects.get(id=user.id).full_name, full_name
                 )
+
+    def _create_user(self, username, role_kind=None):
+        user = FacilityUserFactory.create(
+            username=username, full_name=username, facility=self.facility
+        )
+        if role_kind:
+            self.facility.add_role(user, role_kind)
+        return user
+
+    def _import_user_type(self, user, user_type, *args, assigned_to=""):
+        row = self._learner_row(user.id, user.username, user.full_name)
+        row[4] = user_type
+        row[9] = assigned_to
+        return self._import_rows([row], *args)
+
+    def _facility_role_kinds(self, user):
+        return sorted(
+            user.roles.filter(collection=self.facility).values_list("kind", flat=True)
+        )
+
+    def test_learner_user_type_removes_facility_role(self):
+        for role_kind in (role_kinds.COACH, role_kinds.ADMIN):
+            with self.subTest(role_kind=role_kind):
+                user = self._create_user(f"user_{role_kind}", role_kind)
+
+                self._import_user_type(user, "LEARNER")
+
+                self.assertEqual(self._facility_role_kinds(user), [])
+
+    def test_learner_user_type_removes_role_when_name_also_changes(self):
+        user = self._create_user("bob", role_kinds.COACH)
+
+        self._import_rows([self._learner_row(user.id, "bob", "Robert")])
+
+        self.assertEqual(self._facility_role_kinds(user), [])
+
+    def test_admin_user_type_replaces_coach_role(self):
+        user = self._create_user("bob", role_kinds.COACH)
+
+        self._import_user_type(user, "ADMIN")
+
+        self.assertEqual(self._facility_role_kinds(user), [role_kinds.ADMIN])
+
+    def test_username_normalized_on_save_keeps_role(self):
+        user = self._create_user(
+            "jos\N{LATIN SMALL LETTER E WITH ACUTE}", role_kinds.COACH
+        )
+        row = self._learner_row(
+            user.id, "jose\N{COMBINING ACUTE ACCENT}", user.full_name
+        )
+        row[4] = "FACILITY_COACH"
+
+        errors = self._import_rows([row])
+
+        self.assertEqual(errors, [])
+        self.assertEqual(self._facility_role_kinds(user), [role_kinds.COACH])
+
+    def test_role_only_change_keeps_classes_of_user_stored_unnormalized(self):
+        user = self._create_user(
+            "m\N{FEMININE ORDINAL INDICATOR}jose", role_kinds.COACH
+        )
+        classroom = Classroom.objects.create(name="Class A", parent=self.facility)
+        classroom.add_member(user)
+        classroom.add_coach(user)
+        row = self._learner_row(user.id, user.username, user.full_name)
+        row[4] = "ADMIN"
+        row[8] = row[9] = classroom.name
+
+        errors = self._import_rows([row])
+
+        self.assertEqual(errors, [])
+        self.assertEqual(self._facility_role_kinds(user), [role_kinds.ADMIN])
+        self.assertIn(user, classroom.get_members())
+        self.assertIn(user, classroom.get_coaches())
+
+    def test_class_coach_keeps_class_whatever_coaching_user_type(self):
+        classroom = Classroom.objects.create(name="Class A", parent=self.facility)
+        for user_type, role_kind in (
+            ("FACILITY_COACH", role_kinds.COACH),
+            ("CLASS_COACH", role_kinds.ASSIGNABLE_COACH),
+            ("ADMIN", role_kinds.ADMIN),
+        ):
+            with self.subTest(user_type=user_type):
+                user = self._create_user(f"user_{user_type}")
+                class_role = classroom.add_coach(user)
+
+                self._import_user_type(user, user_type, assigned_to=classroom.name)
+
+                self.assertEqual(self._facility_role_kinds(user), [role_kind])
+                self.assertIn(user, classroom.get_coaches())
+                self.assertFalse(
+                    DeletedModels.objects.filter(id=class_role.id).exists()
+                )
+
+    def test_coach_imported_as_learner_gets_picture_password(self):
+        enable_picture_password(self.facility)
+        classroom = Classroom.objects.create(name="Class A", parent=self.facility)
+        for coaches_class in (False, True):
+            with self.subTest(coaches_class=coaches_class):
+                user = self._create_user(f"coach_{coaches_class}", role_kinds.COACH)
+                if coaches_class:
+                    classroom.add_coach(user)
+
+                self._import_user_type(user, "LEARNER")
+
+                user.refresh_from_db()
+                self.assertIsNotNone(user.picture_password)
+
+    def test_role_only_change_counts_user_as_updated(self):
+        user = self._create_user("bob", role_kinds.COACH)
+        for args in (("--dryrun",), ()):
+            with self.subTest(args=args):
+                with self.assertLogs(
+                    "kolibri.core.auth.utils.bulk_import", level="INFO"
+                ) as logs:
+                    self._import_user_type(user, "LEARNER", *args)
+
+                users_report = next(
+                    record.args
+                    for record in logs.records
+                    if record.msg == "Users report: %s"
+                )
+                self.assertEqual(users_report["updated"], 1)
 
     def test_row_shorter_than_header_creates_user(self):
         _, csv_filename = tempfile.mkstemp(suffix=".csv")

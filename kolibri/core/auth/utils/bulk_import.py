@@ -3,6 +3,7 @@ import logging
 import ntpath
 import os
 import re
+from collections import defaultdict
 from uuid import UUID
 
 from django.conf import settings
@@ -22,6 +23,7 @@ from kolibri.core.auth.models import Classroom
 from kolibri.core.auth.models import Facility
 from kolibri.core.auth.models import FacilityUser
 from kolibri.core.auth.models import Membership
+from kolibri.core.auth.models import Role
 from kolibri.core.tasks.utils import JobProgressMixin
 from kolibri.core.utils.csv import open_csv_for_reading
 
@@ -670,10 +672,11 @@ class BulkUserImportManager(JobProgressMixin):
             ]
         return []
 
-    def build_users_objects(self, users):
+    def build_users_objects(self, users, users_roles):
         new_users = []
         update_users = []
         keeping_users = []
+        users_kinds = []
         rejected_usernames = set()
         per_line_errors = []
         users_uuid = [
@@ -686,6 +689,11 @@ class BulkUserImportManager(JobProgressMixin):
             .filter(id__inline_in=users_uuid)
             .values_list("id", flat=True)
         )
+        existing_kinds = defaultdict(set)
+        for user_id, kind in Role.objects.filter(
+            collection=self.default_facility, user_id__inline_in=users_uuid
+        ).values_list("user_id", "kind"):
+            existing_kinds[user_id].add(kind)
 
         # creating and validating the users takes 90% of the time
         progress = (100 / self.number_lines) * 0.9
@@ -709,15 +717,19 @@ class BulkUserImportManager(JobProgressMixin):
                 per_line_errors += errors
                 rejected_usernames.add(username)
                 continue
+            kinds = users_roles.get(username, [])
             if existing:
                 keeping_users.append(user_obj)
+                changed = changed or set(kinds) != existing_kinds[user_obj.id]
             if changed:
                 (update_users if existing else new_users).append(user_obj)
+                users_kinds.append((user_obj, kinds))
 
         return (
             new_users,
             update_users,
             keeping_users,
+            users_kinds,
             rejected_usernames,
             per_line_errors,
         )
@@ -856,13 +868,28 @@ class BulkUserImportManager(JobProgressMixin):
                     user = self.get_user(username, users)
                     db_class.add_coach(user)
 
-    def add_roles(self, users, roles):
-        for role in roles:
-            for username in roles[role]:
-                # db validation might have rejected a csv validated user:
-                if username in users:
-                    user = self.get_user(username, users)
-                    self.default_facility.add_role(user, role)
+    def set_facility_roles(self, users_kinds):
+        for user, kinds in users_kinds:
+            for kind in kinds:
+                self.default_facility.add_role(user, kind)
+            stale_roles = user.roles.filter(collection=self.default_facility).exclude(
+                kind__in=kinds
+            )
+            if kinds:
+                # Morango syncs a deleted record as deleted even if it is recreated
+                # before the next serialization.
+                stale_roles.delete()
+            else:
+                for role in stale_roles:
+                    role.delete()
+
+    def removes_own_admin_role(self, users_kinds):
+        return self.userid is not None and any(
+            user.id == self.userid
+            and role_kinds.ADMIN not in kinds
+            and not user.is_superuser
+            for user, kinds in users_kinds
+        )
 
     def exit_if_error(self):
         if self.overall_error:
@@ -1003,10 +1030,14 @@ class BulkUserImportManager(JobProgressMixin):
                 db_new_users,
                 db_update_users,
                 keeping_users,
+                users_kinds,
                 rejected_usernames,
                 more_line_errors,
-            ) = self.build_users_objects(users)
+            ) = self.build_users_objects(users, reverse_dict(roles))
             per_line_errors += more_line_errors
+            self.update_job_metadata(
+                removes_own_admin_role=self.removes_own_admin_role(users_kinds)
+            )
             (
                 db_new_classes,
                 db_update_classes,
@@ -1035,9 +1066,6 @@ class BulkUserImportManager(JobProgressMixin):
                 db_users = db_new_users + db_update_users
                 for user in db_users:
                     user.save()
-                # assign roles to users:
-                users_data = {u.username: u for u in db_users}
-                self.add_roles(users_data, roles)
 
                 db_created_classes = []
                 for classroom in db_new_classes:
@@ -1050,10 +1078,13 @@ class BulkUserImportManager(JobProgressMixin):
                 db_new_classes = db_created_classes
 
                 db_classes = db_new_classes + db_update_classes
-                self.add_classes_memberships(classes, users_data, db_classes)
                 self.remove_memberships(
                     keeping_users, classes[0], classes[1], db_classes
                 )
+                # assign roles to users:
+                self.set_facility_roles(users_kinds)
+                users_data = {u.username: u for u in db_users}
+                self.add_classes_memberships(classes, users_data, db_classes)
             classes_report = {
                 "created": len(db_new_classes),
                 "updated": len(db_update_classes),

@@ -718,7 +718,7 @@ const RADIO_OPTIONS = {
 
 const MOLECULE_OPTIONS = { smiles: 'CCO', rotationAngle: 0 };
 
-const UNSUPPORTED_WIDGET = perseusTranslator.unsupportedWidget$();
+const unsupportedWidget = () => perseusTranslator.unsupportedWidget$();
 
 const DECIMAL_TICKS_NUMBER_LINE = generateNumberLineOptions({
   range: [0, 1],
@@ -834,7 +834,7 @@ describe('legacy widget items', () => {
     const { container } = await mountRenderer(itemData(type, options));
 
     expect(container.querySelector(WIDGET_CONTAINER)).not.toBeEmptyDOMElement();
-    expect(screen.queryByText(UNSUPPORTED_WIDGET)).not.toBeInTheDocument();
+    expect(screen.queryByText(unsupportedWidget())).not.toBeInTheDocument();
     expect(
       screen.queryByRole('img', { name: RENDERING_ERROR, hidden: true }),
     ).not.toBeInTheDocument();
@@ -846,7 +846,7 @@ describe('legacy widget items', () => {
       const { container } = await mountRenderer(itemDataWithGeneratedWidget(widget));
 
       expect(container.querySelector(WIDGET_CONTAINER)).not.toBeEmptyDOMElement();
-      expect(screen.queryByText(UNSUPPORTED_WIDGET)).not.toBeInTheDocument();
+      expect(screen.queryByText(unsupportedWidget())).not.toBeInTheDocument();
       expect(
         screen.queryByRole('img', { name: RENDERING_ERROR, hidden: true }),
       ).not.toBeInTheDocument();
@@ -873,7 +873,7 @@ describe('legacy widget items', () => {
     const { container } = await mountRenderer(itemData(type, options));
 
     expect(
-      within(container.querySelector(WIDGET_CONTAINER)).getByText(UNSUPPORTED_WIDGET),
+      within(container.querySelector(WIDGET_CONTAINER)).getByText(unsupportedWidget()),
     ).toBeInTheDocument();
     expect(container.querySelector('iframe')).toBeNull();
   });

@@ -4014,7 +4014,7 @@ class ExportContentManifestEncodingTestCase(TestCase):
         get_import_export_nodes_mock,
     ):
         get_content_nodes_data_mock.return_value = (0, [], 0)
-        destination = tempfile.mkdtemp()
+        destination = os.path.realpath(tempfile.mkdtemp())
         manifest_path = os.path.join(destination, "content", "manifest.json")
         os.makedirs(os.path.dirname(manifest_path))
         with open(manifest_path, "wb") as f:

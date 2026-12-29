@@ -180,11 +180,8 @@
   import useContentLink from '../composables/useContentLink';
   import useCoreLearn from '../composables/useCoreLearn';
   import useContentNodeProgress from '../composables/useContentNodeProgress';
-  import {
-    currentDeviceData,
-    setCurrentDevice,
-    StudioNotAllowedError,
-  } from '../composables/useDevices';
+  import { currentDeviceData } from '../composables/currentDeviceData';
+  import { setCurrentDevice, StudioNotAllowedError } from '../composables/useDevices';
   import useLearnerResources from '../composables/useLearnerResources';
   import useDownloadRequests from '../composables/useDownloadRequests';
   import commonLearnStrings from './commonLearnStrings';

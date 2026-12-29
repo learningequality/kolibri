@@ -120,7 +120,7 @@ describe('CourseUnitView', () => {
   const R3_TITLE = 'Resource 3';
   const R4_TITLE = 'Resource 4';
   const R5_TITLE = 'Resource 5';
-  const PRE_TEST_TITLE = preTestTitle$({ unitNumber: 1, unitTitle: UNIT_1_TITLE });
+  const preTestTitle = () => preTestTitle$({ unitNumber: 1, unitTitle: UNIT_1_TITLE });
 
   beforeEach(() => {
     router = { replace: jest.fn(), back: jest.fn() };
@@ -243,7 +243,7 @@ describe('CourseUnitView', () => {
 
       renderComponent({ unitId: UNIT_1, testType: 'pre' });
 
-      expect(await screen.findByRole('heading', { name: PRE_TEST_TITLE })).toBeVisible();
+      expect(await screen.findByRole('heading', { name: preTestTitle() })).toBeVisible();
     });
 
     it('sends a link to a closed test back to its unit without showing the test', async () => {
@@ -259,7 +259,7 @@ describe('CourseUnitView', () => {
           params: { courseId: COURSE_ID, unitId: UNIT_1 },
         });
       });
-      expect(screen.queryByRole('heading', { name: PRE_TEST_TITLE })).not.toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: preTestTitle() })).not.toBeInTheDocument();
     });
 
     it('sends the learner back to the unit when the coach closes the test mid-attempt', async () => {

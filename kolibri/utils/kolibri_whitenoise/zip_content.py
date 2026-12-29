@@ -103,28 +103,15 @@ def error_page(error):
 
 
 class _ZipEntryHandle(BufferedIOBase):
-    CHUNK_SIZE = 8192
-
     def __init__(self, entry_file, owner=None):
         self._entry_file = entry_file
         self._owner = owner
-        self._position = 0
 
     def read(self, size=-1):
-        data = self._entry_file.read(size)
-        self._position += len(data)
-        return data
+        return self._entry_file.read(size)
 
     def seek(self, offset, whence=0):
-        # Python 3.6's ZipExtFile has no seek: seekable() is False and seek() raises.
-        if self._entry_file.seekable():
-            self._position = self._entry_file.seek(offset)
-            return self._position
-        while self._position < offset and self.read(
-            min(offset - self._position, self.CHUNK_SIZE)
-        ):
-            pass
-        return self._position
+        return self._entry_file.seek(offset, whence)
 
     def close(self):
         self._entry_file.close()

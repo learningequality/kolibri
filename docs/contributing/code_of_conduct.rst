@@ -8,8 +8,8 @@ Code of Conduct
    :parser: myst_parser.sphinx_
 
 
-Reporting Guidelines
-====================
+Reporting Guidelines in Detail
+==============================
 
 If you believe someone is violating the code of conduct we ask that you
 report it to the Learning Equality by emailing

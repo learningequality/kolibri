@@ -37,6 +37,9 @@ configure({
   useWebWorkers: supportsWorkers,
 });
 
+// How far zip.js 2.8.20 searched for an end-of-central-directory record (`MAX_16_BITS * 16`).
+const MAX_APPENDED_DATA_SIZE = 1048560;
+
 /**
  * @typedef {import('./fileUtils').Mapper} Mapper
  */
@@ -208,7 +211,10 @@ export default class ZipFile {
 
       await this._reader.init();
 
-      this._zipReader = new ZipReader(this._reader);
+      this._zipReader = new ZipReader(this._reader, {
+        strictness: 'tolerant',
+        maxAppendedDataSize: MAX_APPENDED_DATA_SIZE,
+      });
       const entries = await this._zipReader.getEntries();
 
       // Configure chunked fetching for lazy mode (must be before extracting files)

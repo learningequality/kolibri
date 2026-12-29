@@ -110,23 +110,25 @@ In order to log data about users viewing content, the component should emit ``st
   this.$emit('stopTracking');
   this.$emit('updateProgress', 0.25);
 
-For content that has assessment functionality three additional props will be passed: ``itemId``, ``answerState``, and ``showCorrectAnswer``. ``itemId`` is a unique identifier for that content for a particular question in the assessment, ``answerState`` is passed to prefill an answer (one that has been previously given on an exam, or for a coach to preview a learner's given answers), ``showCorrectAnswer`` is a Boolean that determines if the correct answer for the question should be automatically prefilled without user input - this will only be activated in the case that ``answerState`` is falsy - if the renderer is asked to fill in the correct answer, but is unable to do so, it should emit an ``answerUnavailable`` event.
+For content that has assessment functionality, ``useContentViewer`` also returns three refs: ``itemId``, ``answerState``, and ``showCorrectAnswer``. ``itemId`` is a unique identifier for that content for a particular question in the assessment, ``answerState`` is passed to prefill an answer (one that has been previously given on an exam, or for a coach to preview a learner's given answers), ``showCorrectAnswer`` is a Boolean that determines if the correct answer for the question should be automatically prefilled without user input - this will only be activated in the case that ``answerState`` is falsy - if the renderer is asked to fill in the correct answer, but is unable to do so, it should emit an ``answerUnavailable`` event.
 
-The answer renderer should also define a ``checkAnswer`` method in its component methods, this method should return an object with the following keys: ``correct``, ``answerState``, and ``simpleAnswer`` - describing the correctness, an object describing the answer that can be used to reconstruct it within the renderer, and a simple, human readable answer. If no valid answer is given, ``null`` should be returned. In addition to the base content renderer events, assessment items can also emit a ``hintTaken`` event to indicate that the user has taken a hint in the assessment, an ``itemError`` event to indicate that there has been an error in rendering the requested question corresponding to the ``itemId``, and an ``interaction`` event that indicates a user has interacted with the assessment.
+The answer renderer should also pass a ``checkAnswer`` function to ``registerAssessmentApi``, which ``useContentViewer`` returns. ``checkAnswer`` should return an object with the following keys: ``correct``, ``answerState``, and ``simpleAnswer`` - describing the correctness, an object describing the answer that can be used to reconstruct it within the renderer, and a simple, human readable answer. If no valid answer is given, ``null`` should be returned. A renderer with hints also registers a ``takeHint`` function, and ``availableHints`` and ``totalHints`` as refs or computeds. In addition to the base content renderer events, assessment items can also emit a ``hintTaken`` event to indicate that the user has taken a hint in the assessment, an ``itemError`` event to indicate that there has been an error in rendering the requested question corresponding to the ``itemId``, and an ``interaction`` event that indicates a user has interacted with the assessment.
 
 .. code-block:: javascript
 
-  {
-    methods: {
-      checkAnswer() {
-        return {
-          correct: true,
-          answerState: {
-            answer: 81,
-            working: '3^2 = 3 * 3',
-          },
-          simpleAnswer: '81',
-        };
-      },
+  export default {
+    setup(props, context) {
+      const { registerAssessmentApi } = useContentViewer(context);
+
+      const checkAnswer = () => ({
+        correct: true,
+        answerState: {
+          answer: 81,
+          working: '3^2 = 3 * 3',
+        },
+        simpleAnswer: '81',
+      });
+
+      registerAssessmentApi({ checkAnswer });
     },
   };

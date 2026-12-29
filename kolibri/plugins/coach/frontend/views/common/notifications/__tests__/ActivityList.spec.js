@@ -10,21 +10,23 @@ import ActivityList from '../ActivityList';
 
 const PROGRESS_TYPE = 'Progress type';
 const RESOURCE_TYPE = 'Resource type';
-const WATCH = coreStrings.$tr('watch');
-const EXPLORE = coreStrings.$tr('explore');
-const CREATE = coreStrings.$tr('create');
-const STARTED = coachStrings.$tr('startedLabel');
-const COMPLETED = coreStrings.$tr('completedLabel');
+const watch = () => coreStrings.$tr('watch');
+const explore = () => coreStrings.$tr('explore');
+const create = () => coreStrings.$tr('create');
+const started = () => coachStrings.$tr('startedLabel');
+const completed = () => coreStrings.$tr('completedLabel');
 const NO_ACTIVITY = 'No activity in this classroom';
-const SHOW_MORE = coreStrings.$tr('showMoreAction');
-const LEARNER_1_STARTED = nStrings.$tr('individualStarted', {
-  learnerName: 'Learner 1',
-  itemName: 'Lesson 1',
-});
-const LEARNER_3_COMPLETED = nStrings.$tr('individualCompleted', {
-  learnerName: 'Learner 3',
-  itemName: 'Lesson 3',
-});
+const showMore = () => coreStrings.$tr('showMoreAction');
+const learner1Started = () =>
+  nStrings.$tr('individualStarted', {
+    learnerName: 'Learner 1',
+    itemName: 'Lesson 1',
+  });
+const learner3Completed = () =>
+  nStrings.$tr('individualCompleted', {
+    learnerName: 'Learner 3',
+    itemName: 'Lesson 3',
+  });
 const LESSON_2 = /Lesson 2/;
 const routes = Object.values(PageNames).map(name => ({ name, path: `/${name}` }));
 
@@ -97,14 +99,14 @@ describe('ActivityList', () => {
       props: { noActivityString: NO_ACTIVITY },
     });
     await global.flushPromises();
-    expect(screen.getByRole('link', { name: LEARNER_1_STARTED })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: learner1Started() })).toBeInTheDocument();
     expect(screen.queryByText(LESSON_2)).not.toBeInTheDocument();
     expect(screen.queryByText(NO_ACTIVITY)).not.toBeInTheDocument();
   });
 
   it('shows a "Show more" button that loads the next page when there are more results', async () => {
     const { fetchMore } = renderComponent({ moreResults: true });
-    const button = await screen.findByRole('button', { name: SHOW_MORE });
+    const button = await screen.findByRole('button', { name: showMore() });
     await fireEvent.click(button);
     expect(fetchMore).toHaveBeenCalledTimes(2);
   });
@@ -112,7 +114,7 @@ describe('ActivityList', () => {
   it('does not show a "Show more" button when there are no more results', async () => {
     renderComponent({ moreResults: false });
     await global.flushPromises();
-    expect(screen.queryByRole('button', { name: SHOW_MORE })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: showMore() })).not.toBeInTheDocument();
   });
 
   it('hides the "Show more" button once a filter is applied', async () => {
@@ -120,19 +122,19 @@ describe('ActivityList', () => {
       notifications: [makeNotification('1')],
       moreResults: true,
     });
-    await screen.findByRole('button', { name: SHOW_MORE });
+    await screen.findByRole('button', { name: showMore() });
 
     await selectKSelectOption('Progress type', 'Started');
 
-    expect(screen.queryByRole('button', { name: SHOW_MORE })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: showMore() })).not.toBeInTheDocument();
   });
 
   it('hides cards that do not match the selected filter', async () => {
     renderComponent({
       notifications: [makeNotification('1'), makeNotification('3', { event: 'Completed' })],
     });
-    const startedCard = await screen.findByRole('link', { name: LEARNER_1_STARTED });
-    const completedCard = screen.getByRole('link', { name: LEARNER_3_COMPLETED });
+    const startedCard = await screen.findByRole('link', { name: learner1Started() });
+    const completedCard = screen.getByRole('link', { name: learner3Completed() });
 
     await selectKSelectOption('Progress type', 'Started');
 
@@ -146,8 +148,8 @@ describe('ActivityList', () => {
 
     await openSelect(PROGRESS_TYPE);
 
-    expect(await optionFor(STARTED)).not.toHaveClass('is-disabled');
-    expect(await optionFor(COMPLETED)).toHaveClass('is-disabled');
+    expect(await optionFor(started())).not.toHaveClass('is-disabled');
+    expect(await optionFor(completed())).toHaveClass('is-disabled');
   });
 
   describe('resource type filter', () => {
@@ -168,7 +170,7 @@ describe('ActivityList', () => {
     it('shows every notification whose resource has the chosen activity', async () => {
       const [watchCard, watchExploreCard, readCard] = await renderResourceNotifications();
 
-      await selectKSelectOption(RESOURCE_TYPE, WATCH);
+      await selectKSelectOption(RESOURCE_TYPE, watch());
 
       expect(watchCard).toBeVisible();
       expect(watchExploreCard).toBeVisible();
@@ -178,7 +180,7 @@ describe('ActivityList', () => {
     it("matches an activity that is not the resource's first", async () => {
       const [watchCard, watchExploreCard, readCard] = await renderResourceNotifications();
 
-      await selectKSelectOption(RESOURCE_TYPE, EXPLORE);
+      await selectKSelectOption(RESOURCE_TYPE, explore());
 
       expect(watchCard).not.toBeVisible();
       expect(watchExploreCard).toBeVisible();
@@ -190,8 +192,8 @@ describe('ActivityList', () => {
 
       await openSelect(RESOURCE_TYPE);
 
-      expect(await optionFor(EXPLORE)).not.toHaveClass('is-disabled');
-      expect(await optionFor(CREATE)).toHaveClass('is-disabled');
+      expect(await optionFor(explore())).not.toHaveClass('is-disabled');
+      expect(await optionFor(create())).toHaveClass('is-disabled');
     });
   });
 });

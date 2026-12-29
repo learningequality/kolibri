@@ -6,7 +6,7 @@ import CompletionModal from '../CompletionModal';
 jest.mock('../../composables/useContentLink');
 jest.mock('../../composables/useDeviceSettings');
 jest.mock('../../composables/useLearnerResources');
-jest.mock('../../composables/useDevices');
+jest.mock('../../composables/currentDeviceData');
 jest.mock('kolibri/composables/useUser');
 jest.mock('kolibri-design-system/lib/composables/useKResponsiveWindow', () => ({
   __esModule: true,

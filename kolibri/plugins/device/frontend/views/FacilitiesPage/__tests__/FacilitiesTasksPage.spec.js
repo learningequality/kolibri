@@ -20,7 +20,7 @@ jest.mock('kolibri/apiResources/TaskResource', () => ({
 const { emptyTasksMessage$ } = deviceStrings;
 const { tasksLabel$ } = coreStrings;
 
-const SYNC_HEADING = syncFacilityTaskDisplayInfo(syncSchedule()).headingMsg;
+const syncHeading = () => syncFacilityTaskDisplayInfo(syncSchedule()).headingMsg;
 
 async function renderPage(tasks) {
   TaskResource.list.mockResolvedValue(tasks);
@@ -48,7 +48,7 @@ describe('FacilitiesTasksPage', () => {
     const { statusMsg, bytesTransferredMsg } = syncFacilityTaskDisplayInfo(task);
     await renderPage([task]);
 
-    expect(screen.getByText(SYNC_HEADING)).toBeInTheDocument();
+    expect(screen.getByText(syncHeading())).toBeInTheDocument();
     expect(screen.getByText(statusMsg)).toBeInTheDocument();
     expect(screen.getByText(bytesTransferredMsg)).toBeInTheDocument();
     for (const action of ['clearAction', 'retryAction', 'cancelAction']) {
@@ -82,6 +82,6 @@ describe('FacilitiesTasksPage', () => {
     await renderPage([syncSchedule()]);
 
     expect(screen.getByText(emptyTasksMessage$())).toBeInTheDocument();
-    expect(screen.queryByText(SYNC_HEADING)).not.toBeInTheDocument();
+    expect(screen.queryByText(syncHeading())).not.toBeInTheDocument();
   });
 });
