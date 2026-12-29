@@ -64,7 +64,10 @@ function fetchDevices() {
 
 export const StudioNotAllowedError = 'Cannot access Kolibri Studio';
 
+let currentDeviceRequestId = 0;
+
 export function setCurrentDevice(id) {
+  const requestId = ++currentDeviceRequestId;
   if (id === KolibriStudioId) {
     if (!canAccessStudio()) {
       return Promise.reject(StudioNotAllowedError);
@@ -73,7 +76,9 @@ export function setCurrentDevice(id) {
     return Promise.resolve(KolibriStudioDeviceData);
   }
   return NetworkLocationResource.retrieve(id).then(device => {
-    set(currentDevice, device);
+    if (requestId === currentDeviceRequestId) {
+      set(currentDevice, device);
+    }
     return device;
   });
 }

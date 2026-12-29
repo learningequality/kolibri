@@ -1108,6 +1108,22 @@ describe('LibraryPage', () => {
       expect(viewRouter.currentRoute.params.deviceId).toBe('peer-b');
     });
 
+    it('does not request the channels of an earlier peer whose lookup lands last', async () => {
+      const peerA = pending();
+      fetchChannels.mockImplementation(() => Promise.resolve([CHANNEL]));
+      mockPeer();
+      setCurrentDevice.mockReturnValueOnce(peerA.promise);
+      await goTo({ base_languages: 'es' }, { deviceId: 'peer-a' });
+      await renderPage();
+      await goTo({ base_languages: 'es' }, { deviceId: 'peer-b' });
+      await flushPromises();
+      fetchChannels.mockClear();
+      peerA.resolve({ id: 'peer-a', base_url: 'http://peer-a' });
+      await flushPromises();
+      expect(fetchChannels).not.toHaveBeenCalled();
+      expect(screen.getByTestId('channel-cards')).toBeInTheDocument();
+    });
+
     it("stays on the current peer's library when an earlier peer fails to load last", async () => {
       const peerA = pending();
       fetchChannels.mockImplementation(() => Promise.resolve([CHANNEL]));
