@@ -124,6 +124,18 @@ class CreateSuperuserTest(APITestCase):
         superuser = FacilityUser.objects.get(username="new_superuser")
         self.assertTrue(superuser.is_superuser)
 
+    def test_rejects_normalized_form_of_existing_username(self):
+        response = self._make_request(
+            {
+                # a fullwidth first letter, which NFKC saves as ASCII
+                "username": chr(ord(self.admin.username[0]) + 0xFEE0)
+                + self.admin.username[1:],
+                "password": "password",
+                "full_name": "Super User",
+            }
+        )
+        self.assertEqual(response.status_code, 400)
+
 
 class CSRFProtectedSetupTestCase(APITestCase):
     def setUp(self):

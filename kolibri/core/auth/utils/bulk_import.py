@@ -284,21 +284,40 @@ class Validator:
         username = row.get(self.header_translation["USERNAME"])
         if row.get(self.header_translation["UUID"]) or username is None:
             return False
-        # Check if a user with the provided username exists (case-insensitive)
-        existing_user_id = (
-            FacilityUser.objects.filter(
-                username__iexact=username, facility=self.facility
+        # Check if a user with the provided username exists (case-insensitive),
+        # preferring the username as written to the one that would be saved
+        for name in (username, FacilityUser.normalize_username(username)):
+            existing_user_id = (
+                FacilityUser.objects.filter(
+                    username__iexact=name, facility=self.facility
+                )
+                .values_list("id", flat=True)
+                .first()
             )
-            .values_list("id", flat=True)
-            .first()
-        )
+            if existing_user_id:
+                break
         if existing_user_id is None:
             return False
         self.listed_user_ids.add(existing_user_id)
         return True
 
+    def _stored_username(self, row):
+        try:
+            uuid = UUID(row.get(self.header_translation["UUID"])).hex
+        except (ValueError, TypeError):
+            return None
+        return (
+            FacilityUser.all_objects.filter(id=uuid, facility=self.facility)
+            .values_list("username", flat=True)
+            .first()
+        )
+
     def get_username(self, row):
         username = row.get(self.header_translation["USERNAME"])
+        normalized = FacilityUser.normalize_username(username)
+        # a row repeating a stored username may not rename the user, so keep it
+        if username != normalized and username != self._stored_username(row):
+            username = normalized
         lowercase_username = username.lower()
 
         # Convert existing keys in self.users to lowercase
@@ -350,8 +369,14 @@ class Validator:
     def _field_errors(self, row, position):
         for header_name, check, message in self._checks:
             value = row[self.header_translation[header_name]]
+            checked = value
+            # existing users are checked by full_clean, if the row changes them
+            if header_name == "USERNAME" and not row.get(
+                self.header_translation["UUID"]
+            ):
+                checked = FacilityUser.normalize_username(value)
             try:
-                check(value)
+                check(checked)
             except ValueError:
                 pass
             except Exception as error:
@@ -601,7 +626,7 @@ class BulkUserImportManager(JobProgressMixin):
             "value": value,
         }
 
-    def _existing_user(self, username, user_row, values):
+    def _existing_user(self, username, user_row, values, claimed_usernames):
         user_obj = FacilityUser.all_objects.get(
             id=values["uuid"], facility=self.default_facility
         )
@@ -609,22 +634,32 @@ class BulkUserImportManager(JobProgressMixin):
         # If user was soft-deleted, un-delete them
         if restoring:
             user_obj.date_deleted = None
+        stored_username = user_obj.username
+        changed = self.compare_fields(user_obj, values)
+        # any change to a user also saves their username normalized
+        saved_username = FacilityUser.normalize_username(username)
+        renamed = changed and stored_username != saved_username
+        # another row may be saving the same username
+        clashes = False
+        if changed and saved_username != username:
+            clashes = saved_username.lower() in claimed_usernames
+            claimed_usernames.add(saved_username.lower())
         # check for duplicated username in the facility
-        if (restoring or user_obj.username != username) and (
-            FacilityUser.objects.is_username_taken(
-                FacilityUser.normalize_username(username),
-                self.default_facility,
-                exclude_user=user_obj,
+        if clashes or (
+            (restoring or renamed)
+            and FacilityUser.objects.is_username_taken(
+                saved_username, self.default_facility, exclude_user=user_obj
             )
         ):
-            return user_obj, self._row_error(
+            error = self._row_error(
                 username,
                 user_row,
                 MESSAGES[DUPLICATED_USERNAME],
                 "USERNAME",
                 values["username"],
             )
-        return user_obj, None
+            return user_obj, changed, error
+        return user_obj, changed, None
 
     def _new_user(self, username, user_row, values):
         if values["uuid"] != "":
@@ -675,7 +710,8 @@ class BulkUserImportManager(JobProgressMixin):
     def build_users_objects(self, users, users_roles):
         new_users = []
         update_users = []
-        keeping_users = []
+        saved_users = {}
+        keeping_users = {}
         users_kinds = []
         rejected_usernames = set()
         per_line_errors = []
@@ -695,6 +731,13 @@ class BulkUserImportManager(JobProgressMixin):
         ).values_list("user_id", "kind"):
             existing_kinds[user_id].add(kind)
 
+        # usernames that rows are keyed by and would be saved under
+        claimed_usernames = {
+            name.lower()
+            for name in users
+            if name == FacilityUser.normalize_username(name)
+        }
+
         # creating and validating the users takes 90% of the time
         progress = (100 / self.number_lines) * 0.9
         for username, user_row in users.items():
@@ -702,14 +745,17 @@ class BulkUserImportManager(JobProgressMixin):
             values = self.get_field_values(user_row)
             existing = values["uuid"] in existing_users
             if existing:
-                user_obj, error = self._existing_user(username, user_row, values)
-                changed = not error and self.compare_fields(user_obj, values)
+                user_obj, changed, error = self._existing_user(
+                    username, user_row, values, claimed_usernames
+                )
             else:
                 user_obj, error = self._new_user(username, user_row, values)
                 changed = not error
             if error:
                 errors = [error]
             elif changed:
+                # full_clean validates the username before it normalizes it
+                user_obj.username = FacilityUser.normalize_username(username)
                 errors = self._model_errors(username, user_row, user_obj)
             else:
                 errors = []
@@ -719,15 +765,17 @@ class BulkUserImportManager(JobProgressMixin):
                 continue
             kinds = users_roles.get(username, [])
             if existing:
-                keeping_users.append(user_obj)
+                keeping_users[username] = user_obj
                 changed = changed or set(kinds) != existing_kinds[user_obj.id]
             if changed:
                 (update_users if existing else new_users).append(user_obj)
+                saved_users[username] = user_obj
                 users_kinds.append((user_obj, kinds))
 
         return (
             new_users,
             update_users,
+            saved_users,
             keeping_users,
             users_kinds,
             rejected_usernames,
@@ -909,10 +957,9 @@ class BulkUserImportManager(JobProgressMixin):
         class_ids = {c.name: c.id for c in db_classes}
         users_enrolled = reverse_dict(enrolled)
         users_assigned = reverse_dict(assigned)
-        for user in users:
+        for username, user in users.items():
             # enrolled:
             to_remove = user.memberships.filter(collection__kind=CLASSROOM)
-            username = user.username
             if username in users_enrolled:
                 to_remove.exclude(
                     collection_id__inline_in=[
@@ -1029,6 +1076,7 @@ class BulkUserImportManager(JobProgressMixin):
             (
                 db_new_users,
                 db_update_users,
+                saved_users,
                 keeping_users,
                 users_kinds,
                 rejected_usernames,
@@ -1083,8 +1131,7 @@ class BulkUserImportManager(JobProgressMixin):
                 )
                 # assign roles to users:
                 self.set_facility_roles(users_kinds)
-                users_data = {u.username: u for u in db_users}
-                self.add_classes_memberships(classes, users_data, db_classes)
+                self.add_classes_memberships(classes, saved_users, db_classes)
             classes_report = {
                 "created": len(db_new_classes),
                 "updated": len(db_update_classes),

@@ -774,9 +774,15 @@ class BaseFacilityUserModelManager(
             raise ValueError("The given username must be set")
         if extra_fields.get("facility") is None:
             extra_fields["facility"] = Facility.get_default_facility()
-        if self.is_username_taken(username, extra_fields["facility"]):
+        # full_clean validates the username before it normalizes it
+        normalized = self.model.normalize_username(username)
+        # stored usernames are not all normalized, so check both forms
+        if any(
+            self.is_username_taken(name, extra_fields["facility"])
+            for name in (username, normalized)
+        ):
             raise ValidationError("An account with that username already exists")
-        user = self.model(username=username, password=password, **extra_fields)
+        user = self.model(username=normalized, password=password, **extra_fields)
         user.full_clean()
         if password != NOT_SPECIFIED:
             user.set_password(password)
@@ -833,7 +839,9 @@ class BaseFacilityUserModelManager(
                 : self.model._meta.get_field("full_name").max_length
             ]
             for i in range(10):
-                username = "{}{}".format("_" * i, os_user.account_name)
+                username = "{}{}".format(
+                    "_" * i, self.model.normalize_username(os_user.account_name)
+                )
                 try:
                     validate_username(username)
                 except ValidationError:

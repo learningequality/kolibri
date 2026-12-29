@@ -741,6 +741,30 @@ class FacilityUserTestCase(TestCase):
                 username="bob", password="password", facility=facility
             )
 
+    def test_create_user_rejects_normalized_form_of_live_username(self):
+        facility = Facility.objects.create(name="My Facility")
+        for existing, username in (
+            ("robert", "\uff52obert"),
+            ("\uff42ob", "\uff42ob"),
+        ):
+            with self.subTest(username=username):
+                FacilityUser.objects.create(username=existing, facility=facility)
+
+                with self.assertRaises(ValidationError):
+                    FacilityUser.objects.create_user(
+                        username=username, password="password", facility=facility
+                    )
+
+    def test_os_user_username_is_normalized_before_it_is_validated(self):
+        facility = Facility.objects.create(name="My Facility")
+        os_user = OSUserInfo("1", "ro\uff0dbert", "", False)
+
+        user = FacilityUser.objects.get_or_create_for_os_user(
+            os_user, facility=facility
+        )
+
+        self.assertEqual(user.username, "ro_bert")
+
     def test_able_to_create_user_with_same_username_at_orm_level(self):
         self.facility = Facility.objects.create()
         self.device_settings = DeviceSettings.objects.create()

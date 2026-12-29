@@ -1,5 +1,6 @@
 import ast
 import csv
+import itertools
 import tempfile
 from pathlib import Path
 from uuid import UUID
@@ -32,6 +33,11 @@ from .test_api import FacilityUserFactory
 
 CLASSROOMS = 2
 VARIABLE_LIMIT = 40
+
+# NFKC saves these as "robert", "bob" and "jos\u00e9"
+FULLWIDTH_ROBERT = "\uff52obert"
+FULLWIDTH_BOB = "\uff42\uff4f\uff42"
+DECOMPOSED_JOSE = "jose\u0301"
 
 # validators
 
@@ -1369,3 +1375,251 @@ class ImportTestCase(TestCase):
                 parent=self.facility, name__in=("South", "East")
             ).exists()
         )
+
+    def _class_row(self, username, user_type="LEARNER", uuid_cell="", password="pw"):
+        row = self._learner_row(uuid_cell, username, "Name", password)
+        row[4] = user_type
+        row[8] = "North"
+        row[9] = "" if user_type == "LEARNER" else "North"
+        return row
+
+    def _create_in_north(self, username, coach=True):
+        user = self._create_user(username)
+        north, _ = Classroom.objects.get_or_create(name="North", parent=self.facility)
+        north.add_member(user)
+        if coach:
+            north.add_coach(user)
+        return user
+
+    def _assert_in_north(self, user, enrolled=True, coach=True):
+        north = Classroom.objects.get(name="North", parent=self.facility)
+        self.assertEqual(user.is_member_of(north), enrolled)
+        self.assertEqual(user in north.get_coaches(), coach)
+
+    def _usernames(self):
+        return list(
+            FacilityUser.objects.filter(facility=self.facility).values_list(
+                "username", flat=True
+            )
+        )
+
+    def test_new_user_saved_under_normalized_username_gets_classes_and_roles(self):
+        for cell, username, user_type, facility_kinds in (
+            (FULLWIDTH_ROBERT, "robert", "LEARNER", []),
+            (FULLWIDTH_ROBERT, "robert", "FACILITY_COACH", [role_kinds.COACH]),
+            (
+                FULLWIDTH_ROBERT,
+                "robert",
+                "CLASS_COACH",
+                [role_kinds.ASSIGNABLE_COACH],
+            ),
+            (
+                DECOMPOSED_JOSE,
+                "jos\u00e9",
+                "CLASS_COACH",
+                [role_kinds.ASSIGNABLE_COACH],
+            ),
+            (DECOMPOSED_JOSE, "jos\u00e9", "LEARNER", []),
+        ):
+            with self.subTest(username=username, user_type=user_type):
+                errors = self._import_rows([self._class_row(cell, user_type)])
+
+                self.assertEqual(errors, [])
+                user = FacilityUser.objects.get(
+                    username=username, facility=self.facility
+                )
+                self.assertEqual(self._facility_role_kinds(user), facility_kinds)
+                self._assert_in_north(user, coach=user_type != "LEARNER")
+                user.delete(hard_delete=True)
+
+    def test_new_user_with_normalized_form_of_taken_username_is_rejected(self):
+        for existing in (True, False):
+            with self.subTest(existing=existing):
+                rows = [self._class_row(FULLWIDTH_ROBERT)]
+                if existing:
+                    self._create_user("robert")
+                else:
+                    rows.insert(0, self._class_row("robert"))
+
+                [error] = self._import_rows(rows)
+
+                self.assertEqual(error["message"], "Username is duplicated")
+                self.assertEqual(self._usernames(), ["robert"])
+                FacilityUser.objects.get(username="robert").delete(hard_delete=True)
+
+    def test_renamed_by_normalization_keeps_classes(self):
+        for coach in (True, False):
+            with self.subTest(coach=coach):
+                user = self._create_in_north(FULLWIDTH_BOB, coach=coach)
+                user_type = "CLASS_COACH" if coach else "LEARNER"
+
+                errors = self._import_rows(
+                    [self._class_row(FULLWIDTH_BOB, user_type, user.id, "*")]
+                )
+
+                self.assertEqual(errors, [])
+                user.refresh_from_db()
+                self.assertEqual(user.username, "bob")
+                self._assert_in_north(user, coach=coach)
+                user.delete(hard_delete=True)
+
+    def test_normalization_does_not_rename_to_live_username(self):
+        user = self._create_in_north(FULLWIDTH_BOB)
+        self._create_user("bob")
+
+        [error] = self._import_rows(
+            [self._class_row(FULLWIDTH_BOB, "CLASS_COACH", user.id, "*")]
+        )
+
+        self.assertEqual(error["message"], "Username is duplicated")
+        self.assertEqual(sorted(self._usernames()), ["bob", FULLWIDTH_BOB])
+        self._assert_in_north(user)
+
+    def test_rename_to_non_normalized_username_keeps_classes(self):
+        user = self._create_in_north("bob", coach=False)
+
+        self._import_rows([self._class_row(FULLWIDTH_ROBERT, uuid_cell=user.id)])
+
+        self._assert_in_north(user, coach=False)
+
+    def test_decomposed_spelling_of_stored_username_keeps_classes(self):
+        for user_type, facility_kinds in (
+            ("CLASS_COACH", [role_kinds.ASSIGNABLE_COACH]),
+            ("FACILITY_COACH", [role_kinds.COACH]),
+        ):
+            with self.subTest(user_type=user_type):
+                user = self._create_in_north("jos\u00e9")
+
+                errors = self._import_rows(
+                    [self._class_row(DECOMPOSED_JOSE, user_type, user.id, "*")]
+                )
+
+                self.assertEqual(errors, [])
+                self.assertEqual(self._facility_role_kinds(user), facility_kinds)
+                self._assert_in_north(user)
+                user.delete(hard_delete=True)
+
+    def test_delete_keeps_user_named_without_uuid_in_another_form(self):
+        for stored, cell in (
+            ("jos\u00e9", DECOMPOSED_JOSE),
+            (FULLWIDTH_BOB, FULLWIDTH_BOB),
+        ):
+            with self.subTest(cell=cell):
+                user = self._create_user(stored)
+
+                [error] = self._import_rows([self._class_row(cell)], "--delete")
+
+                self.assertEqual(error["message"], "Username is duplicated")
+                self.assertEqual(self._usernames(), [stored])
+                user.delete(hard_delete=True)
+
+    def test_format_checks_apply_to_normalized_username(self):
+        for cell, message in (
+            (
+                "ro\uff0dbert",
+                "Username only can contain characters, numbers and underscores",
+            ),
+            (
+                "\ufb03" * 30,
+                "Required. 30 characters or fewer. Letters and digits only",
+            ),
+        ):
+            with self.subTest(cell=cell):
+                [error] = self._import_rows([self._class_row(cell)])
+
+                self.assertEqual(error["message"], message)
+                self.assertEqual(self._usernames(), [])
+
+    def test_unchanged_row_keeps_non_normalized_user_and_classes(self):
+        user = self._create_in_north(FULLWIDTH_BOB)
+        self._create_user("bob")
+        row = self._class_row(FULLWIDTH_BOB, "CLASS_COACH", user.id, "*")
+        row[3] = user.full_name
+
+        # The role change saves the user without renaming them
+        self.assertEqual(self._import_rows([row]), [])
+
+        user.refresh_from_db()
+        self.assertEqual(user.username, FULLWIDTH_BOB)
+        self._assert_in_north(user)
+
+        row[9] = "North,South"
+        row[4] = "FACILITY_COACH"
+        self.assertEqual(self._import_rows([row]), [])
+
+        south = Classroom.objects.get(name="South", parent=self.facility)
+        self.assertIn(user, south.get_coaches())
+
+    def _unchanged_row(self, user, class_name, user_type="CLASS_COACH"):
+        row = self._class_row(user.username, user_type, user.id, "*")
+        row[3] = user.full_name
+        row[8] = row[9] = class_name
+        return row
+
+    def test_unchanged_rows_for_both_forms_of_a_username(self):
+        for order, user_type in itertools.product(
+            (1, -1), ("CLASS_COACH", "FACILITY_COACH")
+        ):
+            with self.subTest(order=order, user_type=user_type):
+                users = {}
+                names = {"North": "bob", "South": FULLWIDTH_BOB}
+                for class_name, username in names.items():
+                    user = self._create_user(username)
+                    classroom, _ = Classroom.objects.get_or_create(
+                        name=class_name, parent=self.facility
+                    )
+                    classroom.add_member(user)
+                    classroom.add_coach(user)
+                    users[class_name] = user
+                rows = [self._unchanged_row(u, c, user_type) for c, u in users.items()]
+
+                self.assertEqual(self._import_rows(rows[::order]), [])
+
+                for class_name, user in users.items():
+                    classroom = Classroom.objects.get(
+                        name=class_name, parent=self.facility
+                    )
+                    self.assertEqual(list(classroom.get_members()), [user])
+                    self.assertEqual(list(classroom.get_coaches()), [user])
+                    stored_username = user.username
+                    user.refresh_from_db()
+                    self.assertEqual(user.username, stored_username)
+                for user in users.values():
+                    user.delete(hard_delete=True)
+
+    def test_only_one_row_is_saved_under_a_normalized_username(self):
+        # neither stored username is "bob", but saving either would make it so
+        other = "\uff42ob"
+        for order, second in itertools.product((1, -1), ("new", "stored")):
+            with self.subTest(order=order, second=second):
+                user = self._create_user(FULLWIDTH_BOB)
+                rows = [self._class_row(user.username, uuid_cell=user.id)]
+                if second == "new":
+                    rows.append(self._class_row("bob"))
+                else:
+                    other_user = self._create_user(other)
+                    rows.append(self._class_row(other, uuid_cell=other_user.id))
+
+                [error] = self._import_rows(rows[::order])
+
+                self.assertEqual(error["message"], "Username is duplicated")
+                self.assertEqual(self._usernames().count("bob"), 1)
+                for created in FacilityUser.objects.filter(facility=self.facility):
+                    created.delete(hard_delete=True)
+
+    def test_row_for_stored_username_invalid_once_normalized(self):
+        user = self._create_in_north("ro\uff0dbert")
+        row = self._unchanged_row(user, "North")
+
+        self.assertEqual(self._import_rows([row]), [])
+
+        self._assert_in_north(user)
+
+        row[3] = "Changed"
+        [error] = self._import_rows([row])
+
+        self.assertEqual(error["field"], "username")
+        user.refresh_from_db()
+        self.assertEqual(user.username, "ro\uff0dbert")
+        self.assertEqual(user.full_name, "ro\uff0dbert")
+        self._assert_in_north(user)
