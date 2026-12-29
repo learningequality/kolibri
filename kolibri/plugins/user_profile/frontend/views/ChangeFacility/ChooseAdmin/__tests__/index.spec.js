@@ -49,7 +49,7 @@ describe('ChangeFacility/ChooseAdmin', () => {
 
   it('explains what the new super admin will do', () => {
     renderComponent();
-    expect(screen.getByText(description$(), { selector: 'p' })).toBeVisible();
+    expect(screen.getByTestId('description')).toHaveTextContent(description$());
   });
 
   it('lets the user pick any other user of the facility', () => {

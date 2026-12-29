@@ -2,7 +2,7 @@
 
   <div>
     <h1>{{ pageTitleStrings.documentTitle$() }}</h1>
-    <p>{{ $tr('description') }}</p>
+    <p data-testid="description">{{ $tr('description') }}</p>
 
     <PaginatedListContainer
       :items="usersWithoutCurrentUser"
