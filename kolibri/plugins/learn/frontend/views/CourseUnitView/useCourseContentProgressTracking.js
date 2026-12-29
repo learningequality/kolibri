@@ -61,9 +61,9 @@ export default function useCourseContentProgress({
   const sessionReady = ref(false);
   const errored = ref(false);
 
-  let unmounted = false;
+  let sessionRequestId = 0;
   onBeforeUnmount(() => {
-    unmounted = true;
+    sessionRequestId++;
   });
 
   /**
@@ -121,6 +121,8 @@ export default function useCourseContentProgress({
    * @param {boolean} [repeat] - When true, treat the session as a repeat attempt.
    */
   const initSession = async (repeat = false) => {
+    const requestId = ++sessionRequestId;
+    const isCurrentRequest = () => requestId === sessionRequestId;
     const node = contentNode.value;
     const test = activeTest.value;
     if (!node && !test) {
@@ -142,11 +144,14 @@ export default function useCourseContentProgress({
       }
 
       await initContentSession(payload);
+      if (!isCurrentRequest()) {
+        return;
+      }
       sessionReady.value = true;
       // Set progress into the content node progress store
       cacheProgress();
     } catch (error) {
-      if (unmounted) {
+      if (!isCurrentRequest()) {
         return;
       }
       if (test && onTestRefused && error?.response?.status === 403) {
@@ -158,8 +163,11 @@ export default function useCourseContentProgress({
   };
 
   const restartContentSession = async () => {
+    const requestId = sessionRequestId;
     await stopTrackingProgress();
-    await initSession(true);
+    if (requestId === sessionRequestId) {
+      await initSession(true);
+    }
   };
 
   // Watch for progress changes to keep cache up to date
@@ -167,17 +175,8 @@ export default function useCourseContentProgress({
     cacheProgress();
   });
 
-  watch(
-    () => contentNode.value?.id,
-    (newId, oldId) => {
-      if (newId && newId !== oldId) {
-        initSession();
-      }
-    },
-  );
-
-  watch(activeTest, (newTest, oldTest) => {
-    if (newTest && !isEqual(newTest, oldTest)) {
+  watch([() => contentNode.value?.id, activeTest], (newTarget, oldTarget) => {
+    if (!isEqual(newTarget, oldTarget)) {
       initSession();
     }
   });

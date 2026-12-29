@@ -145,8 +145,13 @@ export default function useProgressTracking() {
     return attempt;
   }
 
-  function _makeInitContentSessionRequest(data) {
+  let initRequestId = 0;
+
+  function _makeInitContentSessionRequest(data, requestId) {
     return TrackProgressResource.create(data).then(session => {
+      if (requestId !== initRequestId) {
+        return;
+      }
       set(context, valOrNull(session.context));
       set(complete, valOrNull(session.complete));
       set(progress_state, valOrNull(session.progress));
@@ -345,6 +350,7 @@ export default function useProgressTracking() {
 
     strategy.validate(params);
 
+    const requestId = ++initRequestId;
     const isSessionAlreadyStarted = strategy.isSessionAlreadyStarted(params);
 
     if (isSessionAlreadyStarted && !repeat) {
@@ -358,7 +364,7 @@ export default function useProgressTracking() {
       data.repeat = repeat;
     }
 
-    return makeRequestWithRetry(_makeInitContentSessionRequest, data);
+    return makeRequestWithRetry(_makeInitContentSessionRequest, data, requestId);
   }
 
   function updateAttempt(interaction) {
