@@ -1,4 +1,6 @@
+import Vue from 'vue';
 import { render, waitFor, fireEvent, screen } from '@testing-library/vue';
+import flushPromises from 'flush-promises';
 import { useRouter, useRoute } from 'vue-router/composables';
 import ContentNodeResource from 'kolibri-common/apiResources/ContentNodeResource';
 import LearningActivities from 'kolibri-constants/labels/LearningActivities';
@@ -8,6 +10,8 @@ import { coreStrings } from 'kolibri/uiText/commonCoreStrings';
 import { LearnerCourseResource } from '../../../apiResources';
 import useProgressTracking from '../../../composables/useProgressTracking';
 import useCourseContentProgress from '../useCourseContentProgressTracking';
+import notFound from '../../../__tests__/utils/notFound';
+import pending from '../../../__tests__/utils/pending';
 import CourseUnitView from '../index.vue';
 import { PageNames } from '../../../constants';
 
@@ -155,8 +159,10 @@ describe('CourseUnitView', () => {
   function renderComponent(props = {}, { stubCourseContentViewer = false } = {}) {
     const stubs = { ContentViewer: ContentViewerMock, AccordionItem: AccordionItemStub };
     if (stubCourseContentViewer) stubs.CourseContentViewer = CourseContentViewerStub;
+    const params = { courseId: COURSE_ID, ...props };
+    router.currentRoute = { params };
     // eslint-disable-next-line kolibri/tests-no-stubs
-    return render(CourseUnitView, { props: { courseId: COURSE_ID, ...props }, stubs });
+    return render(CourseUnitView, { props: params, stubs });
   }
 
   /**
@@ -236,6 +242,39 @@ describe('CourseUnitView', () => {
         expect(LearnerCourseResource.getResumeData).toHaveBeenCalled();
       });
       expect(router.replace).not.toHaveBeenCalled();
+    });
+
+    it('does not redirect when the course fails to load', async () => {
+      const resume = pending();
+      LearnerCourseResource.getResumeData.mockReturnValue(resume.promise);
+      LearnerCourseResource.retrieve.mockRejectedValue(notFound());
+      renderComponent({ unitId: UNIT_2 });
+      const errorHandler = jest.spyOn(Vue.config, 'errorHandler').mockImplementation(() => {});
+      await flushPromises();
+
+      resume.resolve({ started: true, active_test: { unit_id: UNIT_1, test_type: 'pre' } });
+      await flushPromises();
+
+      expect(router.replace).not.toHaveBeenCalled();
+      errorHandler.mockRestore();
+    });
+
+    it('redirects when an error screen replaces the page while resume data loads', async () => {
+      const resume = pending();
+      LearnerCourseResource.getResumeData.mockReturnValue(resume.promise);
+      const { unmount } = renderComponent({ unitId: UNIT_2 });
+      await waitFor(() => {
+        expect(LearnerCourseResource.getResumeData).toHaveBeenCalled();
+      });
+
+      unmount();
+      resume.resolve({ started: true, active_test: { unit_id: UNIT_1, test_type: 'pre' } });
+      await flushPromises();
+
+      expect(router.replace).toHaveBeenCalledWith({
+        name: PageNames.COURSE_CONTENT_TEST,
+        params: { courseId: COURSE_ID, unitId: UNIT_1, testType: 'pre' },
+      });
     });
 
     it('shows the test once resume data confirms it is open', async () => {

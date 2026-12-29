@@ -275,7 +275,7 @@
 <script>
 
   import lodashGet from 'lodash/get';
-  import { ref, onMounted, getCurrentInstance, computed } from 'vue';
+  import { ref, onBeforeUnmount, onMounted, getCurrentInstance, computed } from 'vue';
   import { coursesStrings } from 'kolibri-common/strings/coursesStrings';
   import { enhancedQuizManagementStrings } from 'kolibri-common/strings/enhancedQuizManagementStrings';
   import { handleApiError } from 'kolibri/utils/appError';
@@ -379,6 +379,11 @@
 
       const lockedColor = computed(() => $themePalette.grey.v_700);
 
+      let unmounted = false;
+      onBeforeUnmount(() => {
+        unmounted = true;
+      });
+
       async function loadCourse() {
         try {
           loading.value = true;
@@ -387,6 +392,9 @@
           });
           course.value = fetchedCourse;
         } catch (error) {
+          if (unmounted) {
+            return;
+          }
           handleApiError({ error, reloadOnReconnect: true });
         } finally {
           loading.value = false;

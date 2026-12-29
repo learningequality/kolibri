@@ -276,6 +276,9 @@
     mounted() {
       this.$emit('mounted');
     },
+    beforeDestroy() {
+      this.$emit('unmounted');
+    },
     methods: {
       /*
        * Update the progress of the content node in the shared progress store

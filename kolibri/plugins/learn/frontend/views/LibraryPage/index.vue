@@ -412,6 +412,9 @@
         if (props.deviceId) {
           return setCurrentDevice(props.deviceId).then(
             device => {
+              if (!shouldResolve()) {
+                return;
+              }
               const baseurl = device.base_url;
               // _showLibrary should unset the rootNodesLoading
               return _showLibrary(baseurl, shouldResolve);

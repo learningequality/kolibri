@@ -145,10 +145,19 @@ export default function useProgressTracking() {
     return attempt;
   }
 
-  function _makeInitContentSessionRequest(data) {
+  let initRequestId = 0;
+  const completedSessionIds = new Set();
+
+  function _makeInitContentSessionRequest(data, requestId) {
     return TrackProgressResource.create(data).then(session => {
+      if (requestId !== initRequestId) {
+        return;
+      }
       set(context, valOrNull(session.context));
       set(complete, valOrNull(session.complete));
+      if (session.complete) {
+        completedSessionIds.add(session.session_id);
+      }
       set(progress_state, valOrNull(session.progress));
       set(progress_delta, 0);
       set(time_spent, valOrNull(session.time_spent));
@@ -345,6 +354,7 @@ export default function useProgressTracking() {
 
     strategy.validate(params);
 
+    const requestId = ++initRequestId;
     const isSessionAlreadyStarted = strategy.isSessionAlreadyStarted(params);
 
     if (isSessionAlreadyStarted && !repeat) {
@@ -358,7 +368,7 @@ export default function useProgressTracking() {
       data.repeat = repeat;
     }
 
-    return makeRequestWithRetry(_makeInitContentSessionRequest, data);
+    return makeRequestWithRetry(_makeInitContentSessionRequest, data, requestId);
   }
 
   function updateAttempt(interaction) {
@@ -381,9 +391,19 @@ export default function useProgressTracking() {
     }
   }
 
-  function makeSessionUpdateRequest(data) {
-    const wasComplete = get(complete);
-    return TrackProgressResource.updateSession(get(session_id), data).then(session => {
+  function makeSessionUpdateRequest(sessionId, data) {
+    return TrackProgressResource.updateSession(sessionId, data).then(session => {
+      if (session.complete && !completedSessionIds.has(sessionId)) {
+        completedSessionIds.add(sessionId);
+        const { isUserLoggedIn } = useUser();
+        const { incrementTotalProgress } = useTotalProgress();
+        if (get(isUserLoggedIn)) {
+          incrementTotalProgress(1);
+        }
+      }
+      if (sessionId !== get(session_id)) {
+        return session;
+      }
       if (session.attempts) {
         for (const attempt of session.attempts) {
           updateAttempt(attempt);
@@ -392,11 +412,6 @@ export default function useProgressTracking() {
       if (session.complete) {
         set(complete, true);
         set(progress_state, 1);
-        const { isUserLoggedIn } = useUser();
-        const { incrementTotalProgress } = useTotalProgress();
-        if (get(isUserLoggedIn) && !wasComplete) {
-          incrementTotalProgress(1);
-        }
       }
       return session;
     });
@@ -466,8 +481,9 @@ export default function useProgressTracking() {
       // has completed or there's no data to sent because the quiz has already
       // been completed.
       if (Object.keys(data).length !== 0) {
+        const sessionId = get(session_id);
         savingPromise = savingPromise.then(() => {
-          return makeRequestWithRetry(makeSessionUpdateRequest, data);
+          return makeRequestWithRetry(makeSessionUpdateRequest, sessionId, data);
         });
       }
     }

@@ -7,6 +7,7 @@ import RemoteChannelResource from 'kolibri-common/apiResources/RemoteChannelReso
 import useUser from 'kolibri/composables/useUser';
 import plugin_data from 'kolibri-plugin-data';
 import logger from 'kolibri-logging';
+import { KolibriStudioId } from '../../constants';
 import { currentDeviceData } from '../currentDeviceData';
 import useDevices, { setCurrentDevice } from '../useDevices';
 
@@ -585,5 +586,21 @@ describe('currentDeviceData', () => {
       deviceName: undefined,
       instanceId: undefined,
     });
+  });
+
+  it.each([
+    ['another peer', IID],
+    ['Kolibri Studio', KolibriStudioId],
+  ])('keeps %s current when an earlier lookup lands last', async (_, laterId) => {
+    mockCanManageContent.value = true;
+    const lookup = pending();
+    NetworkLocationResource.retrieve.mockReturnValueOnce(lookup.promise);
+    const earlier = setCurrentDevice('earlier-peer');
+    const { base_url } = await setCurrentDevice(laterId);
+    lookup.resolve({ id: 'earlier-peer', base_url: 'http://earlier-peer' });
+    await earlier;
+    mockRoute.params = { deviceId: laterId };
+    expect(base_url).toBeTruthy();
+    expect(currentDeviceData().baseurl.value).toBe(base_url);
   });
 });

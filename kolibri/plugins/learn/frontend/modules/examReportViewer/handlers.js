@@ -2,6 +2,7 @@ import { getExamReport } from 'kolibri-common/quizzes/utils';
 import router from 'kolibri/router';
 import { clearError } from 'kolibri/utils/appError';
 import { pageLoading } from 'kolibri-common/composables/usePageLoading';
+import samePageCheckGenerator from 'kolibri-common/utils/samePageCheckGenerator';
 import { ClassesPageNames } from '../../constants';
 
 function getExamReportFromState(state, params) {
@@ -35,7 +36,7 @@ function getExamReportFromState(state, params) {
   };
 }
 
-export function showExamReport(store, params) {
+export function showExamReport(store, params, route) {
   const { classId, examId, tryIndex, questionNumber, questionInteraction } = params;
   store.commit('SET_PAGE_NAME', ClassesPageNames.EXAM_REPORT_VIEWER);
 
@@ -48,14 +49,21 @@ export function showExamReport(store, params) {
   }
 
   pageLoading.value = true;
+  const shouldResolve = samePageCheckGenerator(route);
   const examReportPromise = getExamReport(examId, tryIndex, questionNumber, questionInteraction);
   Promise.all([examReportPromise]).then(
     ([examReport]) => {
+      if (!shouldResolve()) {
+        return;
+      }
       store.commit('examReportViewer/SET_STATE', examReport);
       clearError();
       pageLoading.value = false;
     },
     () => {
+      if (!shouldResolve()) {
+        return;
+      }
       pageLoading.value = false;
       router.replace({
         name: ClassesPageNames.CLASS_ASSIGNMENTS,
