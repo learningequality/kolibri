@@ -83,7 +83,7 @@ export default [
       if (noClassesGuard()) {
         return noClassesGuard();
       }
-      showExamReport(store, toRoute.params);
+      showExamReport(store, toRoute.params, toRoute);
     },
     component: ExamReportViewer,
     meta: { keepFocus: true },

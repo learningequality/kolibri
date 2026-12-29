@@ -1,7 +1,7 @@
 import client from 'kolibri/client';
 import urls from 'kolibri/urls';
 import router from 'kolibri/router';
-import { clearError, error } from 'kolibri/utils/appError';
+import { clearError, error, handleError } from 'kolibri/utils/appError';
 import { pageLoading } from 'kolibri-common/composables/usePageLoading';
 import { flushNavigation, navigate } from '../../__tests__/utils/navigation';
 import pending from '../../__tests__/utils/pending';
@@ -23,6 +23,13 @@ jest.mock('../../views/classes/LessonPlaylistPage', () => ({ render: () => null 
 
 const NEUTRAL = 'NEUTRAL';
 const LESSON = { id: 'lesson-1', title: 'Fractions', resources: [{ contentnode_id: 'node-1' }] };
+const EXAM = {
+  id: 'exam-1',
+  title: 'Quiz',
+  data_model_version: 3,
+  question_count: 1,
+  question_sources: [{ questions: [{ exercise_id: 'exercise-1', question_id: 'question-1' }] }],
+};
 
 const pages = [
   [ClassesPageNames.ALL_CLASSES, {}, 'learnerclassroom_list', []],
@@ -118,5 +125,61 @@ describe('class routes', () => {
     contentNodes.resolve({ data: [] });
     await flushNavigation();
     expect(pageLoading.value).toBe(true);
+  });
+
+  describe('the quiz report', () => {
+    const params = {
+      classId: 'class-1',
+      examId: 'exam-1',
+      tryIndex: '0',
+      questionNumber: '0',
+      questionInteraction: '0',
+    };
+    let request;
+
+    beforeEach(async () => {
+      request = pending();
+      client.mockImplementation(({ url }) =>
+        url.includes('exam_detail') ? request.promise : Promise.resolve({ data: [] }),
+      );
+      await navigate({ name: ClassesPageNames.EXAM_REPORT_VIEWER, params });
+      expect(pageLoading.value).toBe(true);
+    });
+
+    afterEach(() => {
+      store.commit('examReportViewer/RESET_STATE');
+    });
+
+    it('goes to the class when its request fails', async () => {
+      request.reject('failed');
+      await flushNavigation();
+      expect(router.currentRoute.name).toBe(ClassesPageNames.CLASS_ASSIGNMENTS);
+      expect(router.currentRoute.params.classId).toBe(params.classId);
+    });
+
+    it('shows when its request succeeds', async () => {
+      request.resolve({ data: EXAM });
+      await flushNavigation();
+      expect(store.state.examReportViewer.exam.id).toBe(EXAM.id);
+      expect(pageLoading.value).toBe(false);
+    });
+
+    it('leaves the next page alone when its request fails after it is left', async () => {
+      await navigate({ name: NEUTRAL });
+      request.reject('failed');
+      await flushNavigation();
+      expect(router.currentRoute.name).toBe(NEUTRAL);
+      expect(pageLoading.value).toBe(true);
+    });
+
+    it('leaves the next page alone when its request succeeds after it is left', async () => {
+      await navigate({ name: NEUTRAL });
+      handleError('next page failed');
+      request.resolve({ data: EXAM });
+      await flushNavigation();
+      expect(store.state.examReportViewer.exam.id).toBeUndefined();
+      expect(error.value).toBe('next page failed');
+      expect(pageLoading.value).toBe(true);
+    });
   });
 });
