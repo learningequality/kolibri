@@ -271,11 +271,23 @@ describe('learn routes', () => {
       expect(error.value).toBeNull();
     });
 
-    it('is kept when only the query changes', async () => {
-      await navigate({ name: PageNames.BOOKMARKS });
+    it('is cleared when only the query changes', async () => {
+      await navigate({ name: PageNames.LIBRARY, query: { base_languages: 'es' } });
       handleError('failed');
-      await navigate({ name: PageNames.BOOKMARKS, query: { page: '2' } });
-      expect(router.currentRoute.query).toEqual({ page: '2' });
+      await navigate({
+        name: PageNames.LIBRARY,
+        query: { base_languages: 'es', keywords: 'cats' },
+      });
+      expect(router.currentRoute.query.keywords).toBe('cats');
+      expect(error.value).toBeNull();
+    });
+
+    it('is kept when only base_languages changes', async () => {
+      const query = { keywords: 'cats' };
+      await navigate({ name: PageNames.LIBRARY, query: { ...query, base_languages: 'es' } });
+      handleError('failed');
+      await navigate({ name: PageNames.LIBRARY, query: { ...query, base_languages: 'fr' } });
+      expect(router.currentRoute.query).toEqual({ ...query, base_languages: 'fr' });
       expect(error.value).toBe('failed');
     });
   });
