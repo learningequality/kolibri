@@ -48,6 +48,30 @@ describe('questionDetail/handlers for a quiz', () => {
   });
 });
 
+describe('questionDetail/handlers for an exercise', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    ContentNodeResource.retrieve.mockResolvedValue({
+      title: 'Adding fractions',
+      assessmentmetadata: { assessment_item_ids: ['a', 'b', 'c'] },
+    });
+    store.dispatch.mockResolvedValue([{ id: 'learner' }]);
+  });
+
+  it('numbers the question from 1 by its position in the exercise', async () => {
+    await questionRootRedirectHandler(
+      { exerciseId: 'exercise-id', questionId: 'b' },
+      'QUESTION',
+      jest.fn(),
+    );
+
+    expect(store.commit).toHaveBeenCalledWith(
+      'questionDetail/SET_STATE',
+      expect.objectContaining({ title: 'Adding fractions (2)' }),
+    );
+  });
+});
+
 describe('questionDetail/handlers questionRootRedirectHandler', () => {
   it('redirects without a learner when no learner is listed', async () => {
     ContentNodeResource.retrieve.mockResolvedValue({
