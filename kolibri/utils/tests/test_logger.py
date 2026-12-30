@@ -18,11 +18,19 @@ def test_queue_logging_can_restart_in_same_process(monkeypatch):
         for logger in loggers
         if isinstance(logger, logging.Logger) and logger.handlers
     }
-    # Restore logging state on failure, including while cleanup is still broken.
+    # Restore logging state on failure.
     for logger, handlers in original_handlers.items():
         monkeypatch.setattr(logger, "handlers", handlers[:])
 
     listener = queue_logging.setup_queue_logging()
+    stop = listener.stop
+    cleanup_message = "Log during queue logging cleanup"
+
+    def stop_and_log():
+        stop()
+        test_logger.info(cleanup_message)
+
+    monkeypatch.setattr(listener, "stop", stop_and_log)
     queue_logging.cleanup_queue_logging(listener)
 
     listener = queue_logging.setup_queue_logging()
@@ -32,7 +40,7 @@ def test_queue_logging_can_restart_in_same_process(monkeypatch):
     finally:
         queue_logging.cleanup_queue_logging(listener)
 
-    assert output.getvalue().splitlines() == [message]
+    assert output.getvalue().splitlines() == [cleanup_message, message]
     assert {
         logger: logger.handlers for logger in original_handlers
     } == original_handlers

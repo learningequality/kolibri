@@ -557,9 +557,9 @@ def cleanup_queue_logging(listener: Optional[LoggerAwareQueueListener]) -> None:
     if not listener:
         return
 
-    # Stop the listener to ensure pending logs are processed
-    listener.stop()
     for logger_name, handlers in listener.logger_handlers.items():
         logging.getLogger(logger_name).handlers = handlers[:]
 
+    # Drain queued records after redirecting new records to the original handlers.
+    listener.stop()
     _queue_logging_initialized_for_process = False

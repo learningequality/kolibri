@@ -1096,3 +1096,22 @@ class TestAppInstallationTypes:
         }
         with mock.patch("os.environ", environ):
             assert server.installation_type() == "docker"
+
+
+def test_bus_can_restart_after_exit_during_enter():
+    first = server.ProcessBus()
+    first.thread_wait.unsubscribe()
+    first.errors.clear()  # Surface listener failures directly in pytest.
+    server.LogPlugin(first).subscribe()
+    first.subscribe("ENTER", lambda: first.transition("EXITED"), priority=0)
+    first.transition("RUN")
+    assert first.state == "EXITED"
+
+    second = server.ProcessBus()
+    second.thread_wait.unsubscribe()
+    server.LogPlugin(second).subscribe()
+    try:
+        second.transition("RUN")
+        assert second.state == "RUN"
+    finally:
+        second.transition("EXITED")
