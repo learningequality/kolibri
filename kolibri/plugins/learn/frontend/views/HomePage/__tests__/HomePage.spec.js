@@ -1,4 +1,5 @@
 import { render, screen, within } from '@testing-library/vue';
+import userEvent from '@testing-library/user-event';
 import VueRouter from 'vue-router';
 import flushPromises from 'flush-promises';
 import { set } from '@vueuse/core';
@@ -13,6 +14,7 @@ import useTotalProgress, { useTotalProgressMock } from 'kolibri/composables/useT
 import { ref } from 'vue';
 // eslint-disable-next-line import-x/named
 import useChannels, { useChannelsMock } from 'kolibri-common/composables/useChannels';
+import useLanguagePreference from 'kolibri-common/composables/useLanguagePreference';
 import { pageLoading } from 'kolibri-common/composables/usePageLoading';
 import { handleApiError } from 'kolibri/utils/appError';
 import pending from '../../../__tests__/utils/pending';
@@ -24,6 +26,7 @@ import AssignedQuizzesCards from '../../classes/AssignedQuizzesCards';
 import YourClasses from '../../YourClasses';
 import ContinueLearning from '../ContinueLearning';
 import ExploreChannels from '../ExploreChannels';
+import { languageFilterEmptyMessageStrings } from '../../LanguageFilterEmptyMessage';
 import HomePage from '../index';
 /* eslint-disable import-x/named */
 import useDeviceSettings, { useDeviceSettingsMock } from '../../../composables/useDeviceSettings';
@@ -64,10 +67,14 @@ const { header$: exploreChannelsHeader$ } = createTranslator(
   ExploreChannels.$trs,
 );
 
-function renderPage() {
+function renderPage({ query } = {}) {
   const router = new VueRouter({
     mode: 'abstract',
     routes: [
+      {
+        name: PageNames.HOME,
+        path: '/',
+      },
       {
         name: ClassesPageNames.CLASS_ASSIGNMENTS,
         path: '/class',
@@ -86,6 +93,7 @@ function renderPage() {
       },
     ],
   });
+  router.push({ name: PageNames.HOME, query });
 
   const { unmount } = render(HomePage, {
     routes: router,
@@ -413,8 +421,10 @@ describe(`HomePage`, () => {
   });
 
   describe(`"Explore channels" section`, () => {
-    it(`the section is not displayed when there are no channels available`, () => {
+    it(`the section is not displayed when there are no channels available`, async () => {
+      useChannels.mockImplementation(() => useChannelsMock());
       renderPage();
+      await flushPromises();
       expect(querySectionHeading(exploreChannelsHeader$())).not.toBeInTheDocument();
     });
 
@@ -423,22 +433,22 @@ describe(`HomePage`, () => {
         const channels = [{ id: 'channel-1' }];
         useChannels.mockImplementation(() =>
           useChannelsMock({
-            localChannelsCache: channels,
             fetchChannels: jest.fn(() => Promise.resolve(channels)),
           }),
         );
       });
 
       it(`the section is not displayed for a signed in user
-        who hasn't finished all their classes resources and quizzes yet`, () => {
+        who hasn't finished all their classes resources and quizzes yet`, async () => {
         useUser.mockImplementation(() => useUserMock({ isUserLoggedIn: true }));
         renderPage();
+        await flushPromises();
         expect(querySectionHeading(exploreChannelsHeader$())).not.toBeInTheDocument();
       });
 
       it(`the section is not displayed for a signed in user
         who has finished all their classes resources and quizzes
-        when access to unassigned content is not allowed`, () => {
+        when access to unassigned content is not allowed`, async () => {
         useUser.mockImplementation(() => useUserMock({ isUserLoggedIn: true }));
         useLearnerResources.mockImplementation(() =>
           useLearnerResourcesMock({
@@ -446,12 +456,13 @@ describe(`HomePage`, () => {
           }),
         );
         renderPage();
+        await flushPromises();
         expect(querySectionHeading(exploreChannelsHeader$())).not.toBeInTheDocument();
       });
 
       it(`the section is displayed for a signed in user
         who has finished all their classes resources and quizzes
-        when access to unassigned content is allowed`, () => {
+        when access to unassigned content is allowed`, async () => {
         useUser.mockImplementation(() => useUserMock({ isUserLoggedIn: true }));
         useLearnerResources.mockImplementation(() =>
           useLearnerResourcesMock({
@@ -464,13 +475,110 @@ describe(`HomePage`, () => {
           }),
         );
         renderPage();
+        await flushPromises();
         expect(querySectionHeading(exploreChannelsHeader$())).toBeInTheDocument();
       });
 
-      it(`the section is displayed for a guest user`, () => {
+      it(`the section is displayed for a guest user`, async () => {
         renderPage();
+        await flushPromises();
         expect(querySectionHeading(exploreChannelsHeader$())).toBeInTheDocument();
       });
+    });
+  });
+
+  describe(`with a stored language preference`, () => {
+    const SPANISH = { id: 'channel-es', name: 'Canal', root: 'root-es' };
+    const ENGLISH = { id: 'channel-en', name: 'Channel', root: 'root-en' };
+    let fetchChannels;
+
+    beforeEach(() => {
+      client.__setPayload({
+        classrooms: [],
+        resumable_resources: [],
+        resumable_resources_progress: [],
+      });
+      useUser.mockImplementation(() =>
+        useUserMock({ isUserLoggedIn: true, currentUserId: 'user-1' }),
+      );
+      useLanguagePreference().storeLanguagePreference('es');
+      useDeviceSettings.mockImplementation(() =>
+        useDeviceSettingsMock({ canAccessUnassignedContent: true }),
+      );
+      useLearnerResources.mockImplementation(() =>
+        useLearnerResourcesMock({ learnerFinishedAllClasses: true }),
+      );
+      fetchChannels = jest.fn();
+      useChannels.mockImplementation(() => useChannelsMock({ fetchChannels }));
+    });
+
+    afterEach(() => {
+      set(pageLoading, false);
+      client.__reset();
+    });
+
+    it(`requests channels and resumable resources in that language`, async () => {
+      fetchChannels.mockResolvedValue([SPANISH]);
+      renderPage();
+      await flushPromises();
+      expect(fetchChannels.mock.calls).toEqual([
+        [{ include_coach_content: false, base_languages: 'es' }],
+      ]);
+      expect(client).toHaveBeenCalledWith(
+        expect.objectContaining({ params: { base_languages: 'es' } }),
+      );
+      expect(
+        within(screen.getByTestId('exploreChannels')).getByRole('link', { name: SPANISH.name }),
+      ).toBeVisible();
+    });
+
+    it(`stays on Home and offers every language when no channel matches`, async () => {
+      fetchChannels.mockImplementation(({ base_languages }) =>
+        Promise.resolve(base_languages ? [] : [ENGLISH]),
+      );
+      const { router } = renderPage();
+      await flushPromises();
+      expect(router.currentRoute.path).toBe('/');
+      const section = within(screen.getByTestId('exploreChannels'));
+      expect(section.queryByRole('link', { name: ENGLISH.name })).not.toBeInTheDocument();
+
+      await userEvent.click(
+        section.getByRole('button', {
+          name: languageFilterEmptyMessageStrings.showAllLanguagesAction$(),
+        }),
+      );
+      await flushPromises();
+      expect(
+        within(screen.getByTestId('exploreChannels')).getByRole('link', { name: ENGLISH.name }),
+      ).toBeVisible();
+      expect(client).toHaveBeenLastCalledWith(expect.objectContaining({ params: {} }));
+      expect(useLanguagePreference().languagePreference.value).toBe('');
+      expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+    });
+
+    it(`applies the stored preference over a language in the page's address`, async () => {
+      fetchChannels.mockImplementation(({ base_languages }) =>
+        Promise.resolve(base_languages ? [] : [ENGLISH]),
+      );
+      const { router } = renderPage({ query: { base_languages: 'sw' } });
+      await flushPromises();
+      expect(router.currentRoute.query).toEqual({ base_languages: 'sw' });
+      expect(fetchChannels.mock.calls[0][0].base_languages).toBe('es');
+      expect(client).toHaveBeenLastCalledWith(
+        expect.objectContaining({ params: { base_languages: 'es' } }),
+      );
+
+      await userEvent.click(
+        screen.getByRole('button', {
+          name: languageFilterEmptyMessageStrings.showAllLanguagesAction$(),
+        }),
+      );
+      await flushPromises();
+      expect(
+        within(screen.getByTestId('exploreChannels')).getByRole('link', { name: ENGLISH.name }),
+      ).toBeVisible();
+      expect(client).toHaveBeenLastCalledWith(expect.objectContaining({ params: {} }));
+      expect(router.currentRoute.query).toEqual({ base_languages: '' });
     });
   });
 

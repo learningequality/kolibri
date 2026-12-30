@@ -3,9 +3,14 @@ import VueRouter from 'vue-router';
 import { render, screen } from '@testing-library/vue';
 import { coreStrings } from 'kolibri/uiText/commonCoreStrings';
 import { createTranslator } from 'kolibri/utils/i18n';
+import useUser, { useUserMock } from 'kolibri/composables/useUser'; // eslint-disable-line
+import useLanguagePreference from 'kolibri-common/composables/useLanguagePreference';
 
 import { PageNames } from '../../../../constants';
+import { languageFilterEmptyMessageStrings } from '../../../LanguageFilterEmptyMessage';
 import ExploreChannels from '../index';
+
+jest.mock('kolibri/composables/useUser');
 
 const { viewAll$ } = coreStrings;
 const { header$ } = createTranslator(ExploreChannels.name, ExploreChannels.$trs);
@@ -41,7 +46,10 @@ function renderComponent(props) {
       { name: PageNames.TOPICS_TOPIC, path: '/topics/t/:id' },
     ],
   });
-  render(ExploreChannels, { props, routes: router });
+  render(ExploreChannels, {
+    props: { showAllLanguages: jest.fn(), ...props },
+    routes: router,
+  });
   return { router };
 }
 
@@ -54,9 +62,16 @@ function queryViewAllLink() {
 }
 
 describe(`ExploreChannels`, () => {
-  it(`smoke test`, () => {
-    renderComponent({ channels: [] });
+  it(`offers to show all languages when there are no channels`, async () => {
+    const showAllLanguages = jest.fn();
+    renderComponent({ channels: [], showAllLanguages });
     expect(screen.getByRole('heading', { name: header$() })).toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole('button', {
+        name: languageFilterEmptyMessageStrings.showAllLanguagesAction$(),
+      }),
+    );
+    expect(showAllLanguages).toHaveBeenCalled();
   });
 
   describe(`when 'short' is falsy`, () => {
@@ -97,6 +112,19 @@ describe(`ExploreChannels`, () => {
       await userEvent.click(queryViewAllLink());
       expect(router.currentRoute.name).toBe(PageNames.LIBRARY);
     });
+  });
+
+  it.each(['es', ''])(`links carry the language preference '%s'`, async preference => {
+    useUser.mockImplementation(() =>
+      useUserMock({ isUserLoggedIn: true, currentUserId: 'user-1' }),
+    );
+    useLanguagePreference().storeLanguagePreference(preference);
+    const { router } = renderComponent({ channels: TEST_CHANNELS, short: true });
+    await router.push({ name: PageNames.LIBRARY, query: { base_languages: 'sw' } });
+    await userEvent.click(queryChannelLink(TEST_CHANNELS[0]));
+    expect(router.currentRoute.query.base_languages).toBe(preference);
+    await userEvent.click(queryViewAllLink());
+    expect(router.currentRoute.query.base_languages).toBe(preference);
   });
 
   it(`clicking a channel navigates to the channel page`, async () => {

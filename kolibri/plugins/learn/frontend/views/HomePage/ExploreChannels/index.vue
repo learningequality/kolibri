@@ -23,7 +23,15 @@
       </KFixedGridItem>
     </KFixedGrid>
 
-    <CardGrid :gridType="1">
+    <LanguageFilterEmptyMessage
+      v-if="!channels.length"
+      context="channels"
+      :showAllLanguages="showAllLanguages"
+    />
+    <CardGrid
+      v-else
+      :gridType="1"
+    >
       <BaseChannelCard
         v-for="(channel, idx) in visibleChannels"
         :key="idx"
@@ -39,18 +47,36 @@
 
 <script>
 
+  import { computed } from 'vue';
   import commonCoreStrings from 'kolibri/uiText/commonCoreStrings';
+  import useLanguagePreference from 'kolibri-common/composables/useLanguagePreference';
+  import useContentLink from '../../../composables/useContentLink';
   import { PageNames } from '../../../constants';
   import CardGrid from '../../cards/CardGrid';
   import BaseChannelCard from '../../cards/BaseChannelCard';
+  import LanguageFilterEmptyMessage from '../../LanguageFilterEmptyMessage';
 
   export default {
     name: 'ExploreChannels',
     components: {
       CardGrid,
       BaseChannelCard,
+      LanguageFilterEmptyMessage,
     },
     mixins: [commonCoreStrings],
+    setup() {
+      const { languagePreference } = useLanguagePreference();
+      const { genContentLinkBackLinkCurrentPage } = useContentLink();
+      const allChannelsLink = computed(() => ({
+        name: PageNames.LIBRARY,
+        query: { base_languages: languagePreference.value },
+      }));
+      function getChannelLink(channel) {
+        const link = genContentLinkBackLinkCurrentPage(channel.root);
+        return { ...link, query: { ...link.query, base_languages: languagePreference.value } };
+      }
+      return { allChannelsLink, getChannelLink };
+    },
     props: {
       channels: {
         type: Array,
@@ -65,6 +91,10 @@
         required: false,
         default: false,
       },
+      showAllLanguages: {
+        type: Function,
+        required: true,
+      },
     },
     computed: {
       visibleChannels() {
@@ -78,22 +108,6 @@
       },
       displayAllChannelsLink() {
         return this.channels && this.channels.length > this.visibleChannels.length;
-      },
-      allChannelsLink() {
-        return { name: PageNames.LIBRARY };
-      },
-    },
-    methods: {
-      getChannelLink(channel) {
-        return {
-          name: PageNames.TOPICS_TOPIC,
-          params: {
-            id: channel.root,
-          },
-          query: {
-            last: PageNames.HOME,
-          },
-        };
       },
     },
     $trs: {
