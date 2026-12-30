@@ -37,20 +37,18 @@ describe('useChannels', () => {
       );
     });
 
-    it('drops an undefined param and caches local channels', async () => {
-      const { fetchChannels, localChannelsCache } = createUseChannels();
+    it('drops an undefined param', async () => {
+      const { fetchChannels } = createUseChannels();
       await fetchChannels({ baseurl: undefined });
 
       expect(ChannelResource.list.mock.calls[0][0]).not.toHaveProperty('baseurl');
-      expect(localChannelsCache.value).toEqual(channels);
     });
 
-    it('sends no language variant without base_languages and caches local channels', async () => {
-      const { fetchChannels, localChannelsCache } = createUseChannels();
+    it('sends no language variant without base_languages', async () => {
+      const { fetchChannels } = createUseChannels();
       await fetchChannels();
 
       expect(ChannelResource.list).toHaveBeenCalledWith({ available: true });
-      expect(localChannelsCache.value).toEqual(channels);
     });
 
     it('sends the interface language variant with base_languages to a peer', async () => {

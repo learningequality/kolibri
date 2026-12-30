@@ -32,7 +32,6 @@
  */
 
 const MOCK_DEFAULTS = {
-  localChannelsCache: [],
   channelsMap: {},
   getChannelThumbnail: jest.fn(() => ''),
   getChannelTitle: jest.fn(() => ''),
