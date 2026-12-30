@@ -3490,6 +3490,43 @@ class ContentNodeAPITestCase(ContentNodeAPIBase, APITestCase):
         response_content_ids = {node["content_id"] for node in response.json()}
         self.assertSetEqual(set(expected_content_ids), response_content_ids)
 
+    @override_settings(
+        CACHES={
+            **settings.CACHES,
+            "default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"},
+        }
+    )
+    def test_popular_ranks_and_caches_per_base_languages(self):
+        cache.clear()
+        views = {f"en-{i}": 3 for i in range(20)}
+        views.update({"en-least": 2, "es-MX-1": 1, "fr-1": 1})
+        nodes = self._make_variant_channel(
+            [(title, title.rpartition("-")[0]) for title in views]
+        )
+        for title, count in views.items():
+            for _ in range(count):
+                ContentSessionLog.objects.create(
+                    channel_id=nodes[title].channel_id,
+                    content_id=nodes[title].content_id,
+                    start_timestamp=timezone.now(),
+                    kind=content_kinds.VIDEO,
+                )
+        most_viewed = {f"en-{i}" for i in range(20)}
+        for params, expected in (
+            ({}, most_viewed),
+            ({"base_languages": "fr"}, {"fr-1"}),
+            ({"base_languages": "es"}, {"es-MX-1"}),
+            ({"base_languages": "fr,es"}, {"es-MX-1", "fr-1"}),
+            ({"base_languages": "en"}, most_viewed),
+        ):
+            with self.subTest(params=params):
+                response = self.client.get(
+                    reverse("kolibri:core:usercontentnode-list"),
+                    data={"popular": True, **params},
+                )
+                self.assertEqual({node["title"] for node in response.json()}, expected)
+        cache.clear()
+
     def _create_summary_logs(self):
         facility = Facility.objects.create(name="MyFac")
         user = FacilityUser.objects.create(username="user", facility=facility)

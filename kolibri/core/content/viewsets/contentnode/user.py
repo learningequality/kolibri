@@ -1,3 +1,4 @@
+import hashlib
 from collections import defaultdict
 from random import sample
 from typing import ClassVar
@@ -16,6 +17,7 @@ from kolibri.core.api import BaseValuesViewset
 from kolibri.core.api import ListModelMixin
 from kolibri.core.api import ValuesViewsetOrderingFilter
 from kolibri.core.content import models
+from kolibri.core.content.utils.languages import expand_base_language_codes
 from kolibri.core.lessons.models import Lesson
 from kolibri.core.logger.models import ContentSessionLog
 from kolibri.core.logger.models import ContentSummaryLog
@@ -123,6 +125,10 @@ class UserContentNodeFilter(ContentNodeFilter):
         :return: 10 most popular content nodes
         """
         cache_key = "popular_content"
+        base_languages = self.form.cleaned_data.get("base_languages")
+        if base_languages:
+            codes = ",".join(sorted(expand_base_language_codes(base_languages)))
+            cache_key += f"_{hashlib.md5(codes.encode('utf8')).hexdigest()}"
 
         content_ids = cache.get(cache_key)
 
@@ -141,6 +147,10 @@ class UserContentNodeFilter(ContentNodeFilter):
             # get the most accessed content nodes
             # search for content nodes that currently exist in the database
             content_nodes = models.ContentNode.objects.filter(available=True)
+            if base_languages:
+                content_nodes = self.filter_base_languages(
+                    content_nodes, "base_languages", base_languages
+                )
             content_counts_sorted = (
                 ContentSessionLog.objects.filter(
                     content_id__in=content_nodes.values_list(
