@@ -13,6 +13,7 @@ const preferences = {};
  * or `''` for all languages.
  * @returns {{
  *   languagePreference: import('vue').Ref<string>,
+ *   isLanguagePreferenceChosen: import('vue').Ref<boolean>,
  *   storeLanguagePreference: (value: string) => void,
  * }}
  */
@@ -22,17 +23,22 @@ export default function useLanguagePreference() {
   const seed = languageIdToCode(currentLanguage);
 
   if (!preferences[storageKey]) {
-    preferences[storageKey] = ref(seed);
+    preferences[storageKey] = {
+      languagePreference: ref(seed),
+      isLanguagePreferenceChosen: ref(false),
+    };
   }
-  const languagePreference = preferences[storageKey];
+  const { languagePreference, isLanguagePreferenceChosen } = preferences[storageKey];
 
   if (get(isUserLoggedIn)) {
     const stored = Lockr.get(storageKey);
-    languagePreference.value = typeof stored === 'string' ? stored : seed;
+    isLanguagePreferenceChosen.value = typeof stored === 'string';
+    languagePreference.value = isLanguagePreferenceChosen.value ? stored : seed;
   }
 
   function storeLanguagePreference(value) {
     languagePreference.value = value;
+    isLanguagePreferenceChosen.value = true;
     if (get(isUserLoggedIn)) {
       Lockr.set(storageKey, value);
     }
@@ -40,6 +46,7 @@ export default function useLanguagePreference() {
 
   return {
     languagePreference,
+    isLanguagePreferenceChosen,
     storeLanguagePreference,
   };
 }

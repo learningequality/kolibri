@@ -5,7 +5,7 @@ import { get } from '@vueuse/core';
 import RootVue from './views/LearnIndex';
 import routes from './routes';
 import clearErrorOnNavigation from './routes/clearErrorOnNavigation';
-import seedBaseLanguages from './routes/seedBaseLanguages';
+import seedBaseLanguages, { dropSeededBaseLanguages } from './routes/seedBaseLanguages';
 import store from './store';
 import { prepareLearnApp } from './composables/useCoreLearn';
 import { PageNames } from './constants';
@@ -49,6 +49,7 @@ class LearnModule extends KolibriApp {
       }
     });
     router.beforeEach(clearErrorOnNavigation);
+    router.beforeEach(dropSeededBaseLanguages);
 
     // after every navigation, block double-clicks
     router.afterEach((toRoute, fromRoute) => {
