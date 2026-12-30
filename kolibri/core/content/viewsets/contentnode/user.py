@@ -79,7 +79,7 @@ class UserContentNodeFilter(ContentNodeFilter):
         # If no logs, don't bother doing the other queries
         if not completed_content_ids.exists():
             return queryset.none()
-        completed_content_nodes = queryset.filter_by_content_ids(
+        completed_content_nodes = self.queryset.filter_by_content_ids(
             completed_content_ids
         ).order_by()
 

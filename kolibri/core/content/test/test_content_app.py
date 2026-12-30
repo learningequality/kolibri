@@ -3803,6 +3803,32 @@ class ContentNodeAPITestCase(ContentNodeAPIBase, APITestCase):
                     }
                     self.assertSetEqual(set(expected_content_ids), response_content_ids)
 
+    def test_next_steps_unlocked_by_completion_in_another_language(self):
+        nodes = self._make_variant_channel(
+            (("en-1", "en"), ("es-1", "es"), ("en-2", "en"), ("fr-1", "fr"))
+        )
+        nodes["es-1"].has_prerequisite.add(nodes["en-2"])
+        user = FacilityUser.objects.create(username="user", facility=self.facility)
+        user.set_password(DUMMY_PASSWORD)
+        user.save()
+        self.client.login(username=user.username, password=DUMMY_PASSWORD)
+        for completed in ("en-1", "en-2"):
+            with self.subTest(completed=completed):
+                ContentSummaryLog.objects.all().delete()
+                ContentSummaryLog.objects.create(
+                    channel_id=nodes[completed].channel_id,
+                    content_id=nodes[completed].content_id,
+                    user_id=user.id,
+                    progress=1,
+                    start_timestamp=timezone.now(),
+                    kind=content_kinds.VIDEO,
+                )
+                response = self.client.get(
+                    reverse("kolibri:core:usercontentnode-list"),
+                    data={"next_steps": True, "base_languages": "es"},
+                )
+                self.assertEqual([node["title"] for node in response.json()], ["es-1"])
+
     def test_next_steps_sibling_in_progress(self):
         facility = Facility.objects.create(name="MyFac")
         user = FacilityUser.objects.create(username="user", facility=facility)
