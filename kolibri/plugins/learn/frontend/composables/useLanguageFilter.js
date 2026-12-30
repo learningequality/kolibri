@@ -63,6 +63,10 @@ export default function useLanguageFilter() {
     return value && canFilterByBaseLanguage(device) ? { base_languages: value } : {};
   }
 
+  function currentLibraryDevice() {
+    return { instance_id: get(instanceId), kolibri_version: get(kolibriVersion) };
+  }
+
   const baseLanguageFilterParams = computed(() => {
     if (!route.params.deviceId) {
       return getBaseLanguageFilterParams();
@@ -70,11 +74,12 @@ export default function useLanguageFilter() {
     if (!get(instanceId)) {
       return {};
     }
-    return getBaseLanguageFilterParams({
-      instance_id: get(instanceId),
-      kolibri_version: get(kolibriVersion),
-    });
+    return getBaseLanguageFilterParams(currentLibraryDevice());
   });
+
+  const canFilterCurrentLibrary = computed(
+    () => !get(instanceId) || canFilterByBaseLanguage(currentLibraryDevice()),
+  );
 
   function replaceRouteLanguages(value) {
     router
@@ -97,6 +102,7 @@ export default function useLanguageFilter() {
   return {
     baseLanguages,
     baseLanguageFilterParams,
+    canFilterCurrentLibrary,
     getBaseLanguageFilterParams,
     setLanguagePreference,
     replaceRouteLanguages,

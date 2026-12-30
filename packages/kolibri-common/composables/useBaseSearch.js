@@ -703,6 +703,7 @@ export default function useBaseSearch({
           gradeLevelsList: _generateGradeLevelsList(labels.grade_levels || []),
           accessibilityOptionsList: _generateAccessibilityOptionsList(labels.accessibility_labels),
           languagesList: searchLanguages ? _sortLanguagesByUiMatch(labels.languages || []) : [],
+          baseLanguagesList: labels.base_languages || [],
         });
       })
       .catch(err => {
@@ -759,6 +760,9 @@ export default function useBaseSearch({
   const languagesList = computed(() => {
     return _getGlobalLabels('languagesList', []);
   });
+  const baseLanguagesList = computed(() => {
+    return _getGlobalLabels('baseLanguagesList', []);
+  });
 
   provide('availableLearningActivities', learningActivitiesShown);
   provide('availableLibraryCategories', libraryCategories);
@@ -766,7 +770,9 @@ export default function useBaseSearch({
   provide('availableGradeLevels', gradeLevelsList);
   provide('availableAccessibilityOptions', accessibilityOptionsList);
   provide('availableLanguages', languagesList);
+  provide('availableBaseLanguages', baseLanguagesList);
   provide('hasGlobalLabels', hasGlobalLabels);
+  provide('globalLabelsLoading', globalLabelsLoading);
   provide('searchLoading', searchLoading);
   provide('displayingSearchResults', displayingSearchResults);
 
@@ -829,7 +835,9 @@ export function injectBaseSearch() {
   const availableGradeLevels = inject('availableGradeLevels');
   const availableAccessibilityOptions = inject('availableAccessibilityOptions');
   const availableLanguages = inject('availableLanguages');
+  const availableBaseLanguages = inject('availableBaseLanguages');
   const hasGlobalLabels = inject('hasGlobalLabels');
+  const globalLabelsLoading = inject('globalLabelsLoading');
   const searchableLabels = inject('searchableLabels');
   const activeSearchTerms = inject('activeSearchTerms');
   const isFilterActive = inject('isFilterActive');
@@ -855,7 +863,9 @@ export function injectBaseSearch() {
     availableGradeLevels,
     availableAccessibilityOptions,
     availableLanguages,
+    availableBaseLanguages,
     hasGlobalLabels,
+    globalLabelsLoading,
     searchableLabels,
     activeSearchTerms,
     isFilterActive,

@@ -1,7 +1,11 @@
 <template>
 
   <div :style="{ maxWidth: '1700px', margin: '0 auto' }">
-    <transition name="delay-entry">
+    <!-- KModal 5.9.0 pulls focus back from any other open KModal without end -->
+    <transition
+      v-if="!languageModalOpen"
+      name="delay-entry"
+    >
       <PostSetupModalGroup
         v-if="
           !(rootNodesLoading || searchLoading) && welcomeModalVisible && !picturePasswordPending
@@ -32,7 +36,7 @@
           means we don't accidentally bypass the search experience entirely
           for screen reader users.
         -->
-        <!-- Search header: search bar + filter pills grouped together -->
+        <!-- Search header: preferences + search bar + filter pills grouped together -->
         <div
           class="search-header"
           :style="{
@@ -40,6 +44,11 @@
             borderColor: 'var(--palette-grey-v200)',
           }"
         >
+          <LanguagePreferenceChip
+            v-if="isSearchable"
+            @modalToggled="open => (languageModalOpen = open)"
+          />
+
           <LibrarySearchBar
             v-if="isSearchable"
             ref="searchBar"
@@ -235,6 +244,7 @@
   import LearnAppBarPage from '../LearnAppBarPage';
   import PostSetupModalGroup from '../../../../device/frontend/views/PostSetupModalGroup.vue';
   import HorizontalFilterPills from './HorizontalFilterPills';
+  import LanguagePreferenceChip from './LanguagePreferenceChip';
   import LibrarySearchBar from './LibrarySearchBar';
   import MeteredConnectionNotificationModal from './MeteredConnectionNotificationModal.vue';
   import ResumableContentGrid from './ResumableContentGrid';
@@ -259,6 +269,7 @@
       PostSetupModalGroup,
       NoResourcePage,
       TooltipTour,
+      LanguagePreferenceChip,
       LibrarySearchBar,
       HorizontalFilterPills,
       LanguageFilterEmptyMessage,
@@ -511,6 +522,7 @@
         isLocalLibraryEmpty: false,
         metadataSidePanelContent: null,
         showFilterModal: false,
+        languageModalOpen: false,
         usingMeteredConnection: true,
         isNetworkLibraryAvailable: false,
       };
@@ -738,12 +750,15 @@
   .search-header {
     display: flex;
     flex-direction: column;
-    gap: 16px;
     // Bleed the white band and its bottom divider across the page container
     // while keeping the contents aligned with the grid padding
     padding: 24px;
     margin: 0 -24px 24px;
     border-bottom: 1px solid;
+  }
+
+  .search-header > :not(:last-child) {
+    margin-bottom: 16px;
   }
 
 </style>
