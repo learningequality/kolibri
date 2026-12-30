@@ -102,7 +102,7 @@
     "qs": "^6.16.2",
     "screenfull": "^5.2.0",
     "tippy.js": "^6.3.7",
-    "ua-parser-js": "^1.0.41",
+    "ua-parser-js": "^1.0.42",
     "vue": "catalog:",
     "vue-intl": "3.1.0",
     "vue-router": "catalog:"
