@@ -63,6 +63,7 @@ describe('ChangeFacility/UsernameExists', () => {
 
   it('goes to creating a new account when the create button is clicked', async () => {
     renderComponent();
+    expect(getCreateButton()).toBeEnabled();
     await fireEvent.click(getCreateButton());
     expect(sendMachineEvent).toHaveBeenCalledWith({ type: 'NEW' });
   });
