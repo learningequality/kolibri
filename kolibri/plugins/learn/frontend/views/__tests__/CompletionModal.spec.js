@@ -1,5 +1,18 @@
 import { createLocalVue, mount } from '@vue/test-utils';
+import { render, screen } from '@testing-library/vue';
+import userEvent from '@testing-library/user-event';
+import flushPromises from 'flush-promises';
+import trackInputModality from 'kolibri-design-system/lib/styles/trackInputModality';
 import VueRouter from 'vue-router';
+import logging from 'kolibri-logging';
+import ContentNodeResource from 'kolibri-common/apiResources/ContentNodeResource';
+import { crossComponentTranslator } from 'kolibri/utils/i18n';
+import notFound from '../../__tests__/utils/notFound';
+import { PageNames } from '../../constants';
+/* eslint-disable import-x/named */
+import useContentLink, { useContentLinkMock } from '../../composables/useContentLink';
+import useDeviceSettings, { useDeviceSettingsMock } from '../../composables/useDeviceSettings';
+/* eslint-enable import-x/named */
 
 import CompletionModal from '../CompletionModal';
 
@@ -213,6 +226,145 @@ describe('CompletionModal', () => {
       expect(recommendedResources.at(0).element.tagName).toBe('A');
       expect(recommendedResources.at(1).text()).toContain('The second recommended resource');
       expect(recommendedResources.at(1).element.tagName).toBe('A');
+    });
+  });
+
+  describe('next resource in the folder', () => {
+    const modalStrings = crossComponentTranslator(CompletionModal);
+    const contentNode = {
+      id: 'current',
+      parent: 'folder',
+      lft: 30,
+    };
+
+    function leaf(id) {
+      return { id, title: id, is_leaf: true, learning_activities: [] };
+    }
+
+    function siblingsFrom(...results) {
+      return { id: 'folder', title: 'folder', children: { results, more: null } };
+    }
+
+    async function renderModal() {
+      const router = new VueRouter({
+        routes: [{ path: '/c/:id', name: PageNames.TOPICS_CONTENT }],
+      });
+      await router
+        .replace({
+          name: PageNames.TOPICS_CONTENT,
+          params: { id: 'current' },
+          query: { base_languages: 'es' },
+        })
+        .catch(() => {});
+      const view = render(CompletionModal, {
+        router,
+        props: { contentNode, isUserLoggedIn: true },
+      });
+      await flushPromises();
+      return { router, ...view };
+    }
+
+    function moveOnLink() {
+      return screen.queryByRole('link', { name: modalStrings.$tr('moveOnButtonLabel') });
+    }
+
+    function stayButton() {
+      return screen.queryByRole('button', { name: modalStrings.$tr('stayButtonLabel') });
+    }
+
+    beforeEach(() => {
+      useDeviceSettings.mockImplementation(() =>
+        useDeviceSettingsMock({ canAccessUnassignedContent: true }),
+      );
+      useContentLink.mockImplementation(() =>
+        useContentLinkMock({
+          genContentLinkKeepCurrentBackLink: id => ({
+            name: PageNames.TOPICS_CONTENT,
+            params: { id },
+          }),
+        }),
+      );
+      ContentNodeResource.fetchRecommendationsFor.mockResolvedValue([]);
+      ContentNodeResource.fetchTree.mockReset();
+    });
+
+    afterEach(() => {
+      useDeviceSettings.mockImplementation(() => useDeviceSettingsMock());
+      useContentLink.mockImplementation(() => useContentLinkMock());
+      ContentNodeResource.fetchTree.mockReset();
+    });
+
+    it('moves on to the next resource in the language of the route, with one request', async () => {
+      ContentNodeResource.fetchTree.mockResolvedValue(siblingsFrom(leaf('current'), leaf('next')));
+      await renderModal();
+      expect(ContentNodeResource.fetchTree).toHaveBeenCalledTimes(1);
+      expect(ContentNodeResource.fetchTree).toHaveBeenCalledWith({
+        id: 'folder',
+        params: expect.objectContaining({ base_languages: 'es', next__gt: contentNode.lft - 1 }),
+      });
+      expect(moveOnLink()).toHaveAttribute('href', '#/c/next');
+    });
+
+    it.each([
+      [
+        'the resource is missing from its folder',
+        () => Promise.resolve(siblingsFrom(leaf('later'), leaf('last'))),
+      ],
+      [
+        'nothing from the resource on is in the language',
+        () => Promise.resolve({ id: 'folder', title: 'folder' }),
+      ],
+      ['its folder is not found', () => Promise.reject(notFound())],
+    ])('offers only to stay, and logs no error, when %s', async (_, fetchTree) => {
+      const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {});
+      // loglevel binds the console's methods when the level is set.
+      logging.setLevel('error');
+      ContentNodeResource.fetchTree.mockImplementation(fetchTree);
+      await renderModal();
+      expect(stayButton()).toBeInTheDocument();
+      expect(moveOnLink()).not.toBeInTheDocument();
+      expect(consoleError).not.toHaveBeenCalled();
+      logging.setLevel('silent');
+      consoleError.mockRestore();
+    });
+
+    it('shows the focus ring on the link to the next resource when no key was just pressed', async () => {
+      trackInputModality();
+      // The design system attaches its focus tracking on DOMContentLoaded.
+      document.dispatchEvent(new Event('DOMContentLoaded'));
+      ContentNodeResource.fetchTree.mockResolvedValue(siblingsFrom(leaf('current'), leaf('next')));
+      await renderModal();
+      expect(moveOnLink()).toHaveFocus();
+      expect(document.body).toHaveAttribute('modality', 'keyboard');
+    });
+
+    it('focuses the link to the next resource, which Enter follows', async () => {
+      ContentNodeResource.fetchTree.mockResolvedValue(siblingsFrom(leaf('current'), leaf('next')));
+      const { router } = await renderModal();
+      expect(moveOnLink()).toHaveFocus();
+      await userEvent.keyboard('{Enter}');
+      expect(router.currentRoute.params.id).toBe('next');
+    });
+
+    it('focuses the button to stay, which Enter presses, with no next resource', async () => {
+      ContentNodeResource.fetchTree.mockResolvedValue(siblingsFrom(leaf('current')));
+      const { emitted } = await renderModal();
+      expect(stayButton()).toHaveFocus();
+      await userEvent.keyboard('{Enter}');
+      expect(emitted().close).toHaveLength(1);
+    });
+
+    it('offers to stay, and logs the error, when the tree request fails', async () => {
+      const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {});
+      // loglevel binds the console's methods when the level is set.
+      logging.setLevel('error');
+      const error = new Error('Network error');
+      ContentNodeResource.fetchTree.mockRejectedValue(error);
+      await renderModal();
+      expect(stayButton()).toBeInTheDocument();
+      expect(consoleError).toHaveBeenCalledWith(expect.any(String), error);
+      logging.setLevel('silent');
+      consoleError.mockRestore();
     });
   });
 });
