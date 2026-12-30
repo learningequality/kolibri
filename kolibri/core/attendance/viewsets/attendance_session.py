@@ -74,9 +74,12 @@ class AttendanceSessionSerializer(ModelSerializer):
 
     def validate(self, attrs):
         collection = attrs.get("collection") or self.instance.collection
+        records = attrs.get("attendance_records", [])
+        user_ids = [record["user"].pk for record in records]
+        if len(user_ids) != len(set(user_ids)):
+            raise ValidationError({"attendance_records": "Duplicate user IDs"})
         if any(
-            record["user"].dataset_id != collection.dataset_id
-            for record in attrs.get("attendance_records", [])
+            record["user"].dataset_id != collection.dataset_id for record in records
         ):
             raise ValidationError({"attendance_records": "Invalid user IDs"})
         return attrs

@@ -982,6 +982,27 @@ class LessonAPITestCase(AdHocLearnersAPITestMixin, APITestCase):
         self.lesson.refresh_from_db()
         self.assertFalse(self.lesson.is_active)
 
+    @parameterized.expand(
+        [
+            (method, data)
+            for method in ("patch", "put")
+            for data in ([1], "ab")
+        ]
+    )
+    def test_malformed_update_body_returns_400(self, method, data):
+        self.client.login(username=self.admin.username, password=DUMMY_PASSWORD)
+
+        original_title = self.lesson.title
+        response = getattr(self.client, method)(
+            reverse("kolibri:core:lesson-detail", kwargs={"pk": self.lesson.id}),
+            data,
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.lesson.refresh_from_db()
+        self.assertEqual(self.lesson.title, original_title)
+
 
 class LessonReadResponseTestCase(APITestCase):
     """Verify the exact read-path response shape of the Lesson API."""

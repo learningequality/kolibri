@@ -80,6 +80,24 @@ class CourseSessionAPITestCase(AdHocLearnersAPITestMixin, APITestCase):
             [group.id for group in groups],
         )
 
+    @parameterized.expand([("patch",), ("put",)])
+    def test_malformed_update_body_returns_400(self, method):
+        self.client.force_authenticate(self.coach)
+        original_active = self.courseSession.is_active
+
+        response = getattr(self.client, method)(
+            reverse(
+                "kolibri:core:coursesession-detail",
+                kwargs={"pk": self.courseSession.id},
+            ),
+            [1],
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.courseSession.refresh_from_db()
+        self.assertEqual(self.courseSession.is_active, original_active)
+
     @classmethod
     def setUpTestData(cls):
         provision_device()

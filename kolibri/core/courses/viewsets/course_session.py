@@ -179,6 +179,16 @@ class CourseSessionSerializer(ModelSerializer):
         return attrs
 
     def to_internal_value(self, data):
+        if not isinstance(data, dict):
+            raise ValidationError(
+                {
+                    "non_field_errors": [
+                        "Invalid data. Expected a dictionary, but got {}.".format(
+                            type(data).__name__
+                        )
+                    ]
+                }
+            )
         data = OrderedDict(data)
 
         instance = super().to_internal_value(data)
