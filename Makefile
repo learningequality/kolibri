@@ -126,24 +126,24 @@ test-morango-integ:
 
 %-with-postgres:
 	@echo -e "\e[33mWARNING: for testing purposes only; postgresql database backend is ephemeral\e[0m"
-	@echo -e "\e[36mINFO: run 'docker compose -v' to remove the database volume\e[0m"
 	export KOLIBRI_DATABASE_ENGINE=postgres; \
 	export KOLIBRI_DATABASE_NAME=default; \
 	export KOLIBRI_DATABASE_USER=postgres; \
 	export KOLIBRI_DATABASE_PASSWORD=postgres; \
 	export KOLIBRI_DATABASE_HOST=127.0.0.1; \
 	export KOLIBRI_DATABASE_PORT=15432; \
+	export COMPOSE_PROJECT_NAME=kolibri-with-postgres-$$$$; \
 	set -ex; \
-	function _on_interrupt() { docker compose down; }; \
-	trap _on_interrupt SIGINT SIGTERM SIGKILL ERR; \
-	docker compose up --detach; \
+	function _down() { docker compose down --volumes; }; \
+	trap _down SIGINT SIGTERM SIGKILL ERR; \
+	docker compose up --detach postgres; \
 	container_id=$$(docker compose ps -q postgres); \
 	until [ "$$(docker inspect --format='{{.State.Health.Status}}' $$container_id)" = "healthy" ]; do \
 		echo "$(date) - waiting for postgres (health=$$(docker inspect --format='{{.State.Health.Status}}' $$container_id))..."; \
 		sleep 1; \
 	done; \
 	$(MAKE) -e $(subst -with-postgres,,$@); \
-	docker compose down -v
+	_down
 
 start-foreground:
 	kolibri start --foreground
