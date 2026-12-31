@@ -816,7 +816,11 @@ const RENDERING_ERROR = 'Rendering Error!';
 const WIDGET_CONTAINER = '.perseus-widget-container';
 
 describe('legacy widget items', () => {
+  let sendRequest;
+
   beforeAll(() => {
+    // speech-rule-engine downloads its rules from cdn.jsdelivr.net to label math inside a button.
+    sendRequest = jest.spyOn(XMLHttpRequest.prototype, 'send').mockImplementation(() => {});
     window.matchMedia = () => ({
       matches: false,
       addListener() {},
@@ -827,6 +831,7 @@ describe('legacy widget items', () => {
   });
 
   afterAll(() => {
+    sendRequest.mockRestore();
     delete window.matchMedia;
   });
 
