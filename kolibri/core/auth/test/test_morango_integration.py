@@ -32,7 +32,9 @@ from morango.models import Store
 from morango.models import syncable_models
 from morango.sync.controller import MorangoProfileController
 
+from kolibri.core.attendance.models import AttendanceRecord
 from kolibri.core.attendance.models import AttendanceSession
+from kolibri.core.attendance.models import LessonStatus
 from kolibri.core.auth.constants import role_kinds
 from kolibri.core.auth.management.utils import get_client_and_server_certs
 from kolibri.core.auth.utils.sync import find_soud_sync_session_for_resume
@@ -1002,6 +1004,59 @@ class EcosystemSingleUserTestCase(MultipleServerTestCase):
             s2_synced_unit_test_assignment.activated_by_id,
             msg="UnitTestAssignment.activated_by_id should be set with coach",
         )
+
+    @multiple_kolibri_servers(2)
+    def test_single_user_attendance_syncing(self, servers):
+        s0, s1 = servers
+        facility, learner, coach = s0.generate_base_data()
+        s0.create_model(Classroom, name="taught", parent_id=facility.id)
+        s0.create_model(Classroom, name="other", parent_id=facility.id)
+        classrooms = Classroom.objects.using(s0.db_alias)
+        classroom = classrooms.get(name="taught")
+        other_classroom = classrooms.get(name="other")
+        s0.create_model(Membership, user_id=learner.id, collection_id=classroom.id)
+        s0.create_model(
+            CourseSession,
+            course=uuid.uuid4().hex,
+            title="Course session",
+            collection_id=classroom.id,
+            created_by_id=coach.id,
+        )
+        for collection in (classroom, other_classroom):
+            s0.create_model(
+                AttendanceSession, collection_id=collection.id, created_by_id=coach.id
+            )
+        sessions = AttendanceSession.objects.using(s0.db_alias)
+        session = sessions.get(collection_id=classroom.id)
+        other_session = sessions.get(collection_id=other_classroom.id)
+        s0.create_model(
+            AttendanceRecord, attendance_session_id=session.id, user_id=learner.id
+        )
+        lesson_run = {
+            "course_session_id": CourseSession.objects.using(s0.db_alias)
+            .get(collection_id=classroom.id)
+            .id,
+            "lesson": uuid.uuid4().hex,
+            "lesson_status": LessonStatus.Ended,
+            "lesson_time_spent": 90.0,
+        }
+        s0.update_model(AttendanceSession, session.id, **lesson_run)
+
+        s1.sync(s0, facility, user=learner)
+
+        received_sessions = AttendanceSession.objects.using(s1.db_alias)
+        received = received_sessions.get(id=session.id)
+        self.assertEqual(
+            {field: getattr(received, field) for field in lesson_run}, lesson_run
+        )
+        self.assertIsNone(received.created_by_id)
+        self.assertFalse(received_sessions.filter(id=other_session.id).exists())
+        self.assertFalse(AttendanceRecord.objects.using(s1.db_alias).exists())
+
+        s1.update_model(AttendanceSession, session.id, lesson_time_spent=5000.0)
+        s1.sync(s0, facility, user=learner)
+
+        self.assertEqual(sessions.get(id=session.id).lesson_time_spent, 90.0)
 
     @multiple_kolibri_servers(2)
     def test_single_user_sync_resumption(self, servers):

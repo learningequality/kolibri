@@ -18,6 +18,7 @@ from rest_framework.serializers import ValidationError
 from kolibri.core.api import ValuesViewset
 from kolibri.core.attendance.models import AttendanceRecord
 from kolibri.core.attendance.models import AttendanceSession
+from kolibri.core.auth.constants import collection_kinds
 from kolibri.core.auth.models import Collection
 from kolibri.core.auth.models import FacilityUser
 from kolibri.core.auth.permissions import _ensure_raw_dict
@@ -42,7 +43,9 @@ class AttendanceSessionSerializer(ModelSerializer):
     attendance_records = AttendanceRecordSerializer(
         many=True, required=False, write_only=True
     )
-    collection = PrimaryKeyRelatedField(queryset=Collection.objects.all())
+    collection = PrimaryKeyRelatedField(
+        queryset=Collection.objects.exclude(kind=collection_kinds.FACILITY)
+    )
     session_start_datetime = DateTimeTzField(required=False)
     present_count = IntegerField(read_only=True)
     total_count = IntegerField(read_only=True)

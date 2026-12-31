@@ -8,6 +8,7 @@ from kolibri.core.auth.models import AbstractFacilityDataModel
 from kolibri.core.auth.models import Collection
 from kolibri.core.auth.models import FacilityUser
 from kolibri.core.auth.permissions.base import RoleBasedPermissions
+from kolibri.core.auth.utils.sync import ClassroomPartitionFactory
 from kolibri.core.courses.models import CourseSession
 from kolibri.core.errors import KolibriValidationError
 from kolibri.core.fields import DateTimeTzField
@@ -96,7 +97,12 @@ class AttendanceSession(AbstractFacilityDataModel):
         return self.cached_related_dataset_lookup("collection")
 
     def calculate_partition(self):
-        return self.dataset_id
+        filter_factory = ClassroomPartitionFactory(self.dataset_id)
+        filter_factory.set_coach_writeable()
+        classroom_collection = ClassroomPartitionFactory.get_classroom_collection(
+            collection=self.collection
+        )
+        return str(filter_factory.build(classroom_collection.id))
 
     def start_lesson(self, course_session, lesson_id):
         now = local_now()
@@ -134,6 +140,7 @@ class AttendanceSession(AbstractFacilityDataModel):
 
     @classmethod
     def deserialize(cls, dict_model, sync_filter=None):
+        cls.drop_user_outside_sync(dict_model, "created_by_id", sync_filter)
         course_session_id = dict_model.get("course_session_id")
         # Morango deletes a record whose foreign key points at a deleted one,
         # whatever the field's on_delete

@@ -14,6 +14,7 @@ from kolibri.core.auth.constants.morango_sync import PROFILE_FACILITY_DATA
 from kolibri.core.auth.models import Classroom
 from kolibri.core.auth.models import Facility
 from kolibri.core.auth.models import FacilityUser
+from kolibri.core.auth.utils.sync import ClassroomPartitionFilterFactory
 from kolibri.core.courses.models import CourseSession
 from kolibri.core.device.models import DevicePermissions
 from kolibri.utils.time_utils import local_now
@@ -70,7 +71,10 @@ class AttendanceSessionTestCase(TestCase):
             collection=self.classroom,
             created_by=self.coach,
         )
-        self.assertEqual(session.calculate_partition(), str(session.dataset_id))
+        self.assertEqual(
+            session.calculate_partition(),
+            f"{session.dataset_id}:classroom:{self.classroom.id}:coach-rw",
+        )
 
     def test_infer_dataset(self):
         session = AttendanceSession(
@@ -160,6 +164,49 @@ class AttendanceSessionSyncTestCase(TransactionTestCase):
         received = AttendanceSession.objects.get(id=session.id)
         self.assertIsNone(received.course_session_id)
         self.assertEqual(received.lesson, session.lesson)
+
+    def test_learner_only_device_reads_but_cannot_write_its_class_meetings(self):
+        controller = MorangoProfileController(PROFILE_FACILITY_DATA)
+        InstanceIDModel.get_or_create_current_instance()
+        facility = Facility.objects.create(name="Test Facility")
+        classroom = Classroom.objects.create(name="Test Classroom", parent=facility)
+        other_classroom = Classroom.objects.create(name="Other", parent=facility)
+        coach = FacilityUser.objects.create(username="coach", facility=facility)
+        learner = FacilityUser.objects.create(username="learner", facility=facility)
+        classroom.add_member(learner)
+        course_session = CourseSession.objects.create(
+            course=uuid.uuid4().hex,
+            title="Course",
+            collection=classroom,
+            created_by=coach,
+        )
+        session = AttendanceSession.objects.create(
+            collection=classroom, created_by=coach
+        )
+        AttendanceSession.objects.create(collection=other_classroom, created_by=coach)
+        AttendanceRecord.objects.create(attendance_session=session, user=learner)
+        session.start_lesson(course_session, uuid.uuid4().hex)
+        controller.serialize_into_store()
+        filters = ClassroomPartitionFilterFactory(facility.dataset_id)
+        readable = filters.build_for_user(learner.id)
+        writeable = filters.set_writeable().build_for_user(learner.id)
+        attendance = Store.objects.filter(
+            model_name__in=["attendancesession", "attendancerecord"]
+        )
+
+        self.assertEqual(
+            [s.id for s in attendance if s.partition in readable], [session.id]
+        )
+        self.assertEqual([s.id for s in attendance if s.partition in writeable], [])
+
+        attendance.update(dirty_bit=True)
+        controller.deserialize_from_store(filter=readable)
+
+        received = AttendanceSession.objects.get(id=session.id)
+        self.assertIsNone(received.created_by_id)
+        self.assertEqual(received.course_session_id, course_session.id)
+        self.assertEqual(received.lesson, session.lesson)
+        self.assertEqual(received.lesson_status, session.lesson_status)
 
 
 class AttendanceRecordTestCase(TestCase):
