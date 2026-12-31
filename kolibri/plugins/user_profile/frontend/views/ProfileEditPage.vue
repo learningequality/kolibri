@@ -48,6 +48,12 @@
           :disabled="formDisabled"
         />
 
+        <LanguageSelect
+          class="select"
+          :value.sync="language"
+          :disabled="formDisabled"
+        />
+
         <KButtonGroup class="buttons">
           <KButton
             :text="coreString('saveAction')"
@@ -90,7 +96,9 @@
   import useFacility from 'kolibri-common/composables/useFacility';
   import { handleApiError } from 'kolibri/utils/appError';
   import { pageLoading } from 'kolibri-common/composables/usePageLoading';
+  import useLanguagePreference from 'kolibri-common/composables/useLanguagePreference';
   import { RoutesMap } from '../constants';
+  import LanguageSelect from './LanguageSelect';
 
   export const pageTitleStrings = createTranslator('ProfileEditPage', {
     editProfileHeader: {
@@ -106,6 +114,7 @@
       BirthYearSelect,
       FullNameTextbox,
       UsernameTextbox,
+      LanguageSelect,
       ImmersivePage,
     },
     mixins: [commonCoreStrings],
@@ -113,7 +122,10 @@
       usePageTitle(pageTitleStrings.editProfileHeader$, { hasVisibleHeading: true });
       const { isLearnerOnlyImport, isLearner, currentUserId } = useUser();
       const { facilityConfig } = useFacility();
+      const { languagePreference, storeLanguagePreference } = useLanguagePreference();
       return {
+        languagePreference,
+        storeLanguagePreference,
         pageTitleStrings,
         pageLoading,
         isLearnerOnlyImport,
@@ -131,6 +143,7 @@
         usernameValid: false,
         birthYear: '',
         gender: '',
+        language: this.languagePreference,
         caughtErrors: [],
         formSubmitted: false,
         status: '',
@@ -209,6 +222,9 @@
               updates: this.getUpdates(),
             })
             .then(() => {
+              if (this.language !== this.languagePreference) {
+                this.storeLanguagePreference(this.language);
+              }
               this.showSnackbarNotification('changesSaved');
               this.$router.push(this.profileRoute);
             })
