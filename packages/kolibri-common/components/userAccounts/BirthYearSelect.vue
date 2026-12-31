@@ -10,7 +10,7 @@
       :options="options"
       :disabled="$attrs.disabled"
       :clearable="$attrs.clearable"
-      :invalid="true"
+      :invalid="Boolean($attrs.invalid)"
       :invalidText="$attrs.invalidText"
       @change="$emit('update:value', $event.value)"
     />
