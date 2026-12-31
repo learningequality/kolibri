@@ -1496,6 +1496,9 @@ importers:
       kolibri-logging:
         specifier: workspace:*
         version: link:../kolibri-logging
+      kolibri-plugin-data:
+        specifier: workspace:*
+        version: link:../kolibri-plugin-data
       lockr:
         specifier: 0.8.5
         version: 0.8.5

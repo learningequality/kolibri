@@ -112,6 +112,13 @@
             </td>
           </tr>
 
+          <tr>
+            <th>{{ coreString('languageLabel') }}</th>
+            <td>
+              <LanguageDisplayText :languages="selectedLanguages" />
+            </td>
+          </tr>
+
           <tr v-if="showPicturePasswordRow">
             <th>{{ coreString('passwordLabel') }}</th>
             <td>
@@ -215,15 +222,19 @@
   import { PermissionTypes } from 'kolibri/constants';
   import useUser from 'kolibri/composables/useUser';
   import usePageTitle from 'kolibri/composables/usePageTitle';
+  import LanguageDisplayText from 'kolibri-common/components/LanguageDisplayText';
   import GenderDisplayText from 'kolibri-common/components/userAccounts/GenderDisplayText';
   import BirthYearDisplayText from 'kolibri-common/components/userAccounts/BirthYearDisplayText';
   import useTotalProgress from 'kolibri/composables/useTotalProgress';
   import useFacilities from 'kolibri-common/composables/useFacilities';
   import useFacility from 'kolibri-common/composables/useFacility';
+  import useBaseLanguages from 'kolibri-common/composables/useBaseLanguages';
+  import useLanguagePreference from 'kolibri-common/composables/useLanguagePreference';
   import { pageLoading } from 'kolibri-common/composables/usePageLoading';
   import useUserKind from '../../composables/useUserKind';
   import { RoutesMap } from '../../constants';
   import useCurrentUser from '../../composables/useCurrentUser';
+  import useLibraryLanguages from '../../composables/useLibraryLanguages';
   import useOnMyOwnSetup from '../../composables/useOnMyOwnSetup';
   import ChangeUserPasswordModal from './ChangeUserPasswordModal';
 
@@ -242,6 +253,7 @@
       ChangeUserPasswordModal,
       NotificationsRoot,
       GenderDisplayText,
+      LanguageDisplayText,
       PermissionsIcon,
       UserPicturePassword,
       UserTypeDisplay,
@@ -267,11 +279,16 @@
       const { fetchPoints, totalPoints } = useTotalProgress();
       const { facilities } = useFacilities();
       const { facilityConfig, fetchFacilities, updateFacilityConfig } = useFacility();
+      const { selectedLanguages } = useBaseLanguages(
+        useLibraryLanguages(),
+        useLanguagePreference().languagePreference,
+      );
       const userPermissions = computed(() => pickBy(_userPermissions.value));
 
       return {
         pageLoading,
         currentUser,
+        selectedLanguages,
         onMyOwnSetup,
         isLearnerOnlyImport,
         userKind,
