@@ -1,13 +1,20 @@
+import uuid
 from datetime import timedelta
 
 from django.db.utils import IntegrityError
 from django.test import TestCase
+from django.test import TransactionTestCase
+from morango.models import InstanceIDModel
+from morango.models import Store
+from morango.sync.controller import MorangoProfileController
 
 from kolibri.core.attendance.models import AttendanceRecord
 from kolibri.core.attendance.models import AttendanceSession
+from kolibri.core.auth.constants.morango_sync import PROFILE_FACILITY_DATA
 from kolibri.core.auth.models import Classroom
 from kolibri.core.auth.models import Facility
 from kolibri.core.auth.models import FacilityUser
+from kolibri.core.courses.models import CourseSession
 from kolibri.core.device.models import DevicePermissions
 from kolibri.utils.time_utils import local_now
 
@@ -117,6 +124,42 @@ class AttendanceSessionTestCase(TestCase):
         session_id = session.id
         classroom2.delete()
         self.assertFalse(AttendanceSession.objects.filter(id=session_id).exists())
+
+
+class AttendanceSessionSyncTestCase(TransactionTestCase):
+    databases = "__all__"
+
+    def test_received_session_outlives_its_deleted_course_session(self):
+        controller = MorangoProfileController(PROFILE_FACILITY_DATA)
+        InstanceIDModel.get_or_create_current_instance()
+        facility = Facility.objects.create(name="Test Facility")
+        classroom = Classroom.objects.create(name="Test Classroom", parent=facility)
+        coach = FacilityUser.objects.create(username="coach", facility=facility)
+        course_session = CourseSession.objects.create(
+            course=uuid.uuid4().hex,
+            title="Course",
+            collection=classroom,
+            created_by=coach,
+        )
+        session = AttendanceSession.objects.create(
+            collection=classroom,
+            created_by=coach,
+            course_session=course_session,
+            lesson=uuid.uuid4().hex,
+        )
+        controller.serialize_into_store()
+        course_session.delete()
+        controller.serialize_into_store()
+        Store.objects.filter(id=session.id).update(dirty_bit=True)
+
+        controller.deserialize_from_store()
+        # Morango flags records it deleted while deserializing on the next serialization
+        controller.serialize_into_store()
+
+        self.assertFalse(Store.objects.get(id=session.id).deleted)
+        received = AttendanceSession.objects.get(id=session.id)
+        self.assertIsNone(received.course_session_id)
+        self.assertEqual(received.lesson, session.lesson)
 
 
 class AttendanceRecordTestCase(TestCase):
