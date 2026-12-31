@@ -40,6 +40,7 @@ help:
 	@echo "-----------"
 	@echo ""
 	@echo "lint: lint and format the codebase with prek hooks"
+	@echo "lint-changed: lint the files changed since the branch's base (BASE=<ref> overrides it)"
 	@echo "test: run tests quickly with the default Python"
 	@echo "test-all: run tests with the default Python (CI tests all versions)"
 	@echo "test-with-postgres: run tests quickly with a temporary postgresql backend"
@@ -100,6 +101,16 @@ clean-test-pypi:
 
 lint:
 	prek run --all-files
+
+.PHONY: lint-changed
+lint-changed:
+	@ref=$${BASE:-$$(git rev-parse -q --verify upstream/develop || git rev-parse -q --verify origin/develop)}; \
+	[ -n "$$ref" ] || { echo "No base ref: set BASE=<ref>" >&2; exit 2; }; \
+	base=$$(git merge-base HEAD "$$ref") || exit 2; \
+	files=$$(mktemp) || exit 2; \
+	trap 'rm -f "$$files"' EXIT; \
+	{ git diff -z --name-only --diff-filter=d "$$base" && git ls-files -z --others --exclude-standard; } > "$$files" || exit 2; \
+	if [ -s "$$files" ]; then xargs -0 prek run --files < "$$files"; else echo "No changed files to lint"; fi
 
 test:
 	uv run python -O -m pytest
