@@ -1956,7 +1956,7 @@ base = [
     { name = "requests", specifier = "==2.27.1" },
     { name = "semver", specifier = "==3.2.1" },
     { name = "tzlocal", specifier = "==4.2" },
-    { name = "whitenoise", specifier = "==5.3.0" },
+    { name = "whitenoise", specifier = "==6.12.0" },
     { name = "zeroconf-py2compat", specifier = "==0.19.17" },
 ]
 dev = [
@@ -2004,7 +2004,7 @@ dev = [
     { name = "setuptools", specifier = "<82" },
     { name = "setuptools-scm", specifier = ">=9,<11" },
     { name = "tzlocal", specifier = "==4.2" },
-    { name = "whitenoise", specifier = "==5.3.0" },
+    { name = "whitenoise", specifier = "==6.12.0" },
     { name = "zeroconf-py2compat", specifier = "==0.19.17" },
 ]
 docs = [
@@ -2042,7 +2042,7 @@ docs = [
     { name = "sphinx-notfound-page" },
     { name = "sphinx-rtd-theme", specifier = "~=3.0" },
     { name = "tzlocal", specifier = "==4.2" },
-    { name = "whitenoise", specifier = "==5.3.0" },
+    { name = "whitenoise", specifier = "==6.12.0" },
     { name = "zeroconf-py2compat", specifier = "==0.19.17" },
 ]
 load-test = [
@@ -2075,7 +2075,7 @@ load-test = [
     { name = "requests", specifier = "==2.27.1" },
     { name = "semver", specifier = "==3.2.1" },
     { name = "tzlocal", specifier = "==4.2" },
-    { name = "whitenoise", specifier = "==5.3.0" },
+    { name = "whitenoise", specifier = "==6.12.0" },
     { name = "zeroconf-py2compat", specifier = "==0.19.17" },
 ]
 test = [
@@ -2117,7 +2117,7 @@ test = [
     { name = "setuptools", specifier = "<82" },
     { name = "setuptools-scm", specifier = ">=9,<11" },
     { name = "tzlocal", specifier = "==4.2" },
-    { name = "whitenoise", specifier = "==5.3.0" },
+    { name = "whitenoise", specifier = "==6.12.0" },
     { name = "zeroconf-py2compat", specifier = "==0.19.17" },
 ]
 
@@ -4604,11 +4604,11 @@ wheels = [
 
 [[package]]
 name = "whitenoise"
-version = "5.3.0"
+version = "6.12.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/78/29/84c808294f76d854e9983a18cb6129c1d72a99609aef1853f8e6399de07f/whitenoise-5.3.0.tar.gz", hash = "sha256:d234b871b52271ae7ed6d9da47ffe857c76568f11dd30e28e18c5869dbd11e12", size = 46338, upload-time = "2021-07-16T16:59:54.296Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/cb/2a/55b3f3a4ec326cd077c1c3defeee656b9298372a69229134d930151acd01/whitenoise-6.12.0.tar.gz", hash = "sha256:f723ebb76a112e98816ff80fcea0a6c9b8ecde835f8ddda25df7a30a3c2db6ad", size = 26841, upload-time = "2026-02-27T00:05:42.028Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/8d/1e/ec69984d05e570ec7c61d28cbce51b8f4623e4121ca57ac6ad76e4f5ffe8/whitenoise-5.3.0-py2.py3-none-any.whl", hash = "sha256:d963ef25639d1417e8a247be36e6aedd8c7c6f0a08adcb5a89146980a96b577c", size = 19822, upload-time = "2021-07-16T16:59:52.113Z" },
+    { url = "https://files.pythonhosted.org/packages/db/eb/d5583a11486211f3ebd4b385545ae787f32363d453c19fffd81106c9c138/whitenoise-6.12.0-py3-none-any.whl", hash = "sha256:fc5e8c572e33ebf24795b47b6a7da8da3c00cff2349f5b04c02f28d0cc5a3cc2", size = 20302, upload-time = "2026-02-27T00:05:40.086Z" },
 ]
 
 [[package]]
