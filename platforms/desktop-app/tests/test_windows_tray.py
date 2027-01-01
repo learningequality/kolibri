@@ -99,10 +99,25 @@ class TestCloseStoppingTheLocalServer(_ShellTestCase):
 
         self.assertEqual(on_screen, [False, False])
 
+    def test_the_projector_window_closes_before_the_server_stops(self):
+        self.tray.app.windows = []
+        self.tray.app.server_manager.uses_service = False
+        closed_before_stop = []
+
+        def stop_server():
+            closed_before_stop.append(self.tray.app.close_projector_window.called)
+
+        self.tray.app.shutdown.side_effect = stop_server
+        with patch.object(wx, "CallAfter"):
+            self.tray.on_close(None)
+
+        self.assertEqual(closed_before_stop, [True])
+
 
 def _app(**attributes):
     app = application.KolibriApp.__new__(application.KolibriApp)
     app.windows = []
+    app.projector_window = None
     app.kolibri_url = None
     app.tray_only = True
     for name, value in attributes.items():

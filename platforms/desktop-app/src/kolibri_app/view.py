@@ -6,6 +6,8 @@ import os
 import subprocess
 import webbrowser
 from importlib.resources import files
+from urllib.parse import parse_qs
+from urllib.parse import urlsplit
 
 import wx
 from wx import html2
@@ -31,6 +33,12 @@ LOADER_PAGE = "loading.html"
 BRIDGE_NAME = "kolibriBridge"
 BRIDGE_MSG_PRINT = "print"
 BRIDGE_MSG_DOWNLOAD = "download"
+BRIDGE_MSG_CLOSE = "close"
+
+# Kolibri adds this to the real query string, not the hash route's query, of
+# a window.open URL to ask for an app projector window.
+PROJECTOR_WINDOW_PARAM = "kolibri_window"
+PROJECTOR_WINDOW_VALUE = "projector"
 
 
 def _bridge_script(source, message_type):
@@ -56,6 +64,17 @@ window.print = function () {
 DOWNLOAD_SCRIPT = _bridge_script(
     (files("kolibri_app") / "scripts" / "download.js").read_text(encoding="utf-8"),
     BRIDGE_MSG_DOWNLOAD,
+)
+
+# No wx 4.2 backend reports a script's window.close(), so the projector window
+# routes it through the bridge.
+CLOSE_SCRIPT = _bridge_script(
+    """
+window.close = function () {
+  window.__BRIDGE__.postMessage(JSON.stringify({ type: '__TYPE__' }));
+};
+""",
+    BRIDGE_MSG_CLOSE,
 )
 
 ZOOM_LEVELS = [
@@ -102,6 +121,17 @@ def _default_download_dir():
     # wx resolves this per-platform (XDG user-dirs, the Windows known folder), so a
     # localized install doesn't fall back to $HOME for want of a literal "Downloads".
     return wx.StandardPaths.Get().GetUserDir(wx.StandardPaths.Dir_Downloads)
+
+
+def _requests_projector_window(url):
+    query = parse_qs(urlsplit(url).query)
+    return PROJECTOR_WINDOW_VALUE in query.get(PROJECTOR_WINDOW_PARAM, [])
+
+
+def _is_on_origin(url, origin):
+    requested = urlsplit(url)
+    expected = urlsplit(origin or "")
+    return (requested.scheme, requested.netloc) == (expected.scheme, expected.netloc)
 
 
 def _open_in_file_manager(path):
@@ -272,6 +302,7 @@ class KolibriView(object):
             handler=self.on_zoom_out,
             item_id=wx.ID_ZOOM_OUT,
         )
+        self._add_view_menu_items(view_menu)
         menu_bar.Append(view_menu, _("View"))
 
         help_menu = wx.Menu()
@@ -316,12 +347,18 @@ class KolibriView(object):
             html2.EVT_WEBVIEW_SCRIPT_MESSAGE_RECEIVED,
             self.OnScriptMessage,
         )
+        for script in self._user_scripts():
+            self.webview.AddUserScript(
+                script, injectionTime=html2.WEBVIEW_INJECT_AT_DOCUMENT_START
+            )
+
+    def _user_scripts(self):
         # Each backend is missing exactly one of the two: WebView2 has downloads
         # but not window.print(), the WebKit backends the other way around.
-        self.webview.AddUserScript(
-            PRINT_SCRIPT if WINDOWS else DOWNLOAD_SCRIPT,
-            injectionTime=html2.WEBVIEW_INJECT_AT_DOCUMENT_START,
-        )
+        return [PRINT_SCRIPT if WINDOWS else DOWNLOAD_SCRIPT]
+
+    def _add_view_menu_items(self, view_menu):
+        pass
 
     def add_menu_item(self, menu, title, handler=None, item_id=None):
         item_id = item_id or wx.NewId()
@@ -358,6 +395,7 @@ class KolibriView(object):
         self.webview.ClearHistory()
 
     def OnClose(self, event):
+        self.app.close_projector_window()
         if WINDOWS:
             # On Windows, just hide the window.
             self.app.save_state(self)
@@ -372,7 +410,13 @@ class KolibriView(object):
 
     def OnNewWindow(self, event):
         url = event.GetURL()
-        if url.startswith("http"):
+        # Only Kolibri itself may open an app window: a page on another server
+        # carrying the marker still goes to the browser.
+        if _requests_projector_window(url) and _is_on_origin(
+            url, self.app.kolibri_origin
+        ):
+            self.app.open_projector_window(url)
+        elif url.startswith("http"):
             webbrowser.open(url)
 
     def OnScriptMessage(self, event):
@@ -383,6 +427,9 @@ class KolibriView(object):
         except (ValueError, TypeError, KeyError):
             logging.warning(f"Unparseable {BRIDGE_NAME} message: {raw!r}")
             return
+        self._handle_bridge_message(message_type, message)
+
+    def _handle_bridge_message(self, message_type, message):
         if message_type == BRIDGE_MSG_PRINT:
             # Defer so we leave the WebView2 message callback before re-entering
             # the COM object. Coalesce rapid-fire calls (e.g. JS in a loop) so
@@ -501,3 +548,30 @@ class KolibriView(object):
             self.app.save_state(self)
             # No more open windows, run shutdown
             wx.CallAfter(self.app.shutdown)
+
+
+class ProjectorView(KolibriView):
+    """The window Kolibri opens to show a lesson on a second display."""
+
+    def _user_scripts(self):
+        return [*super()._user_scripts(), CLOSE_SCRIPT]
+
+    def _add_view_menu_items(self, view_menu):
+        self.add_menu_item(
+            view_menu, _("Full Screen\tF11"), handler=self.on_toggle_fullscreen
+        )
+
+    def _handle_bridge_message(self, message_type, message):
+        if message_type == BRIDGE_MSG_CLOSE:
+            wx.CallAfter(self.close)
+        else:
+            super()._handle_bridge_message(message_type, message)
+
+    def OnClose(self, event):
+        # Not the main window: closing it must neither save it as the page to
+        # reopen at launch nor quit the app.
+        self.app.forget_projector_window(self)
+        event.Skip()
+
+    def on_toggle_fullscreen(self, event):
+        self.set_fullscreen(not self.view.IsFullScreen())

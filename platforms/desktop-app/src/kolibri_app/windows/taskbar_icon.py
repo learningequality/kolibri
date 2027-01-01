@@ -612,6 +612,7 @@ class KolibriTaskBarIcon:
             self.app.save_state(self.app.view)
         for window in self.app.windows:
             window.view.Hide()
+        self.app.close_projector_window()
         self._remove_icon()
 
         if self.app.server_manager.uses_service:
