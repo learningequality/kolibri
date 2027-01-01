@@ -89,7 +89,7 @@ base = [
     "Click==8.0.4",
     "colorama==0.4.6",
     "whitenoise==5.3.0",
-    "idna==3.7",
+    "idna==3.15",
     "ifaddr==0.2.0",
     "json-schema-validator==2.4.1",
     "django-sortedm2m==3.1.1",
