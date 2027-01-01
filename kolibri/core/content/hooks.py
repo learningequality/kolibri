@@ -16,6 +16,7 @@ from le_utils.constants import file_formats
 from le_utils.constants import format_presets
 
 from kolibri.core.content.utils.paths import zip_content_static_root
+from kolibri.core.logger.hooks import SessionContextHook
 from kolibri.core.utils.urls import join_url
 from kolibri.core.webpack.hooks import WebpackBundleHook
 from kolibri.core.webpack.hooks import WebpackInclusionMixin
@@ -224,3 +225,10 @@ class ShareFileHook(KolibriHook):
     def execute_file_share(cls, filename, message):
         for hook in cls.registered_hooks:
             hook.share_file(filename, message)
+
+
+@define_hook
+class ResourceContextHook(SessionContextHook):
+    """
+    Where a resource was opened from, such as a lesson.
+    """

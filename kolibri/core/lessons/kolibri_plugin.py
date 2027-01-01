@@ -2,6 +2,8 @@ from typing import ClassVar
 
 from kolibri.core.auth.hooks import FacilityDataSyncHook
 from kolibri.core.auth.sync_operations import KolibriSingleUserSyncOperation
+from kolibri.core.content.hooks import ResourceContextHook
+from kolibri.core.lessons.progress_tracking import LessonContextSerializer
 from kolibri.plugins.hooks import register_hook
 
 from .single_user_assignment_utils import (
@@ -34,3 +36,8 @@ class SingleUserLessonCleanupOperation(KolibriSingleUserSyncOperation):
 class LessonsSyncHook(FacilityDataSyncHook):
     serializing_operations: ClassVar[list] = [SingleUserLessonSerializeOperation()]
     cleanup_operations: ClassVar[list] = [SingleUserLessonCleanupOperation()]
+
+
+@register_hook
+class LessonSessionContext(ResourceContextHook):
+    serializer_class = LessonContextSerializer

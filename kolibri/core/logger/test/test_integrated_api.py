@@ -128,6 +128,7 @@ class ProgressTrackingViewSetStartSessionFreshTestCase(APITestCase):
 
     def _make_request(self, data, delete_keys=None):
         post_data = {
+            "session_type": "resource",
             "node_id": self.node.id,
             "content_id": self.node.content_id,
             "channel_id": self.node.channel_id,
@@ -306,6 +307,7 @@ class ProgressTrackingViewSetStartSessionFreshTestCase(APITestCase):
         )
 
         post_data = {
+            "session_type": "coach_quiz",
             "quiz_id": quiz.id,
         }
         response = self.client.post(
@@ -329,6 +331,7 @@ class ProgressTrackingViewSetStartSessionFreshTestCase(APITestCase):
         )
 
         post_data = {
+            "session_type": "coach_quiz",
             "quiz_id": quiz.id,
         }
         response = self.client.post(
@@ -348,6 +351,7 @@ class ProgressTrackingViewSetStartSessionFreshTestCase(APITestCase):
         quiz = create_assigned_quiz_for_user(self.user)
 
         post_data = {
+            "session_type": "coach_quiz",
             "quiz_id": quiz.id,
         }
         with patch(
@@ -407,6 +411,7 @@ class ProgressTrackingViewSetStartSessionFreshTestCase(APITestCase):
         quiz.save()
 
         post_data = {
+            "session_type": "coach_quiz",
             "quiz_id": quiz.id,
         }
         with patch(
@@ -587,6 +592,7 @@ class ProgressTrackingViewSetStartSessionFreshTestCase(APITestCase):
         response = self.client.post(
             reverse("kolibri:core:trackprogress-list"),
             data={
+                "session_type": "pre_post_test",
                 "unit_id": uuid.uuid4().hex,
                 "course_session_id": course_session.id,
             },
@@ -603,6 +609,7 @@ class ProgressTrackingViewSetStartSessionFreshTestCase(APITestCase):
         response = self.client.post(
             reverse("kolibri:core:trackprogress-list"),
             data={
+                "session_type": "pre_post_test",
                 "unit_id": uuid.uuid4().hex,
                 "test_type": "pre",
             },
@@ -621,6 +628,7 @@ class ProgressTrackingViewSetStartSessionFreshTestCase(APITestCase):
         )
         response = self._make_request(
             {
+                "session_type": "pre_post_test",
                 "unit_id": uuid.uuid4().hex,
                 "test_type": "pre",
                 "course_session_id": course_session.id,
@@ -638,6 +646,7 @@ class ProgressTrackingViewSetStartSessionFreshTestCase(APITestCase):
         response = self.client.post(
             reverse("kolibri:core:trackprogress-list"),
             data={
+                "session_type": "pre_post_test",
                 "unit_id": uuid.uuid4().hex,
                 "test_type": "pre",
                 "quiz_id": quiz.id,
@@ -707,6 +716,7 @@ class ProgressTrackingPrePostTestSessionTestCase(APITestCase):
         return self.client.post(
             reverse("kolibri:core:trackprogress-list"),
             data={
+                "session_type": "pre_post_test",
                 "unit_id": unit_id or self.unit_id,
                 "test_type": test_type,
                 "course_session_id": self.course_session.id,
@@ -916,6 +926,7 @@ class ProgressTrackingPrePostTestSessionTestCase(APITestCase):
         response = self.client.post(
             reverse("kolibri:core:trackprogress-list"),
             data={
+                "session_type": "pre_post_test",
                 "unit_id": self.unit_id,
                 "test_type": "pre",
                 "course_session_id": self.course_session.id,
@@ -983,7 +994,9 @@ class ProgressTrackingViewSetStartSessionResumeTestCase(APITestCase):
             start_timestamp=local_now(),
             end_timestamp=local_now(),
             kind="video",
-            extra_fields={"context": {"node_id": self.node.id}},
+            extra_fields={
+                "context": {"session_type": "resource", "node_id": self.node.id}
+            },
         )
         self.summary_log = ContentSummaryLog.objects.create(
             user=self.user,
@@ -1001,6 +1014,7 @@ class ProgressTrackingViewSetStartSessionResumeTestCase(APITestCase):
 
     def _make_request(self, data):
         post_data = {
+            "session_type": "resource",
             "node_id": self.node.id,
             "content_id": self.node.content_id,
             "channel_id": self.node.channel_id,
@@ -1090,7 +1104,13 @@ class ProgressTrackingViewSetStartSessionAssessmentResumeTestCase(APITestCase):
             start_timestamp=local_now(),
             end_timestamp=local_now(),
             kind="exercise",
-            extra_fields={"context": {"node_id": self.node.id, "mastery_level": 1}},
+            extra_fields={
+                "context": {
+                    "session_type": "resource",
+                    "node_id": self.node.id,
+                    "mastery_level": 1,
+                }
+            },
         )
         self.summary_log = ContentSummaryLog.objects.create(
             user=self.user,
@@ -1118,6 +1138,7 @@ class ProgressTrackingViewSetStartSessionAssessmentResumeTestCase(APITestCase):
 
     def _make_request(self, data):
         post_data = {
+            "session_type": "resource",
             "node_id": self.node.id,
             "content_id": self.node.content_id,
             "channel_id": self.node.channel_id,
@@ -1470,7 +1491,13 @@ class ProgressTrackingViewSetStartSessionCoachQuizResumeTestCase(APITestCase):
             start_timestamp=local_now(),
             end_timestamp=local_now(),
             kind="quiz",
-            extra_fields={"context": {"quiz_id": self.quiz.id, "mastery_level": -1}},
+            extra_fields={
+                "context": {
+                    "session_type": "coach_quiz",
+                    "quiz_id": self.quiz.id,
+                    "mastery_level": -1,
+                }
+            },
         )
         self.summary_log = ContentSummaryLog.objects.create(
             user=self.user,
@@ -1505,6 +1532,7 @@ class ProgressTrackingViewSetStartSessionCoachQuizResumeTestCase(APITestCase):
     def test_start_assessment_session_logged_in_succeeds(self):
         response = self._make_request(
             {
+                "session_type": "coach_quiz",
                 "quiz_id": self.content_id,
             }
         )
@@ -1526,6 +1554,7 @@ class ProgressTrackingViewSetStartSessionCoachQuizResumeTestCase(APITestCase):
         self.quiz.save()
         response = self._make_request(
             {
+                "session_type": "coach_quiz",
                 "quiz_id": self.content_id,
             }
         )
@@ -1537,6 +1566,7 @@ class ProgressTrackingViewSetStartSessionCoachQuizResumeTestCase(APITestCase):
         self.quiz.save()
         response = self._make_request(
             {
+                "session_type": "coach_quiz",
                 "quiz_id": self.content_id,
             }
         )
@@ -1548,6 +1578,7 @@ class ProgressTrackingViewSetStartSessionCoachQuizResumeTestCase(APITestCase):
         self.mastery_log.save()
         response = self._make_request(
             {
+                "session_type": "coach_quiz",
                 "quiz_id": self.content_id,
             }
         )
@@ -1559,6 +1590,7 @@ class ProgressTrackingViewSetStartSessionCoachQuizResumeTestCase(APITestCase):
         self.mastery_log.save()
         response = self._make_request(
             {
+                "session_type": "coach_quiz",
                 "quiz_id": self.content_id,
                 "repeat": True,
             }
@@ -1593,6 +1625,7 @@ class ProgressTrackingViewSetStartSessionCoachQuizResumeTestCase(APITestCase):
             )
         response = self._make_request(
             {
+                "session_type": "coach_quiz",
                 "quiz_id": self.content_id,
             }
         )
@@ -1632,6 +1665,7 @@ class ProgressTrackingViewSetStartSessionNodeTestContentTestCase(APITestCase):
         return self.client.post(
             reverse("kolibri:core:trackprogress-list"),
             data={
+                "session_type": "resource",
                 "node_id": uuid.uuid4().hex,
                 "content_id": content_id,
                 "channel_id": uuid.uuid4().hex,
@@ -1646,7 +1680,7 @@ class ProgressTrackingViewSetStartSessionNodeTestContentTestCase(APITestCase):
         quiz = create_assigned_quiz_for_user(self.user)
         response = self.client.post(
             reverse("kolibri:core:trackprogress-list"),
-            data={"quiz_id": quiz.id},
+            data={"session_type": "coach_quiz", "quiz_id": quiz.id},
             format="json",
         )
         self.client.put(
@@ -1707,6 +1741,7 @@ class ProgressTrackingViewSetStartSessionNodeTestContentTestCase(APITestCase):
         response = self.client.post(
             reverse("kolibri:core:trackprogress-list"),
             data={
+                "session_type": "pre_post_test",
                 "unit_id": self.unit_id,
                 "test_type": "pre",
                 "course_session_id": self.course_session.id,
@@ -1731,6 +1766,7 @@ class ProgressTrackingViewSetStartSessionNodeTestContentTestCase(APITestCase):
         self.client.post(
             reverse("kolibri:core:trackprogress-list"),
             data={
+                "session_type": "pre_post_test",
                 "unit_id": self.unit_id,
                 "test_type": "pre",
                 "course_session_id": self.course_session.id,
@@ -1888,7 +1924,9 @@ class ProgressTrackingViewSetAnonymousUpdateSessionTestCase(
             start_timestamp=local_now(),
             end_timestamp=local_now(),
             kind="video",
-            extra_fields={"context": {"node_id": self.node.id}},
+            extra_fields={
+                "context": {"session_type": "resource", "node_id": self.node.id}
+            },
         )
 
     def _update_logs(self, field, value):
@@ -1930,7 +1968,9 @@ class ProgressTrackingViewSetAnonymousUpdateSessionTestCase(
             start_timestamp=local_now(),
             end_timestamp=local_now(),
             kind="video",
-            extra_fields={"context": {"node_id": self.node.id}},
+            extra_fields={
+                "context": {"session_type": "resource", "node_id": self.node.id}
+            },
         )
         response = self.client.put(
             reverse("kolibri:core:trackprogress-detail", kwargs={"pk": session_log.id}),
@@ -1968,7 +2008,9 @@ class ProgressTrackingViewSetLoggedInUpdateSessionTestCase(
             start_timestamp=local_now(),
             end_timestamp=local_now(),
             kind="video",
-            extra_fields={"context": {"node_id": self.node.id}},
+            extra_fields={
+                "context": {"session_type": "resource", "node_id": self.node.id}
+            },
         )
         self.summary_log = ContentSummaryLog.objects.create(
             user=self.user,
@@ -2014,7 +2056,11 @@ class ProgressTrackingViewSetLoggedInUpdateSessionTestCase(
         lesson = create_assigned_lesson_for_user(self.user)
         lesson_id = lesson.id
         self.session_log.extra_fields = {
-            "context": {"node_id": self.node.id, "lesson_id": lesson_id}
+            "context": {
+                "session_type": "resource",
+                "node_id": self.node.id,
+                "lesson_id": lesson_id,
+            }
         }
         self.session_log.save()
         with patch(
@@ -2077,7 +2123,9 @@ class ProgressTrackingViewSetLoggedInUpdateSessionTestCase(
             start_timestamp=local_now(),
             end_timestamp=local_now(),
             kind="video",
-            extra_fields={"context": {"node_id": self.node.id}},
+            extra_fields={
+                "context": {"session_type": "resource", "node_id": self.node.id}
+            },
         )
         response = self.client.put(
             reverse("kolibri:core:trackprogress-detail", kwargs={"pk": session_log.id}),
@@ -2095,7 +2143,9 @@ class ProgressTrackingViewSetLoggedInUpdateSessionTestCase(
             start_timestamp=local_now(),
             end_timestamp=local_now(),
             kind="video",
-            extra_fields={"context": {"node_id": self.node.id}},
+            extra_fields={
+                "context": {"session_type": "resource", "node_id": self.node.id}
+            },
         )
         response = self.client.put(
             reverse("kolibri:core:trackprogress-detail", kwargs={"pk": session_log.id}),
@@ -2799,7 +2849,9 @@ class ProgressTrackingViewSetAnonymousUpdateSessionAssessmentTestCase(
             start_timestamp=local_now(),
             end_timestamp=local_now(),
             kind="exercise",
-            extra_fields={"context": {"node_id": self.node.id}},
+            extra_fields={
+                "context": {"session_type": "resource", "node_id": self.node.id}
+            },
         )
 
         self.mastery_level = None
@@ -2839,7 +2891,13 @@ class ProgressTrackingViewSetLoggedInUpdateSessionAssessmentTestCase(
             start_timestamp=local_now(),
             end_timestamp=local_now(),
             kind="exercise",
-            extra_fields={"context": {"node_id": self.node.id, "mastery_level": 1}},
+            extra_fields={
+                "context": {
+                    "session_type": "resource",
+                    "node_id": self.node.id,
+                    "mastery_level": 1,
+                }
+            },
         )
         self.summary_log = ContentSummaryLog.objects.create(
             user=self.user,
@@ -2873,6 +2931,7 @@ class ProgressTrackingViewSetLoggedInUpdateSessionAssessmentTestCase(
     def test_update_assessment_session_update_time_delta_succeeds(self):
         self.session_log.extra_fields = {
             "context": {
+                "session_type": "resource",
                 "node_id": self.node.id,
                 "mastery_level": self.mastery_level,
             }
@@ -2947,6 +3006,7 @@ class ProgressTrackingViewSetLoggedInUpdateSessionAssessmentTestCase(
         self.session_log.extra_fields = {
             "context": {
                 "lesson_id": lesson_id,
+                "session_type": "resource",
                 "node_id": self.node.id,
                 "mastery_level": self.mastery_level,
             }
@@ -3004,6 +3064,7 @@ class ProgressTrackingViewSetLoggedInUpdateSessionAssessmentTestCase(
         self.session_log.extra_fields = {
             "context": {
                 "lesson_id": lesson_id,
+                "session_type": "resource",
                 "node_id": self.node.id,
                 "mastery_level": self.mastery_level,
             }
@@ -3104,7 +3165,13 @@ class ProgressTrackingViewSetLoggedInUpdateSessionCoachQuizTestCase(
             start_timestamp=local_now(),
             end_timestamp=local_now(),
             kind="exercise",
-            extra_fields={"context": {"quiz_id": self.quiz.id, "mastery_level": -1}},
+            extra_fields={
+                "context": {
+                    "session_type": "coach_quiz",
+                    "quiz_id": self.quiz.id,
+                    "mastery_level": -1,
+                }
+            },
         )
         self.summary_log = ContentSummaryLog.objects.create(
             user=self.user,
@@ -3425,7 +3492,13 @@ class ProgressTrackingViewSetLoggedInUpdateSessionAssessmentPracticeQuizTestCase
             start_timestamp=local_now(),
             end_timestamp=local_now(),
             kind="exercise",
-            extra_fields={"context": {"node_id": self.node.id, "mastery_level": -1}},
+            extra_fields={
+                "context": {
+                    "session_type": "resource",
+                    "node_id": self.node.id,
+                    "mastery_level": -1,
+                }
+            },
         )
         self.summary_log = ContentSummaryLog.objects.create(
             user=self.user,
@@ -3458,6 +3531,7 @@ class ProgressTrackingViewSetLoggedInUpdateSessionAssessmentPracticeQuizTestCase
     def test_update_assessment_session_update_time_delta_succeeds(self):
         self.session_log.extra_fields = {
             "context": {
+                "session_type": "resource",
                 "node_id": self.node.id,
                 "mastery_level": self.mastery_level,
             }
@@ -3479,6 +3553,7 @@ class ProgressTrackingViewSetLoggedInUpdateSessionAssessmentPracticeQuizTestCase
         self.session_log.extra_fields = {
             "context": {
                 "lesson_id": lesson_id,
+                "session_type": "resource",
                 "node_id": self.node.id,
                 "mastery_level": self.mastery_level,
             }
@@ -3536,6 +3611,7 @@ class ProgressTrackingViewSetLoggedInUpdateSessionAssessmentPracticeQuizTestCase
         self.session_log.extra_fields = {
             "context": {
                 "lesson_id": lesson_id,
+                "session_type": "resource",
                 "node_id": self.node.id,
                 "mastery_level": self.mastery_level,
             }
@@ -3658,7 +3734,13 @@ class ProgressTrackingViewSetLoggedInUpdateSessionAssessmentPracticeQuizTestCase
             start_timestamp=local_now(),
             end_timestamp=local_now(),
             kind="exercise",
-            extra_fields={"context": {"node_id": self.node.id, "mastery_level": -1}},
+            extra_fields={
+                "context": {
+                    "session_type": "resource",
+                    "node_id": self.node.id,
+                    "mastery_level": -1,
+                }
+            },
         )
         AttemptLog.objects.create(
             masterylog=None,
@@ -3678,7 +3760,13 @@ class ProgressTrackingViewSetLoggedInUpdateSessionAssessmentPracticeQuizTestCase
             start_timestamp=local_now(),
             end_timestamp=local_now(),
             kind="exercise",
-            extra_fields={"context": {"node_id": self.node.id, "mastery_level": -1}},
+            extra_fields={
+                "context": {
+                    "session_type": "resource",
+                    "node_id": self.node.id,
+                    "mastery_level": -1,
+                }
+            },
         )
         hinteraction = {
             "type": interaction_types.HINT,
@@ -3746,6 +3834,7 @@ class CSRFProtectedLoggerTestCase(APITestCase):
         quiz = create_assigned_quiz_for_user(self.user)
 
         post_data = {
+            "session_type": "coach_quiz",
             "quiz_id": quiz.id,
         }
         url = reverse("kolibri:core:trackprogress-list")

@@ -1243,6 +1243,7 @@ class UnitReportStartedTests(UnitReportAPIBase):
         session = self.client.post(
             reverse("kolibri:core:trackprogress-list"),
             data={
+                "session_type": "pre_post_test",
                 "unit_id": self.unit_node.id,
                 "test_type": "post",
                 "course_session_id": self.course_session.id,
