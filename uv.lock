@@ -2038,7 +2038,7 @@ docs = [
     { name = "sphinx", specifier = ">=7,<8" },
     { name = "sphinx-autobuild" },
     { name = "sphinx-intl" },
-    { name = "sphinx-llm", extras = ["gen"], specifier = "==1.1.0" },
+    { name = "sphinx-llm", extras = ["gen"], specifier = "==1.2.0" },
     { name = "sphinx-notfound-page" },
     { name = "sphinx-rtd-theme", specifier = "~=3.0" },
     { name = "tzlocal", specifier = "==4.2" },
@@ -2150,20 +2150,20 @@ test = [
 
 [package.metadata]
 requires-dist = [
-    { name = "attrdict", marker = "python_full_version >= '3.10' and extra == 'build'", specifier = "==2.0.1" },
-    { name = "cryptography", marker = "python_full_version >= '3.10' and extra == 'build'", specifier = "==50.0.0" },
-    { name = "dmgbuild", marker = "python_full_version >= '3.10' and sys_platform == 'darwin' and extra == 'build'", specifier = "==1.6.7" },
-    { name = "polib", marker = "python_full_version >= '3.10' and extra == 'build'", specifier = "==1.2.0" },
-    { name = "pyinstaller", marker = "python_full_version >= '3.10' and extra == 'build'", specifier = "==6.22.3" },
-    { name = "pywin32", marker = "python_full_version >= '3.10' and sys_platform == 'win32' and extra == 'build'", specifier = "==311" },
-    { name = "setuptools", marker = "python_full_version >= '3.10' and extra == 'build'", specifier = ">=64,<71" },
-    { name = "wheel", marker = "python_full_version >= '3.10' and extra == 'build'" },
-    { name = "wxpython", marker = "python_full_version >= '3.10' and extra == 'build'", specifier = "==4.3.2" },
+    { name = "attrdict", marker = "extra == 'build'", specifier = "==2.0.1" },
+    { name = "cryptography", marker = "extra == 'build'", specifier = "==50.0.0" },
+    { name = "dmgbuild", marker = "sys_platform == 'darwin' and extra == 'build'", specifier = "==1.6.7" },
+    { name = "polib", marker = "extra == 'build'", specifier = "==1.2.0" },
+    { name = "pyinstaller", marker = "extra == 'build'", specifier = "==6.22.3" },
+    { name = "pywin32", marker = "sys_platform == 'win32' and extra == 'build'", specifier = "==311" },
+    { name = "setuptools", marker = "extra == 'build'", specifier = ">=64,<71" },
+    { name = "wheel", marker = "extra == 'build'" },
+    { name = "wxpython", marker = "extra == 'build'", specifier = "==4.3.2" },
 ]
 provides-extras = ["build"]
 
 [package.metadata.requires-dev]
-dev = [{ name = "prek", marker = "python_full_version >= '3.8'" }]
+dev = [{ name = "prek" }]
 test = [{ name = "pytest" }]
 
 [[package]]
@@ -2188,7 +2188,7 @@ requires-dist = [{ name = "kolibri", editable = "." }]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "prek", marker = "python_full_version >= '3.8'" },
+    { name = "prek" },
     { name = "ruff" },
 ]
 lint = [{ name = "ruff" }]
@@ -2229,20 +2229,20 @@ test = [
 
 [package.metadata]
 requires-dist = [
-    { name = "google-api-python-client", marker = "python_full_version >= '3.8' and extra == 'build'", specifier = "==2.161.0" },
-    { name = "google-auth", marker = "python_full_version >= '3.8' and extra == 'build'", specifier = "==2.38.0" },
-    { name = "google-auth-httplib2", marker = "python_full_version >= '3.8' and extra == 'build'", specifier = "==0.2.0" },
+    { name = "google-api-python-client", marker = "extra == 'build'", specifier = "==2.161.0" },
+    { name = "google-auth", marker = "extra == 'build'", specifier = "==2.38.0" },
+    { name = "google-auth-httplib2", marker = "extra == 'build'", specifier = "==0.2.0" },
 ]
 provides-extras = ["build"]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "prek", marker = "python_full_version >= '3.8'" },
-    { name = "websockets", marker = "python_full_version >= '3.10'", specifier = ">=16.0" },
+    { name = "prek" },
+    { name = "websockets", specifier = ">=16.0" },
 ]
 test = [
     { name = "pytest" },
-    { name = "websockets", marker = "python_full_version >= '3.10'", specifier = ">=16.0" },
+    { name = "websockets", specifier = ">=16.0" },
 ]
 
 [[package]]
@@ -2299,7 +2299,7 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "prek", marker = "python_full_version >= '3.8'" },
+    { name = "prek" },
     { name = "ruff" },
 ]
 lint = [{ name = "ruff" }]
@@ -2330,7 +2330,7 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "prek", marker = "python_full_version >= '3.8'" },
+    { name = "prek" },
     { name = "ruff" },
 ]
 lint = [{ name = "ruff" }]
@@ -2371,7 +2371,7 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "prek", marker = "python_full_version >= '3.8'" },
+    { name = "prek" },
     { name = "pytest" },
     { name = "pytest-django" },
     { name = "pytest-env" },
@@ -2410,7 +2410,7 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "prek", marker = "python_full_version >= '3.8'" },
+    { name = "prek" },
     { name = "ruff" },
 ]
 lint = [{ name = "ruff" }]
@@ -2462,7 +2462,7 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "prek", marker = "python_full_version >= '3.8'" },
+    { name = "prek" },
     { name = "pytest" },
     { name = "pytest-django" },
     { name = "pytest-env" },
@@ -3969,16 +3969,17 @@ wheels = [
 
 [[package]]
 name = "sphinx-llm"
-version = "1.1.0"
+version = "1.2.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
+    { name = "docutils" },
     { name = "markdown-it-py" },
     { name = "sphinx" },
     { name = "sphinx-markdown-builder" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/9b/2b/2529cb0b1acb85489167904649387ea7b17e3172ac3286fc0c8af2887bc5/sphinx_llm-1.1.0.tar.gz", hash = "sha256:5f3b41c0d7888c75a6fe9f92b1a965c50ee233eaf38673c0ef3501072599c617", size = 408770, upload-time = "2026-09-21T10:15:26.81Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/41/b5/d4edf51903be5f9e25040d78249b826937ee5097a3bb38870f8a69f89e51/sphinx_llm-1.2.0.tar.gz", hash = "sha256:612c002bd50ec1468d54a7f8d2df14d65f4f13f6f2343fb84abb3a3b0b6b4e3c", size = 467137, upload-time = "2026-12-14T17:14:45.755Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/cb/06/8db70029d13ae3b5ef4dabd7496e15941f0f700b9e2f1fb77859bef97263/sphinx_llm-1.1.0-py3-none-any.whl", hash = "sha256:40cfadbfeb4483f4fd5b6c1c0b1a48152847f30febfa94fc413bbbe09c137953", size = 85878, upload-time = "2026-09-21T10:15:25.627Z" },
+    { url = "https://files.pythonhosted.org/packages/9c/dd/0dd7dcd324d6f6b5c3b4f4d55f1a2b628a4ad3d13c608a9728fb99bfa9c0/sphinx_llm-1.2.0-py3-none-any.whl", hash = "sha256:7e85f5fdd6d5754a66e9aea249f437f4e8ad991afe78f024145772a3f45d109e", size = 302540, upload-time = "2026-12-14T17:14:43.997Z" },
 ]
 
 [package.optional-dependencies]
