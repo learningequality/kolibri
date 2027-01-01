@@ -511,7 +511,7 @@ class NetworkClientTestCase(TestCase):
 
     def test_connect__invalid_json(self):
         response = mock_response(200)
-        response.json.side_effect = requests.exceptions.JSONDecodeError("oops")
+        response.json.side_effect = requests.exceptions.JSONDecodeError("oops", "", 0)
         response.url = "http://url.qqq/api/public/info"
 
         with self.assertRaises(errors.NetworkLocationInvalidResponse):

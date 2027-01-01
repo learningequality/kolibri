@@ -1777,6 +1777,7 @@ dev = [
     { name = "pytest-django" },
     { name = "pytest-env" },
     { name = "pytest-pythonpath", marker = "python_full_version < '3.14'" },
+    { name = "pyyaml" },
     { name = "setuptools" },
     { name = "setuptools-scm" },
     { name = "tomlkit" },
@@ -1805,6 +1806,7 @@ test = [
     { name = "pytest-django" },
     { name = "pytest-env" },
     { name = "pytest-pythonpath", marker = "python_full_version < '3.14'" },
+    { name = "pyyaml" },
     { name = "setuptools" },
     { name = "setuptools-scm" },
     { name = "tomlkit" },
@@ -1866,9 +1868,10 @@ dev = [
     { name = "pytest-django", specifier = "==4.5.2" },
     { name = "pytest-env", specifier = "==0.6.2" },
     { name = "pytest-pythonpath", marker = "python_full_version < '3.14'", specifier = "==0.7.2" },
-    { name = "setuptools", specifier = "<82" },
+    { name = "pyyaml", specifier = ">=6" },
+    { name = "setuptools", specifier = ">=64,<82" },
     { name = "setuptools-scm", specifier = ">=9,<11" },
-    { name = "tomlkit" },
+    { name = "tomlkit", specifier = ">=0.12" },
 ]
 docs = [
     { name = "myst-parser" },
@@ -1894,9 +1897,10 @@ test = [
     { name = "pytest-django", specifier = "==4.5.2" },
     { name = "pytest-env", specifier = "==0.6.2" },
     { name = "pytest-pythonpath", marker = "python_full_version < '3.14'", specifier = "==0.7.2" },
-    { name = "setuptools", specifier = "<82" },
+    { name = "pyyaml", specifier = ">=6" },
+    { name = "setuptools", specifier = ">=64,<82" },
     { name = "setuptools-scm", specifier = ">=9,<11" },
-    { name = "tomlkit" },
+    { name = "tomlkit", specifier = ">=0.12" },
 ]
 
 [[package]]
