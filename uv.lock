@@ -1953,7 +1953,7 @@ base = [
     { name = "python-dateutil", specifier = "==2.9.0.post0" },
     { name = "pytz", specifier = "==2026.6" },
     { name = "redis", specifier = "==3.5.3" },
-    { name = "requests", specifier = "==2.27.1" },
+    { name = "requests", specifier = "==2.33.0" },
     { name = "semver", specifier = "==3.2.1" },
     { name = "tzlocal", specifier = "==4.2" },
     { name = "whitenoise", specifier = "==5.3.0" },
@@ -1999,7 +1999,7 @@ dev = [
     { name = "python-dateutil", specifier = "==2.9.0.post0" },
     { name = "pytz", specifier = "==2026.6" },
     { name = "redis", specifier = "==3.5.3" },
-    { name = "requests", specifier = "==2.27.1" },
+    { name = "requests", specifier = "==2.33.0" },
     { name = "semver", specifier = "==3.2.1" },
     { name = "setuptools", specifier = "<82" },
     { name = "setuptools-scm", specifier = ">=9,<11" },
@@ -2033,7 +2033,7 @@ docs = [
     { name = "python-dateutil", specifier = "==2.9.0.post0" },
     { name = "pytz", specifier = "==2026.6" },
     { name = "redis", specifier = "==3.5.3" },
-    { name = "requests", specifier = "==2.27.1" },
+    { name = "requests", specifier = "==2.33.0" },
     { name = "semver", specifier = "==3.2.1" },
     { name = "sphinx", specifier = ">=7,<8" },
     { name = "sphinx-autobuild" },
@@ -2072,7 +2072,7 @@ load-test = [
     { name = "python-dateutil", specifier = "==2.9.0.post0" },
     { name = "pytz", specifier = "==2026.6" },
     { name = "redis", specifier = "==3.5.3" },
-    { name = "requests", specifier = "==2.27.1" },
+    { name = "requests", specifier = "==2.33.0" },
     { name = "semver", specifier = "==3.2.1" },
     { name = "tzlocal", specifier = "==4.2" },
     { name = "whitenoise", specifier = "==5.3.0" },
@@ -2112,7 +2112,7 @@ test = [
     { name = "python-dateutil", specifier = "==2.9.0.post0" },
     { name = "pytz", specifier = "==2026.6" },
     { name = "redis", specifier = "==3.5.3" },
-    { name = "requests", specifier = "==2.27.1" },
+    { name = "requests", specifier = "==2.33.0" },
     { name = "semver", specifier = "==3.2.1" },
     { name = "setuptools", specifier = "<82" },
     { name = "setuptools-scm", specifier = ">=9,<11" },
@@ -3798,7 +3798,7 @@ wheels = [
 
 [[package]]
 name = "requests"
-version = "2.27.1"
+version = "2.33.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "certifi" },
@@ -3806,9 +3806,9 @@ dependencies = [
     { name = "idna" },
     { name = "urllib3" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/60/f3/26ff3767f099b73e0efa138a9998da67890793bfa475d8278f84a30fec77/requests-2.27.1.tar.gz", hash = "sha256:68d7c56fd5a8999887728ef304a6d12edc7be74f1cfa47714fc8b414525c9a61", size = 106758, upload-time = "2022-01-05T15:40:51.698Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/34/64/8860370b167a9721e8956ae116825caff829224fbca0ca6e7bf8ddef8430/requests-2.33.0.tar.gz", hash = "sha256:c7ebc5e8b0f21837386ad0e1c8fe8b829fa5f544d8df3b2253bff14ef29d7652", size = 134232, upload-time = "2026-03-25T15:10:41.586Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/2d/61/08076519c80041bc0ffa1a8af0cbd3bf3e2b62af10435d269a9d0f40564d/requests-2.27.1-py2.py3-none-any.whl", hash = "sha256:f22fa1e554c9ddfd16e6e41ac79759e17be9e492b3587efa038054674760e72d", size = 63133, upload-time = "2022-01-05T15:40:49.334Z" },
+    { url = "https://files.pythonhosted.org/packages/56/5d/c814546c2333ceea4ba42262d8c4d55763003e767fa169adc693bd524478/requests-2.33.0-py3-none-any.whl", hash = "sha256:3324635456fa185245e24865e810cecec7b4caf933d7eb133dcde67d48cee69b", size = 65017, upload-time = "2026-03-25T15:10:40.382Z" },
 ]
 
 [[package]]
