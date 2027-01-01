@@ -82,7 +82,7 @@ base = [
     "tzlocal==4.2",
     "pytz==2026.6",
     "python-dateutil==2.9.0.post0",
-    "semver==2.13.0",
+    "semver==3.2.1",
     "django-redis-cache==3.0.1",
     "redis==3.5.3",
     "zeroconf-py2compat==0.19.17",
