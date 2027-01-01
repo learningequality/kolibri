@@ -431,6 +431,26 @@ class AbstractFacilityDataModel(FacilityDataSyncableModel):
                 )
             setattr(self, field_name, None)
 
+    @staticmethod
+    def drop_user_outside_sync(dict_model, attname, sync_filter):
+        """
+        Remove a foreign key to a ``FacilityUser`` from serialized data when the sync does
+        not include that user. Morango rejects a record that references a missing one.
+
+        :param dict_model: The serialized data, modified in place
+        :param attname: The foreign key's column, e.g. ``created_by_id``
+        :param sync_filter: The current sync's filter, or None outside a sync
+        """
+        user_id = dict_model.get(attname)
+        dataset_id = dict_model.get("dataset_id")
+        if sync_filter is None or not user_id or not dataset_id:
+            return
+        if (
+            f"{dataset_id}:user-ro:{user_id}" not in sync_filter
+            and f"{dataset_id}:user-rw:{user_id}" not in sync_filter
+        ):
+            del dict_model[attname]
+
     def save(self, *args, **kwargs):
         self.pre_save(**kwargs)
         super().save(*args, **kwargs)

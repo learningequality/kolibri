@@ -1,18 +1,30 @@
+from django.core.validators import MinValueValidator
 from django.db import models
+from morango.models import UUIDField
+from morango.models.core import Store
 
 from kolibri.core.auth.constants import role_kinds
 from kolibri.core.auth.models import AbstractFacilityDataModel
 from kolibri.core.auth.models import Collection
 from kolibri.core.auth.models import FacilityUser
 from kolibri.core.auth.permissions.base import RoleBasedPermissions
+from kolibri.core.auth.utils.sync import ClassroomPartitionFactory
+from kolibri.core.courses.models import CourseSession
 from kolibri.core.errors import KolibriValidationError
 from kolibri.core.fields import DateTimeTzField
+from kolibri.utils.data import ChoicesEnum
 from kolibri.utils.time_utils import local_now
+
+
+class LessonStatus(ChoicesEnum):
+    Active = "ACTIVE"
+    Paused = "PAUSED"
+    Ended = "ENDED"
 
 
 class AttendanceSession(AbstractFacilityDataModel):
     """
-    Represents a single attendance-taking event for a classroom.
+    Represents a single meeting of a classroom: attendance taken, a lesson run, or both.
     """
 
     morango_model_name = "attendancesession"
@@ -45,6 +57,33 @@ class AttendanceSession(AbstractFacilityDataModel):
     date_created = DateTimeTzField(default=local_now, editable=False)
     date_modified = DateTimeTzField(default=local_now)
 
+    course_session = models.ForeignKey(
+        CourseSession,
+        related_name="attendance_sessions",
+        blank=True,
+        null=True,
+        on_delete=models.SET_NULL,
+    )
+    # UUID reference to the lesson ContentNode (not FK due to sync constraints)
+    lesson = UUIDField(blank=True, null=True)
+    lesson_status = models.CharField(
+        max_length=10,
+        choices=LessonStatus.choices(),
+        blank=True,
+        null=True,
+    )
+    lesson_time_spent = models.FloatField(
+        help_text="(in seconds, excluding pauses)",
+        blank=True,
+        null=True,
+        validators=[MinValueValidator(0)],
+    )
+    lesson_resume_timestamp = DateTimeTzField(blank=True, null=True)
+    lesson_start_timestamp = DateTimeTzField(blank=True, null=True)
+    # Set once, when the lesson ends, unlike ContentSummaryLog.end_timestamp,
+    # which moves with each activity
+    lesson_end_timestamp = DateTimeTzField(blank=True, null=True)
+
     def __str__(self):
         return f"AttendanceSession for {self.collection}"
 
@@ -58,7 +97,59 @@ class AttendanceSession(AbstractFacilityDataModel):
         return self.cached_related_dataset_lookup("collection")
 
     def calculate_partition(self):
-        return self.dataset_id
+        filter_factory = ClassroomPartitionFactory(self.dataset_id)
+        filter_factory.set_coach_writeable()
+        classroom_collection = ClassroomPartitionFactory.get_classroom_collection(
+            collection=self.collection
+        )
+        return str(filter_factory.build(classroom_collection.id))
+
+    def start_lesson(self, course_session, lesson_id):
+        now = local_now()
+        self.course_session = course_session
+        self.lesson = lesson_id
+        self.lesson_status = LessonStatus.Active
+        self.lesson_time_spent = 0.0
+        self.lesson_start_timestamp = now
+        self.lesson_resume_timestamp = now
+        self.save()
+
+    def pause_lesson(self):
+        self._stop_lesson_clock(local_now())
+        self.lesson_status = LessonStatus.Paused
+        self.save()
+
+    def resume_lesson(self):
+        self.lesson_resume_timestamp = local_now()
+        self.lesson_status = LessonStatus.Active
+        self.save()
+
+    def end_lesson(self):
+        now = local_now()
+        self._stop_lesson_clock(now)
+        self.lesson_status = LessonStatus.Ended
+        self.lesson_end_timestamp = now
+        self.save()
+
+    def _stop_lesson_clock(self, now):
+        if self.lesson_resume_timestamp is None:
+            return
+        elapsed = (now - self.lesson_resume_timestamp).total_seconds()
+        self.lesson_time_spent += max(0.0, elapsed)
+        self.lesson_resume_timestamp = None
+
+    @classmethod
+    def deserialize(cls, dict_model, sync_filter=None):
+        cls.drop_user_outside_sync(dict_model, "created_by_id", sync_filter)
+        course_session_id = dict_model.get("course_session_id")
+        # Morango deletes a record whose foreign key points at a deleted one,
+        # whatever the field's on_delete
+        if (
+            course_session_id
+            and Store.objects.filter(id=course_session_id, deleted=True).exists()
+        ):
+            del dict_model["course_session_id"]
+        return super().deserialize(dict_model, sync_filter=sync_filter)
 
 
 class AttendanceRecord(AbstractFacilityDataModel):

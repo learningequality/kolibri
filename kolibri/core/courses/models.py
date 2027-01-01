@@ -430,21 +430,7 @@ class CourseSession(AbstractFacilityDataModel):
 
     @classmethod
     def deserialize(cls, dict_model, sync_filter=None):
-        if sync_filter is not None and "created_by_id" in dict_model:
-            created_by_id = dict_model["created_by_id"]
-            dataset_id = dict_model.get("dataset_id")
-            if created_by_id and dataset_id:
-                user_ro_partition = f"{dataset_id}:user-ro:{created_by_id}"
-                user_rw_partition = f"{dataset_id}:user-rw:{created_by_id}"
-                super_partition = f"{dataset_id}"
-
-                if (
-                    user_ro_partition not in sync_filter
-                    and user_rw_partition not in sync_filter
-                    and super_partition not in sync_filter
-                ):
-                    del dict_model["created_by_id"]
-
+        cls.drop_user_outside_sync(dict_model, "created_by_id", sync_filter)
         return super().deserialize(dict_model, sync_filter=sync_filter)
 
 
@@ -526,21 +512,7 @@ class CourseSessionAssignment(AbstractFacilityDataModel):
 
     @classmethod
     def deserialize(cls, dict_model, sync_filter=None):
-        if sync_filter is not None and "assigned_by_id" in dict_model:
-            assigned_by_id = dict_model["assigned_by_id"]
-            dataset_id = dict_model.get("dataset_id")
-            if assigned_by_id and dataset_id:
-                user_ro_partition = f"{dataset_id}:user-ro:{assigned_by_id}"
-                user_rw_partition = f"{dataset_id}:user-rw:{assigned_by_id}"
-                super_partition = f"{dataset_id}"
-
-                if (
-                    user_ro_partition not in sync_filter
-                    and user_rw_partition not in sync_filter
-                    and super_partition not in sync_filter
-                ):
-                    del dict_model["assigned_by_id"]
-
+        cls.drop_user_outside_sync(dict_model, "assigned_by_id", sync_filter)
         return super().deserialize(dict_model, sync_filter=sync_filter)
 
 
@@ -671,19 +643,5 @@ class UnitTestAssignment(AbstractFacilityDataModel):
 
     @classmethod
     def deserialize(cls, dict_model, sync_filter=None):
-        if sync_filter is not None and "activated_by_id" in dict_model:
-            activated_by_id = dict_model["activated_by_id"]
-            dataset_id = dict_model.get("dataset_id")
-            if activated_by_id and dataset_id:
-                user_ro_partition = f"{dataset_id}:user-ro:{activated_by_id}"
-                user_rw_partition = f"{dataset_id}:user-rw:{activated_by_id}"
-                super_partition = f"{dataset_id}"
-
-                if (
-                    user_ro_partition not in sync_filter
-                    and user_rw_partition not in sync_filter
-                    and super_partition not in sync_filter
-                ):
-                    del dict_model["activated_by_id"]
-
+        cls.drop_user_outside_sync(dict_model, "activated_by_id", sync_filter)
         return super().deserialize(dict_model, sync_filter=sync_filter)

@@ -110,6 +110,14 @@ class AttendanceSessionAPITestCase(APITestCase):
         self.assertEqual(response.status_code, 400)
         self.assertFalse(AttendanceRecord.objects.filter(user=other_learner).exists())
 
+    def test_create_session_rejects_facility_collection(self):
+        self._login(self.admin)
+        response = self.client.post(
+            _session_list_url(), {"collection": self.facility.id}, format="json"
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(AttendanceSession.objects.exists())
+
     def test_create_session_with_iso_8601_datetime(self):
         """Frontend sends session_start_datetime as ISO 8601 string with T and Z.
 
