@@ -2150,20 +2150,20 @@ test = [
 
 [package.metadata]
 requires-dist = [
-    { name = "attrdict", marker = "python_full_version >= '3.10' and extra == 'build'", specifier = "==2.0.1" },
-    { name = "cryptography", marker = "python_full_version >= '3.10' and extra == 'build'", specifier = "==50.0.0" },
-    { name = "dmgbuild", marker = "python_full_version >= '3.10' and sys_platform == 'darwin' and extra == 'build'", specifier = "==1.6.7" },
-    { name = "polib", marker = "python_full_version >= '3.10' and extra == 'build'", specifier = "==1.2.0" },
-    { name = "pyinstaller", marker = "python_full_version >= '3.10' and extra == 'build'", specifier = "==6.22.3" },
-    { name = "pywin32", marker = "python_full_version >= '3.10' and sys_platform == 'win32' and extra == 'build'", specifier = "==311" },
-    { name = "setuptools", marker = "python_full_version >= '3.10' and extra == 'build'", specifier = ">=64,<71" },
-    { name = "wheel", marker = "python_full_version >= '3.10' and extra == 'build'" },
-    { name = "wxpython", marker = "python_full_version >= '3.10' and extra == 'build'", specifier = "==4.3.2" },
+    { name = "attrdict", marker = "extra == 'build'", specifier = "==2.0.1" },
+    { name = "cryptography", marker = "extra == 'build'", specifier = "==50.0.0" },
+    { name = "dmgbuild", marker = "sys_platform == 'darwin' and extra == 'build'", specifier = "==1.6.7" },
+    { name = "polib", marker = "extra == 'build'", specifier = "==1.2.0" },
+    { name = "pyinstaller", marker = "extra == 'build'", specifier = "==6.22.3" },
+    { name = "pywin32", marker = "sys_platform == 'win32' and extra == 'build'", specifier = "==311" },
+    { name = "setuptools", marker = "extra == 'build'", specifier = ">=64,<71" },
+    { name = "wheel", marker = "extra == 'build'" },
+    { name = "wxpython", marker = "extra == 'build'", specifier = "==4.3.2" },
 ]
 provides-extras = ["build"]
 
 [package.metadata.requires-dev]
-dev = [{ name = "prek", marker = "python_full_version >= '3.8'" }]
+dev = [{ name = "prek" }]
 test = [{ name = "pytest" }]
 
 [[package]]
@@ -2188,7 +2188,7 @@ requires-dist = [{ name = "kolibri", editable = "." }]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "prek", marker = "python_full_version >= '3.8'" },
+    { name = "prek" },
     { name = "ruff" },
 ]
 lint = [{ name = "ruff" }]
@@ -2229,20 +2229,20 @@ test = [
 
 [package.metadata]
 requires-dist = [
-    { name = "google-api-python-client", marker = "python_full_version >= '3.8' and extra == 'build'", specifier = "==2.161.0" },
-    { name = "google-auth", marker = "python_full_version >= '3.8' and extra == 'build'", specifier = "==2.38.0" },
-    { name = "google-auth-httplib2", marker = "python_full_version >= '3.8' and extra == 'build'", specifier = "==0.2.0" },
+    { name = "google-api-python-client", marker = "extra == 'build'", specifier = "==2.161.0" },
+    { name = "google-auth", marker = "extra == 'build'", specifier = "==2.38.0" },
+    { name = "google-auth-httplib2", marker = "extra == 'build'", specifier = "==0.2.0" },
 ]
 provides-extras = ["build"]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "prek", marker = "python_full_version >= '3.8'" },
-    { name = "websockets", marker = "python_full_version >= '3.10'", specifier = ">=16.0" },
+    { name = "prek" },
+    { name = "websockets", specifier = ">=16.0" },
 ]
 test = [
     { name = "pytest" },
-    { name = "websockets", marker = "python_full_version >= '3.10'", specifier = ">=16.0" },
+    { name = "websockets", specifier = ">=16.0" },
 ]
 
 [[package]]
@@ -2299,7 +2299,7 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "prek", marker = "python_full_version >= '3.8'" },
+    { name = "prek" },
     { name = "ruff" },
 ]
 lint = [{ name = "ruff" }]
@@ -2330,7 +2330,7 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "prek", marker = "python_full_version >= '3.8'" },
+    { name = "prek" },
     { name = "ruff" },
 ]
 lint = [{ name = "ruff" }]
@@ -2371,7 +2371,7 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "prek", marker = "python_full_version >= '3.8'" },
+    { name = "prek" },
     { name = "pytest" },
     { name = "pytest-django" },
     { name = "pytest-env" },
@@ -2405,12 +2405,12 @@ lint = [
 [package.metadata]
 requires-dist = [
     { name = "kolibri", editable = "." },
-    { name = "sentry-sdk", specifier = "==2.66.1" },
+    { name = "sentry-sdk", specifier = "==3.1.0" },
 ]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "prek", marker = "python_full_version >= '3.8'" },
+    { name = "prek" },
     { name = "ruff" },
 ]
 lint = [{ name = "ruff" }]
@@ -2462,7 +2462,7 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "prek", marker = "python_full_version >= '3.8'" },
+    { name = "prek" },
     { name = "pytest" },
     { name = "pytest-django" },
     { name = "pytest-env" },
@@ -3845,15 +3845,15 @@ wheels = [
 
 [[package]]
 name = "sentry-sdk"
-version = "2.66.1"
+version = "3.1.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "certifi" },
     { name = "urllib3" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/7f/6f/d59cad0889d15fde85254cf58e701484de3f3f0406003b3197746910b19b/sentry_sdk-2.66.1.tar.gz", hash = "sha256:f882fb08710c5f8bfc603aafa3e901b384009a19cc3f76a572b863392ee81cdc", size = 940543, upload-time = "2026-07-22T12:26:54.553Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/0c/35/9e197be685a532adcb86a4cf7f791b2a590e072b9b65389429e5fdec9c47/sentry_sdk-3.1.0.tar.gz", hash = "sha256:f1c58b825e0399a75b79b624011ad68df74569c4da6b7095d938d5b04639668b", size = 901765, upload-time = "2026-12-10T09:07:44.605Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/89/d3/726bd88f0eece09ddf431bea4c9191c18e7a8d070b854eb0014d447712ee/sentry_sdk-2.66.1-py3-none-any.whl", hash = "sha256:86002793161d9a95ef04bdd8d442e9bfece5d989b755f05d6360215094a7aff6", size = 505555, upload-time = "2026-07-22T12:26:52.71Z" },
+    { url = "https://files.pythonhosted.org/packages/73/e0/613112f430dbb739b3e467ce4211092402f7dcd46f2c656ef2bbcdf136cb/sentry_sdk-3.1.0-py3-none-any.whl", hash = "sha256:9fb72ef170a4f59c82e7f4ff01232beefc0160c1cd0eca713c4dac4e0d2a0687", size = 482897, upload-time = "2026-12-10T09:07:43.418Z" },
 ]
 
 [[package]]
