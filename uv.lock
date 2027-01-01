@@ -1728,7 +1728,6 @@ dependencies = [
     { name = "django-filter" },
     { name = "django-js-reverse" },
     { name = "django-mptt" },
-    { name = "django-redis-cache" },
     { name = "django-sortedm2m" },
     { name = "djangorestframework" },
     { name = "idna" },
@@ -1740,7 +1739,6 @@ dependencies = [
     { name = "morango" },
     { name = "python-dateutil" },
     { name = "pytz" },
-    { name = "redis" },
     { name = "requests" },
     { name = "semver" },
     { name = "tzlocal" },
@@ -1749,11 +1747,12 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
-crypto = [
-    { name = "cryptography" },
-]
 postgres = [
     { name = "psycopg2-binary" },
+]
+redis = [
+    { name = "django-redis-cache" },
+    { name = "redis" },
 ]
 storages = [
     { name = "django-storages", extra = ["google"] },
@@ -1768,6 +1767,7 @@ dev = [
     { name = "django-silk" },
     { name = "drf-yasg" },
     { name = "ipdb" },
+    { name = "kolibri", extra = ["redis"] },
     { name = "mixer" },
     { name = "nodeenv" },
     { name = "parameterized" },
@@ -1797,6 +1797,7 @@ load-test = [
 test = [
     { name = "attrs" },
     { name = "cryptography" },
+    { name = "kolibri", extra = ["redis"] },
     { name = "mixer" },
     { name = "parameterized" },
     { name = "pytest", version = "6.2.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.14'" },
@@ -1812,41 +1813,40 @@ test = [
 [package.metadata]
 requires-dist = [
     { name = "cheroot", specifier = "==10.0.1" },
-    { name = "click", specifier = "==8.0.4" },
+    { name = "click", specifier = ">=8.0.4,<9" },
     { name = "colorama", specifier = "==0.4.6" },
     { name = "colorlog", specifier = "==6.12.0" },
     { name = "configobj", specifier = "==5.0.8" },
     { name = "cryptography", marker = "platform_machine != 'armv6l' and platform_machine != 'armv7l' and platform_machine != 'i386' and platform_machine != 'i686'", specifier = ">=40.0.2" },
-    { name = "cryptography", marker = "extra == 'crypto'", specifier = ">=40.0.2" },
     { name = "diskcache", specifier = "==5.6.3" },
     { name = "django", specifier = "==3.2.25" },
     { name = "django-csp", specifier = "==3.8" },
-    { name = "django-filter", specifier = "==21.1" },
+    { name = "django-filter", specifier = ">=21.1,<24" },
     { name = "django-js-reverse", specifier = "==0.10.2" },
-    { name = "django-mptt", specifier = "==0.14.0" },
-    { name = "django-redis-cache", specifier = "==3.0.1" },
+    { name = "django-mptt", specifier = ">=0.14.0,<0.18" },
+    { name = "django-redis-cache", marker = "extra == 'redis'", specifier = "==3.0.1" },
     { name = "django-sortedm2m", specifier = "==3.1.1" },
     { name = "django-storages", extras = ["google"], marker = "extra == 'storages'", specifier = "==1.14.6" },
-    { name = "djangorestframework", specifier = "==3.14.0" },
+    { name = "djangorestframework", specifier = ">=3.14.0,<4" },
     { name = "google-auth", marker = "extra == 'storages'", specifier = "==2.38.0" },
-    { name = "idna", specifier = "==3.15" },
+    { name = "idna", specifier = ">=3.7,<4" },
     { name = "ifaddr", specifier = "==0.2.0" },
     { name = "json-schema-validator", specifier = "==2.4.1" },
     { name = "jsonfield", specifier = "==3.1.0" },
-    { name = "le-utils", specifier = "==0.2.20" },
+    { name = "le-utils", specifier = ">=0.2.18,<0.3" },
     { name = "magicbus", specifier = "==4.1.2" },
     { name = "morango", specifier = "==0.8.15" },
     { name = "psycopg2-binary", marker = "python_full_version < '3.15' and extra == 'postgres'", specifier = "==2.9.11" },
     { name = "python-dateutil", specifier = "==2.9.0.post0" },
-    { name = "pytz", specifier = "==2026.6" },
-    { name = "redis", specifier = "==3.5.3" },
-    { name = "requests", specifier = "==2.27.1" },
+    { name = "pytz", specifier = ">=2022.1" },
+    { name = "redis", marker = "extra == 'redis'", specifier = "==3.5.3" },
+    { name = "requests", specifier = ">=2.27.1,<3" },
     { name = "semver", specifier = "==3.2.1" },
     { name = "tzlocal", specifier = ">=4.2,<6" },
     { name = "whitenoise", specifier = "==5.3.0" },
     { name = "zeroconf-py2compat", specifier = "==0.19.17" },
 ]
-provides-extras = ["crypto", "postgres", "storages"]
+provides-extras = ["redis", "postgres", "storages"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -1856,6 +1856,7 @@ dev = [
     { name = "django-silk" },
     { name = "drf-yasg", specifier = "==1.21.7" },
     { name = "ipdb" },
+    { name = "kolibri", extras = ["redis"] },
     { name = "mixer", specifier = "==6.0.1" },
     { name = "nodeenv", specifier = ">=1.3.3" },
     { name = "parameterized", specifier = "==0.9.0" },
@@ -1885,6 +1886,7 @@ load-test = [
 test = [
     { name = "attrs", specifier = "==19.2.0" },
     { name = "cryptography", specifier = ">=40" },
+    { name = "kolibri", extras = ["redis"] },
     { name = "mixer", specifier = "==6.0.1" },
     { name = "parameterized", specifier = "==0.9.0" },
     { name = "pytest", marker = "python_full_version < '3.14'", specifier = "==6.2.5" },
