@@ -946,7 +946,6 @@ class ServerInitializationTestCase(TestCase):
             server._port_check("8080")
             logging_mock.assert_not_called()
 
-    @pytest.mark.skipif(sys.platform == "darwin", reason="no daemonizing on Mac")
     @mock.patch("kolibri.utils.port_election.socket.socket")
     @mock.patch("kolibri.utils.server.wait_for_free_port")
     def test_background_start_raises_when_bind_permission_denied(
@@ -981,31 +980,6 @@ class ServerInitializationTestCase(TestCase):
         with mock.patch.object(server.KolibriProcessBus, "run") as run_mock:
             server.start()
             run_mock.assert_called()
-
-    @mock.patch("kolibri.utils.server.pid_exists")
-    @mock.patch("kolibri.utils.server.wait_for_free_port")
-    def test_server_running(
-        self, wait_for_port_mock, pid_exists_mock, read_pid_file_mock
-    ):
-        wait_for_port_mock.side_effect = OSError
-        pid_exists_mock.return_value = True
-        read_pid_file_mock.return_value = (1000, 8000, 8001, server.STATUS_RUNNING)
-        with self.assertRaises(server.PortOccupied):
-            server.start(port=8000)
-
-    @pytest.mark.skipif(sys.platform == "darwin", reason="no daemonizing on Mac")
-    @mock.patch("kolibri.utils.server.pid_exists")
-    @mock.patch("kolibri.utils.server.wait_for_free_port")
-    def test_background_start_raises_when_server_running(
-        self, wait_for_port_mock, pid_exists_mock, read_pid_file_mock
-    ):
-        wait_for_port_mock.side_effect = OSError
-        pid_exists_mock.return_value = True
-        read_pid_file_mock.return_value = (1000, 8000, 8001, server.STATUS_RUNNING)
-        with mock.patch.object(server.KolibriProcessBus, "run") as run_mock:
-            with self.assertRaises(server.RunningException):
-                server.start(port=8000, zip_port=8001, background=True)
-            run_mock.assert_not_called()
 
 
 class ServerSignalHandlerTestCase(TestCase):

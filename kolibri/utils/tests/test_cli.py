@@ -15,6 +15,7 @@ from contextlib import closing
 from contextlib import contextmanager
 from contextlib import suppress
 from types import SimpleNamespace
+from unittest.mock import DEFAULT
 from unittest.mock import patch
 
 import pytest
@@ -271,7 +272,7 @@ def _remove_process_files():
 
 
 @contextmanager
-def _pid_file_naming_a_process(*arguments):
+def _pid_file_naming_a_process(*arguments, zip_port="", status=server.STATUS_RUNNING):
     _remove_process_files()
     with subprocess.Popen(
         [sys.executable, "-c", *arguments], stdout=subprocess.PIPE
@@ -281,7 +282,7 @@ def _pid_file_naming_a_process(*arguments):
         reaper = threading.Thread(target=process.wait)
         reaper.start()
         with open(server.PID_FILE, "w", encoding="utf-8") as f:
-            f.write(f"{process.pid}\n8765\n\n{server.STATUS_RUNNING}\n")
+            f.write(f"{process.pid}\n8765\n{zip_port}\n{status}\n")
         try:
             yield process
         finally:
@@ -357,6 +358,122 @@ def test_stop_reports_a_process_it_is_not_permitted_to_kill(caplog):
             for record in caplog.records
             if record.name == server.logger.name and record.levelno == logging.ERROR
         ] == [(process.pid,)]
+
+
+def _age_pid_file():
+    an_hour_ago = time.time() - 3600
+    os.utime(server.PID_FILE, (an_hour_ago, an_hour_ago))
+
+
+@contextmanager
+def _port_probe(occupied):
+    with patch.object(
+        server, "wait_for_free_port", side_effect=OSError if occupied else None
+    ):
+        yield
+
+
+@pytest.fixture
+def bus_run():
+    with patch.object(server.KolibriProcessBus, "run") as run, patch.object(
+        server.KolibriServicesProcessBus, "run", run
+    ):
+        yield run
+    _remove_process_files()
+
+
+@pytest.mark.parametrize(
+    ("command", "arguments"),
+    [
+        (cli.start, {"port": 8765, "zip_port": 0}),
+        (cli.start, {"port": 8766, "zip_port": 0}),
+        (cli.services, {"port": 8765}),
+    ],
+    ids=["start-same-port", "start-other-port", "services"],
+)
+def test_refuses_to_start_beside_a_running_server(caplog, bus_run, command, arguments):
+    with _pid_file_naming_a_process(SLEEPER, zip_port=8767), _port_probe(
+        occupied=True
+    ), caplog.at_level(logging.ERROR, logger=server.logger.name):
+        with open(server.PID_FILE, "rb") as f:
+            running_server = f.read()
+
+        with pytest.raises(SystemExit) as excinfo:
+            command.callback(background=False, **arguments)
+
+        assert excinfo.value.code == 1
+        assert "There is another Kolibri server running." in caplog.text
+        with open(server.PID_FILE, "rb") as f:
+            assert f.read() == running_server
+    bus_run.assert_not_called()
+
+
+def test_refuses_to_start_beside_a_server_still_starting(bus_run):
+    with _pid_file_naming_a_process(
+        SLEEPER, status=server.STATUS_STARTING_UP
+    ), _port_probe(occupied=False), pytest.raises(server.RunningException):
+        server.start()
+
+
+def test_refuses_to_start_beside_a_start_that_serves_no_http():
+    _remove_process_files()
+    ports = {"port": 8765, "zip_port": 8767, "serve_http": False}
+    try:
+        with patch.multiple(
+            server.KolibriServicesProcessBus, graceful=DEFAULT, block=DEFAULT
+        ), _port_probe(occupied=False):
+            server.start(**ports)
+            assert server.get_status_from_pid_file() == server.STATUS_RUNNING
+            with patch.object(
+                os, "getpid", return_value=os.getpid() + 1
+            ), pytest.raises(server.RunningException):
+                server.start(**ports)
+    finally:
+        _remove_process_files()
+
+
+def test_refuses_to_start_beside_a_server_after_the_clock_moved_forward(bus_run):
+    with _pid_file_naming_a_process(SLEEPER, zip_port=8767), _port_probe(occupied=True):
+        _age_pid_file()
+        with pytest.raises(server.RunningException):
+            server.start()
+
+
+@pytest.mark.parametrize(
+    ("zip_port", "port_occupied"),
+    [(8767, False), ("", True)],
+    ids=["server", "services-behind-nginx"],
+)
+def test_starts_when_another_process_reused_the_pid(bus_run, zip_port, port_occupied):
+    with _pid_file_naming_a_process(SLEEPER, zip_port=zip_port), _port_probe(
+        port_occupied
+    ):
+        _age_pid_file()
+        server.start()
+        assert server.get_pid() == os.getpid()
+    bus_run.assert_called_once_with()
+
+
+def test_starts_when_the_pid_file_names_this_process(bus_run):
+    with open(server.PID_FILE, "w", encoding="utf-8") as f:
+        f.write(f"{os.getpid()}\n0\n0\n{server.STATUS_STARTING_UP}\n")
+    server.start()
+    bus_run.assert_called_once_with()
+
+
+@pytest.mark.parametrize("background", [True, False])
+def test_start_reports_a_port_occupied_by_another_program(caplog, bus_run, background):
+    _remove_process_files()
+    with _port_probe(occupied=True), caplog.at_level(
+        logging.ERROR, logger=server.logger.name
+    ), pytest.raises(SystemExit) as excinfo:
+        cli.start.callback(port=8765, zip_port=0, background=background)
+
+    assert excinfo.value.code == 1
+    assert "Port 8765 is occupied." in caplog.text
+    assert "another Kolibri" not in caplog.text
+    assert not os.path.exists(server.PID_FILE)
+    bus_run.assert_not_called()
 
 
 def test_cli_usage():
