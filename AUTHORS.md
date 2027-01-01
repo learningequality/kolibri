@@ -268,3 +268,16 @@ If you have contributed to Kolibri, feel free to add your name and Github accoun
 | Darshan P Pawar | Darshanpawar7 |
 | Rajvansh Singh | RajvanshSingh4 |
 | - | hrishikeshpathak1009 |
+| - | rfc1180 |
+| - | nopgae |
+| Sarthak Singh | sarthak0116 |
+| RITU RAJ | gudakesh07 |
+|  Ayush Dwivedi | ayushdwivedi-stack |
+| hosyn | WTFitsmemyself |
+| Vedant | lazyfetch |
+| Abhayraj Jaiswal | abhayrajjais01 |
+| Utkarsh Singh | Utkaris |
+| Krutarth Fulare | kruxarth |
+| BhaskarGuthula | Bhaskar-Guthula-137 |
+| - | Varshar21-07 |
+| Satish  | Satish-2004 |
