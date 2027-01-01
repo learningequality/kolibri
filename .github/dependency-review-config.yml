@@ -59,10 +59,10 @@ allow-dependencies-licenses:
   # MIT; catalog: manifest entries reported as LicenseRef-bad-see-license-in-license
   - pkg:npm/core-js
 allow-ghsas:
-  # django==3.2.25 and diskcache==5.6.3 are also what develop pins; moving
-  # them from the `base` dependency group into [project] dependencies makes
-  # dependency review treat them as newly added. Remove these once they are
-  # upgraded.
+  # These packages are pinned to the same versions in develop's `base`
+  # dependency group; moving runtime dependencies into [project] makes
+  # dependency review treat them as newly added and report their existing
+  # advisories. Remove each entry once the package is upgraded.
   - GHSA-frmv-pr5f-9mcr
   - GHSA-6w2r-r2m5-xq5w
   - GHSA-qw25-v68c-qjf3
@@ -84,3 +84,5 @@ allow-ghsas:
   - GHSA-rpcg-ffqj-qpjw
   # diskcache 5.6.3: unsafe pickle deserialization (moderate).
   - GHSA-w8v5-vhqr-4h9v
+  # configobj 5.0.8: ReDoS on server-side config values (low).
+  - GHSA-c33w-24p9-8m24
