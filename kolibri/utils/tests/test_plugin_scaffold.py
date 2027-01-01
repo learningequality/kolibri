@@ -364,3 +364,61 @@ def test_package_json_falls_back_to_pins_outside_a_workspace(tmp_path):
     assert deps["kolibri-viewer"] == "^1.0.0"
     assert deps["kolibri-design-system"] == "^5.9.0"
     assert deps["vue"] == "^2.7.16"
+
+
+def test_package_mode_escapes_metadata_in_json_and_toml(tmp_path):
+    description = 'A "quoted" description with a backslash \\ and a newline\nand café'
+    author = 'O\'Brien "Research" \\ Group'
+    email = "plugins+tests@example.org"
+
+    scaffold_plugin(
+        "My Thing",
+        str(tmp_path),
+        MODE_PACKAGE,
+        CONTENT_VIEWER,
+        description,
+        author,
+        email,
+    )
+    outer = tmp_path / "kolibri-my-thing-plugin"
+
+    package_data = json.loads((outer / "package.json").read_text(encoding="utf-8"))
+    assert package_data["description"] == description
+
+    pyproject = (outer / "pyproject.toml").read_text(encoding="utf-8")
+    assert f"description = {json.dumps(description, ensure_ascii=False)}" in pyproject
+    assert (
+        f"authors = [{{ name = {json.dumps(author, ensure_ascii=False)}, "
+        f"email = {json.dumps(email, ensure_ascii=False)} }}]" in pyproject
+    )
+
+
+def test_package_mode_metadata_round_trips_through_manifest_parsers(tmp_path):
+    tomllib = pytest.importorskip("tomllib", reason="tomllib needs Python 3.11")
+    # Every character TOML and JSON treat specially in a string: the C0 control
+    # characters, DEL (which TOML forbids unescaped but JSON allows), quote and
+    # backslash.
+    special = "".join(chr(code) for code in range(0x20)) + '\x7f"\\'
+    description = f"Description {special} café"
+    author = f"Author {special}"
+    email = f"{special}@example.org"
+
+    scaffold_plugin(
+        "My Thing",
+        str(tmp_path),
+        MODE_PACKAGE,
+        CONTENT_VIEWER,
+        description,
+        author,
+        email,
+    )
+    outer = tmp_path / "kolibri-my-thing-plugin"
+
+    package_data = json.loads((outer / "package.json").read_text(encoding="utf-8"))
+    assert package_data["description"] == description
+
+    project = tomllib.loads((outer / "pyproject.toml").read_text(encoding="utf-8"))[
+        "project"
+    ]
+    assert project["description"] == description
+    assert project["authors"] == [{"name": author, "email": email}]

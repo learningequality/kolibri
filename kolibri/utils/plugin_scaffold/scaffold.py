@@ -46,6 +46,21 @@ def _format_dependencies(dependencies):
     return body.replace("\n", "\n  ")
 
 
+def _json_string(value):
+    """Render ``value`` as a quoted JSON string literal."""
+    return json.dumps(value, ensure_ascii=False)
+
+
+def _toml_string(value):
+    """
+    Render ``value`` as a quoted TOML basic string.
+
+    JSON's escapes are all valid in TOML, but JSON leaves DEL unescaped and
+    TOML forbids it.
+    """
+    return _json_string(value).replace("\x7f", "\\u007f")
+
+
 def scaffold_plugin(
     readable_name,
     target_dir,
@@ -96,9 +111,10 @@ def scaffold_plugin(
 
     context = dict(names._asdict())
     context.update(
-        description=description,
-        author=author,
-        email=email,
+        description_json=_json_string(description),
+        description_toml=_toml_string(description),
+        author_toml=_toml_string(author),
+        email_toml=_toml_string(email),
         url_slug=url_slug,
         mode=mode,
         surface=surface,
