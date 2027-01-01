@@ -96,7 +96,7 @@ base = [
 ]
 test = [
     {include-group = "base"},
-    "setuptools<82",
+    "setuptools<85",
     "setuptools-scm>=9,<11",
     "mixer==6.0.1",
     "pytest==6.2.5; python_version < '3.14'",

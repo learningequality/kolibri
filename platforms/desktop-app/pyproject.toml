@@ -45,7 +45,7 @@ build = [
     # source build group pinned <71 deliberately (setuptools 71 broke
     # pkg_resources). setuptools-scm is dropped (Phase 3 replaces it), but this
     # pin must stay unless a build proves it unnecessary.
-    "setuptools>=64,<71",
+    "setuptools>=64,<85",
 ]
 
 [dependency-groups]

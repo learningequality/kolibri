@@ -2001,7 +2001,7 @@ dev = [
     { name = "redis", specifier = "==3.5.3" },
     { name = "requests", specifier = "==2.27.1" },
     { name = "semver", specifier = "==3.2.1" },
-    { name = "setuptools", specifier = "<82" },
+    { name = "setuptools", specifier = "<85" },
     { name = "setuptools-scm", specifier = ">=9,<11" },
     { name = "tzlocal", specifier = "==4.2" },
     { name = "whitenoise", specifier = "==5.3.0" },
@@ -2114,7 +2114,7 @@ test = [
     { name = "redis", specifier = "==3.5.3" },
     { name = "requests", specifier = "==2.27.1" },
     { name = "semver", specifier = "==3.2.1" },
-    { name = "setuptools", specifier = "<82" },
+    { name = "setuptools", specifier = "<85" },
     { name = "setuptools-scm", specifier = ">=9,<11" },
     { name = "tzlocal", specifier = "==4.2" },
     { name = "whitenoise", specifier = "==5.3.0" },
@@ -2156,7 +2156,7 @@ requires-dist = [
     { name = "polib", marker = "extra == 'build'", specifier = "==1.2.0" },
     { name = "pyinstaller", marker = "extra == 'build'", specifier = "==6.22.3" },
     { name = "pywin32", marker = "sys_platform == 'win32' and extra == 'build'", specifier = "==311" },
-    { name = "setuptools", marker = "extra == 'build'", specifier = ">=64,<71" },
+    { name = "setuptools", marker = "extra == 'build'", specifier = ">=64,<85" },
     { name = "wheel", marker = "extra == 'build'" },
     { name = "wxpython", marker = "extra == 'build'", specifier = "==4.3.2" },
 ]
@@ -3858,11 +3858,11 @@ wheels = [
 
 [[package]]
 name = "setuptools"
-version = "68.0.0"
+version = "84.1.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/dc/98/5f896af066c128669229ff1aa81553ac14cfb3e5e74b6b44594132b8540e/setuptools-68.0.0.tar.gz", hash = "sha256:baf1fdb41c6da4cd2eae722e135500da913332ab3f2f5c7d33af9b492acb5235", size = 2194111, upload-time = "2023-06-19T15:53:05.082Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/73/eb/7e5f628ee2eb168fecbf8026de7856b2543d6d609cc85f086b9a91ac93d6/setuptools-84.1.0.tar.gz", hash = "sha256:23657205b63d4d31395ab917815247f694aafad28cd21316bf5fd45a51048ea0", size = 1171783, upload-time = "2026-10-19T20:11:43.489Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/c7/42/be1c7bbdd83e1bfb160c94b9cafd8e25efc7400346cf7ccdbdb452c467fa/setuptools-68.0.0-py3-none-any.whl", hash = "sha256:11e52c67415a381d10d6b462ced9cfb97066179f0e871399e006c4ab101fc85f", size = 804037, upload-time = "2023-06-19T15:53:03.089Z" },
+    { url = "https://files.pythonhosted.org/packages/18/02/b4bbb90f8f29e334898ff45c6d9b1fffaa6f378017052b3023a06262b5f7/setuptools-84.1.0-py3-none-any.whl", hash = "sha256:5231689c6ac8156cd155cfb98c3fd6fb252c3e7e9bd3d78b64d3c55f132624c9", size = 819380, upload-time = "2026-10-19T20:11:41.684Z" },
 ]
 
 [[package]]
