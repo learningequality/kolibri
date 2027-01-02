@@ -8,7 +8,10 @@
       <h1>
         {{ $tr('bookmarksHeader') }}
       </h1>
-      <p v-if="!bookmarks.length && !loading">
+      <p
+        v-if="!bookmarks.length && !loading"
+        data-testid="no-bookmarks"
+      >
         {{ $tr('noBookmarks') }}
       </p>
 
