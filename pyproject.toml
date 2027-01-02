@@ -128,11 +128,6 @@ docs = [
     "sphinx-notfound-page",
     "sphinx-llm[gen]==1.2.0",
 ]
-load-test = [
-    {include-group = "base"},
-    "playwright>=1.40",
-    "locust>=2.20",
-]
 [tool.uv]
 # Don't install packages published less than 7 days ago (matches dependabot cooldown)
 exclude-newer = "7 days"
