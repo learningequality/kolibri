@@ -64,14 +64,14 @@ export function setItemStats(store, { classId, exerciseId, quizId, lessonId, gro
     } else {
       store.commit('SET_STATE', { exercise: item });
       if (practiceQuiz) {
-        stats = item.assessmentmetadata.assessment_item_ids.map((id, questionNumber) => {
+        stats = item.assessmentmetadata.assessment_item_ids.map((id, index) => {
           const stat = stats.find(stat => stat.item === id) || {
             correct: 0,
             total: (stats[0] || {}).total || 0,
           };
           const title = coachStrings.$tr('nthExerciseName', {
             name: item.title,
-            number: questionNumber,
+            number: index + 1,
           });
           return {
             ...stat,
@@ -82,10 +82,7 @@ export function setItemStats(store, { classId, exerciseId, quizId, lessonId, gro
         });
       } else {
         stats = stats.map(stat => {
-          const questionNumber = Math.max(
-            1,
-            item.assessmentmetadata.assessment_item_ids.indexOf(stat.item),
-          );
+          const questionNumber = item.assessmentmetadata.assessment_item_ids.indexOf(stat.item) + 1;
           const title = coachStrings.$tr('nthExerciseName', {
             name: item.title,
             number: questionNumber,

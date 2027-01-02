@@ -65,10 +65,8 @@ function showQuestionDetailView(params) {
           const question = questions.find(source => source.item === questionId);
           title = displayQuestionTitle(question, exercise.title);
         } else {
-          const questionNumber = Math.max(
-            1,
-            exercise.assessmentmetadata.assessment_item_ids.indexOf(questionId),
-          );
+          const questionNumber =
+            exercise.assessmentmetadata.assessment_item_ids.indexOf(questionId) + 1;
           title = coachStrings.$tr('nthExerciseName', {
             name: exercise.title,
             number: questionNumber,
