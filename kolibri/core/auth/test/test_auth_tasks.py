@@ -44,9 +44,6 @@ from kolibri.core.auth.tasks import PeerFacilitySyncJobValidator
 from kolibri.core.auth.tasks import peeruserimport
 from kolibri.core.auth.tasks import soud_sync_processing
 from kolibri.core.auth.tasks import SyncJobValidator
-from kolibri.core.auth.utils.bulk_export import (
-    CSV_EXPORT_FILENAMES as USER_CSV_EXPORT_FILENAMES,
-)
 from kolibri.core.device.models import DevicePermissions
 from kolibri.core.device.models import DeviceSettings
 from kolibri.core.discovery.models import NetworkLocation
@@ -59,6 +56,7 @@ from kolibri.core.tasks.job import Job
 from kolibri.core.tasks.job import State
 from kolibri.core.tasks.main import job_storage
 from kolibri.core.tasks.models import Job as ORMJob
+from kolibri.core.utils.csv import get_csv_export_filename
 
 from .helpers import clear_process_cache
 from .helpers import create_superuser
@@ -1265,9 +1263,7 @@ class ExportUsersToCSVTaskTestCase(TestCase):
     def test_writes_csv_to_storage(self):
         facility = Facility.objects.create(name="facility")
         FacilityUser.objects.create(username="learner1", facility=facility)
-        filename = USER_CSV_EXPORT_FILENAMES["user"].format(
-            facility.name, facility.id[:4]
-        )
+        filename = get_csv_export_filename("user", facility)
         self.addCleanup(private_storage.delete, filename)
 
         exportuserstocsv(facility=facility.id)
