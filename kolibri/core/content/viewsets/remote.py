@@ -1,10 +1,12 @@
+import hashlib
+
 from django.core.cache import cache
 from django.http import Http404
+from django.utils.cache import get_conditional_response
 from rest_framework import status
 from rest_framework.response import Response
 
 from kolibri.core.api import ReadOnlyValuesViewset
-from kolibri.core.content.utils.cache import REMOTE_ETAG_CACHE_KEY
 from kolibri.core.content.utils.cache import REMOTE_URL_PARAM
 from kolibri.core.discovery.utils.network.client import NetworkClient
 from kolibri.core.discovery.utils.network.errors import NetworkLocationNotFound
@@ -24,21 +26,15 @@ class RemoteMixin:
             # that we cannot rely on having decompression for available on the server.
             "Accept-Language": request.META.get("HTTP_ACCEPT_LANGUAGE"),
             "Content-Type": request.META.get("CONTENT_TYPE"),
-            "If-None-Match": request.META.get("HTTP_IF_NONE_MATCH", ""),
         }
 
     def _get_response_headers(self, response):
         headers = {}
-        header_names = ["Cache-Control", "Etag", "Expires", "Date", "Last-Modified"]
+        header_names = ["Etag", "Date", "Last-Modified"]
         for header_name in header_names:
             if header_name in response.headers:
-                headers[header_name] = response.headers[header_name.lower()]
+                headers[header_name] = response.headers[header_name]
         return headers
-
-    def _cache_etag(self, baseurl, headers):
-        if "Etag" in headers:
-            cache_key = REMOTE_ETAG_CACHE_KEY.format(baseurl)
-            cache.set(cache_key, headers["Etag"], 3600)
 
     def update_data(self, response_data, baseurl):
         return response_data
@@ -66,29 +62,42 @@ class RemoteMixin:
         except NetworkLocationNotFound as e:
             raise Http404("Remote resource not found") from e
         qs = self.update_request_params(qs, client.device_info)
-        remote_url = remote_path
+        url_key = hashlib.md5(request.build_absolute_uri().encode()).hexdigest()
+        cache_key = f"remote_metadata_data:{url_key}"
+        cached = cache.get(cache_key)
+        request_headers = self._get_request_headers(request)
+        if cached is not None:
+            request_headers["If-None-Match"] = cached[1]["Etag"]
         try:
-            response = client.get(
-                remote_url, params=qs, headers=self._get_request_headers(request)
-            )
-
-            # If Etag is set on the response we have returned here, any further Etag will not be modified
-            # by the django etag decorator, so this should allow us to transparently proxy the remote etag.
-            try:
-                content = self.update_data(response.json(), baseurl)
-            except ValueError:
-                content = response.content
-            headers = self._get_response_headers(response)
-            self._cache_etag(baseurl, headers)
-            return Response(
-                content,
-                status=response.status_code,
-                headers=headers,
-            )
+            response = client.get(remote_path, params=qs, headers=request_headers)
         except NetworkLocationResponseFailure as e:
+            cache.delete(cache_key)
             if e.response.status_code == status.HTTP_404_NOT_FOUND:
                 raise Http404("Remote resource not found") from e
             raise ResourceGoneError from e
+
+        status_code = response.status_code
+        if status_code == status.HTTP_304_NOT_MODIFIED and cached is not None:
+            content, headers = cached
+            status_code = status.HTTP_200_OK
+        else:
+            headers = self._get_response_headers(response)
+            content = None
+            if status_code != status.HTTP_304_NOT_MODIFIED:
+                try:
+                    content = self.update_data(response.json(), baseurl)
+                except ValueError:
+                    content = response.content
+            if status_code == status.HTTP_200_OK and "Etag" in headers:
+                cache.set(cache_key, (content, headers), timeout=3600)
+            else:
+                cache.delete(cache_key)
+
+        return get_conditional_response(
+            request,
+            etag=headers.get("Etag"),
+            response=Response(content, status=status_code, headers=headers),
+        )
 
 
 class RemoteViewSet(ReadOnlyValuesViewset, RemoteMixin):
