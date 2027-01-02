@@ -78,6 +78,11 @@ function processRules(rules, combinedVars, declarations) {
       case 'qti-exit-response':
         throw new ExitResponseException();
 
+      case 'qti-response-processing-fragment':
+        // A fragment just groups rules that run in place, as if written inline.
+        processRules([...rule.children], combinedVars, declarations);
+        break;
+
       default: {
         const handler = ruleHandlers[tagName];
         if (handler) {
