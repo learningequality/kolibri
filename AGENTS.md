@@ -156,6 +156,7 @@ pnpm test-jest path/to/file.spec.js                   # Frontend (single file)
 pnpm test-jest --testPathPatterns learn               # Frontend (filter by pattern)
 prek run                                              # Lint (staged files)
 prek run --from-ref upstream/develop --to-ref HEAD    # Lint (whole branch, committed)
+make lint-changed                                     # Lint (whole branch, uncommitted edits included)
 prek run --files path/to/File.vue                     # Lint (specific file)
 ```
 

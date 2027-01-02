@@ -544,4 +544,4 @@ The pex file will be generated in the ``dist/`` directory.
 PostgreSQL for local development
 --------------------------------
 
-If you want to test against PostgreSQL during local development, use ``make test-with-postgres`` or ``make start-foreground-with-postgres`` (defined in the root *Makefile*). These targets start an ephemeral PostgreSQL container using *docker-compose.yml*, configure ``KOLIBRI_DATABASE_*`` to connect to it, and remove the container on exit (a clean exit also removes the volume, while an interrupted or failed run leaves the volume until you run ``docker compose down -v``).
+If you want to test against PostgreSQL during local development, use ``make test-with-postgres`` or ``make start-foreground-with-postgres`` (defined in the root *Makefile*). These targets start an ephemeral PostgreSQL container using *docker-compose.yml*, configure ``KOLIBRI_DATABASE_*`` to connect to it, and remove the container and its volume on exit, including after a failed or interrupted run.
