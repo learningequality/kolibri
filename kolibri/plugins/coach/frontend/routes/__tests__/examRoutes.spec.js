@@ -15,22 +15,23 @@ jest.mock('../../modules/examReportDetail/handlers', () => ({
 }));
 
 const classId = 'a'.repeat(32);
+const quizId = 'b'.repeat(32);
 const router = new VueRouter({ routes: examRoutes });
 
 describe('examRoutes direct-load resolution', () => {
   it('resolves /preview directly to QUIZ_PREVIEW, not the summary', () => {
-    const { route } = router.resolve(`/${classId}/quizzes/quiz-1/preview`);
+    const { route } = router.resolve(`/${classId}/quizzes/${quizId}/preview`);
     expect(route.name).toBe(PageNames.QUIZ_PREVIEW);
   });
 
   it('resolves a tab URL to EXAM_SUMMARY with the tabId param', () => {
-    const { route } = router.resolve(`/${classId}/quizzes/quiz-1/tabLearners`);
+    const { route } = router.resolve(`/${classId}/quizzes/${quizId}/tabLearners`);
     expect(route.name).toBe(PageNames.EXAM_SUMMARY);
     expect(route.params.tabId).toBe('tabLearners');
   });
 
   it('resolves the quiz root to EXAM_SUMMARY without a tabId', () => {
-    const { route } = router.resolve(`/${classId}/quizzes/quiz-1`);
+    const { route } = router.resolve(`/${classId}/quizzes/${quizId}`);
     expect(route.name).toBe(PageNames.EXAM_SUMMARY);
     expect(route.params.tabId).toBeUndefined();
   });
@@ -40,7 +41,7 @@ describe('examRoutes QUIZ_QUESTION_REPORT', () => {
   it('has a URL that reopens the report when no learner is selected', () => {
     const { route } = router.resolve({
       name: PageNames.QUIZ_QUESTION_REPORT,
-      params: { classId, quizId: 'quiz-1', questionId: 'question-1', interactionIndex: 0 },
+      params: { classId, quizId, questionId: 'question-1', interactionIndex: 0 },
     });
     expect(router.resolve(route.fullPath).route.name).toBe(PageNames.QUIZ_QUESTION_REPORT);
   });
@@ -51,7 +52,7 @@ describe('examRoutes QUIZ_QUESTION_REPORT', () => {
       name: PageNames.QUIZ_QUESTION_REPORT,
       params: {
         classId,
-        quizId: 'quiz-1',
+        quizId,
         questionId: 'question-1',
         learnerId,
         interactionIndex: 0,
