@@ -26,6 +26,7 @@ from kolibri.core.auth.models import Membership
 from kolibri.core.auth.models import Role
 from kolibri.core.tasks.utils import JobProgressMixin
 from kolibri.core.utils.csv import open_csv_for_reading
+from kolibri.core.utils.csv import unsanitize
 
 logger = logging.getLogger(__name__)
 
@@ -376,6 +377,7 @@ class Validator:
             for name in ("UUID", "ENROLLED_IN", "ASSIGNED_TO")
         }
         for position, row in enumerate(data, start=1):
+            row = {key: unsanitize(value) for key, value in row.items()}
             uuid_claimed = self.claim_uuid(row)
             username_taken = self.names_existing_user(row)
             missing = [
