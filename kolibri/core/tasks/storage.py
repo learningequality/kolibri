@@ -183,7 +183,13 @@ class Storage:
             job,
             queue=queue,
             priority=priority,
-            state=[State.PENDING, State.SCHEDULED, State.QUEUED, State.RUNNING],
+            state=[
+                State.PENDING,
+                State.SCHEDULED,
+                State.QUEUED,
+                State.SELECTED,
+                State.RUNNING,
+            ],
             retry_interval=retry_interval,
         )
 

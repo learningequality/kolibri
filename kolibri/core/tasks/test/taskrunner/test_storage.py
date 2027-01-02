@@ -64,6 +64,39 @@ class TestBackend:
         # Does the job have the right state (QUEUED)?
         assert new_job.state == State.QUEUED
 
+    def test_enqueue_job_if_not_active_does_not_duplicate_selected_job(
+        self, defaultbackend
+    ):
+        supervisor_id = defaultbackend.register_supervisor(
+            host="testhost", process="1234", thread="5678"
+        )
+        first_job_id = defaultbackend.enqueue_job(Job(add), queue=QUEUE)
+        claimed_job = defaultbackend.get_next_queued_job(supervisor_id=supervisor_id)
+
+        assert claimed_job is not None
+        assert claimed_job.job_id == first_job_id
+        assert claimed_job.state == State.SELECTED
+
+        second_job_id = defaultbackend.enqueue_job_if_not_active(Job(add), queue=QUEUE)
+
+        assert second_job_id == first_job_id
+        assert len(defaultbackend.get_all_jobs(queue=QUEUE)) == 1
+        orm_job = defaultbackend.get_orm_job(first_job_id)
+        assert orm_job.state == State.SELECTED
+        assert orm_job.supervisor_id == supervisor_id
+
+    def test_enqueue_job_if_not_active_does_not_block_completed_job(
+        self, defaultbackend
+    ):
+        completed_job_id = defaultbackend.enqueue_job(Job(add), queue=QUEUE)
+        defaultbackend.complete_job(completed_job_id)
+
+        new_job_id = defaultbackend.enqueue_job_if_not_active(Job(add), queue=QUEUE)
+
+        assert new_job_id != completed_job_id
+        assert defaultbackend.get_job(completed_job_id).state == State.COMPLETED
+        assert defaultbackend.get_job(new_job_id).state == State.QUEUED
+
     def test_can_cancel_nonrunning_job(self, defaultbackend, simplejob):
         job_id = defaultbackend.enqueue_job(simplejob, QUEUE)
 
