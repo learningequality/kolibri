@@ -31,6 +31,7 @@ on: # zizmor: ignore[dangerous-triggers]
   schedule:
     - cron: 1 0 * * 1
     - cron: 1 0 * * 4
+    - cron: 1 1 * * *
   workflow_dispatch: {}
 permissions:
   contents: write
