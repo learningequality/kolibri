@@ -5,6 +5,7 @@ from django.urls import reverse
 from le_utils.constants import content_kinds
 from le_utils.constants import exercises
 from rest_framework import serializers
+from rest_framework.permissions import BasePermission
 from rest_framework.test import APITestCase
 
 from kolibri.core.auth.test.helpers import DUMMY_PASSWORD
@@ -73,6 +74,17 @@ class WorksheetSession(SessionTypeHook):
         return (
             masterylog.complete and masterylog.mastery_criterion["type"] == "worksheet"
         )
+
+
+class DenyView(BasePermission):
+    def has_permission(self, request, view):
+        return False
+
+
+class DeniedWorksheetSession(WorksheetSession):
+    __module__ = "test.kolibri_plugin"
+
+    permission_classes = (DenyView,)
 
 
 class ClubContext(WorksheetContextHook):
@@ -190,6 +202,12 @@ class RegisteredHooksTestCase(ProgressTrackingHooksTestCase):
         response = self._start_resource(club="chess")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data["context"]["club"], "chess")
+
+    def test_view_level_permission_is_checked(self):
+        self._register(DeniedWorksheetSession)
+        response = self._start("worksheet", worksheet="w1")
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(ContentSessionLog.objects.exists())
 
     def _assert_start_raises(self, context):
         self._register(WorksheetSession, context)

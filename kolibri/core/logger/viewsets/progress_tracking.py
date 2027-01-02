@@ -181,6 +181,7 @@ class ProgressTrackingViewSet(viewsets.GenericViewSet):
 
     def _check_session_permissions(self, session_type, sessionlog):
         self.permission_classes = session_type.permission_classes
+        self.check_permissions(self.request)
         self.check_object_permissions(self.request, sessionlog)
 
     def _check_content_id_not_reserved(self, session_type, content_id):
