@@ -1107,10 +1107,6 @@ export const coreStrings = createTranslator('CommonCoreStrings', {
     message: 'Assign this resource to which lesson?',
     context: 'Message for coaches to select lessons',
   },
-  lessonsInClass: {
-    message: 'Lessons in {class name}',
-    context: 'Heading for the window where coaches make lesson selections.',
-  },
   addedToClassLesson: {
     message: 'Added to class lesson',
     context:

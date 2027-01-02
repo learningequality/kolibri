@@ -463,8 +463,26 @@ This will do a number of things for you:
 * Run Django's ``compilemessages`` command
 * Regenerate all font and css files
 * Regenerate Intl JS files
+* Check that each frontend translation parses and has the same arguments as the English, and write any that fail to ``kolibri/locale/translation-report.md``
 
-Check in all the updated files to git and submit them in a PR to the release branch.
+Check in all the updated files to git and submit them in a PR to the release branch. The "Download translations from Crowdin" GitHub workflow does all of this, and puts the report in the body of its PR.
+
+
+Fixing broken translations
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Correct translations in Crowdin, never in the downloaded files: the next download overwrites them. The body of the download PR has up to two lists of broken translations:
+
+* **Autofixes** each have a fix proposed by a rule. A fix can be valid and still say the wrong thing, so read it before you accept it.
+* **Needs a translator** have to be corrected in Crowdin by someone who knows the language.
+
+To accept autofixes, tick their checkboxes in the PR body. Then, with the `GitHub CLI <https://cli.github.com/>`__ installed and the PR's branch checked out, run:
+
+.. code-block:: bash
+
+  make i18n-upload-autofixes pr=<PR number>
+
+This adds each ticked fix to Crowdin as the approved translation. Unticked fixes are not uploaded, and neither is a fix whose approved translation in Crowdin has changed since the download: the command names it and fails. Run it before running the download workflow again, which rewrites the PR body and clears the ticks.
 
 
 .. _new_language:

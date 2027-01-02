@@ -26,6 +26,7 @@
     "del": "^6.1.1",
     "enhanced-resolve": "^5.20.1",
     "ini": "^6.0.0",
+    "intl-messageformat-parser": "1.2.0",
     "kolibri-build": "workspace:*",
     "kolibri-format": "workspace:*",
     "kolibri-glob": "workspace:*",

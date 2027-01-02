@@ -363,6 +363,7 @@ export default [
       'kolibri/vue-no-undefined-string-uses': ERROR,
       'kolibri/no-undefined-translator-keys': ERROR,
       'kolibri/vue-string-objects-formatting': ERROR,
+      'kolibri/valid-message-syntax': ERROR,
       'kolibri/vue-component-block-padding': ERROR,
       'kolibri/vue-component-block-tag-newline': ERROR,
       'kolibri/vue-component-require-img-src': ERROR,

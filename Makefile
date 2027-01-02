@@ -1,5 +1,6 @@
 SHELL := /bin/bash
 CROWDIN_BRANCH := release
+CROWDIN_PROJECT_ID := $(shell sed -n 's/^"project_id": "\(.*\)"/\1/p' crowdin.yml)
 
 # `dist` writes to tracked files before it builds (setrequirements, assets
 # compression), so setuptools_scm sees a dirty tree and stamps the next
@@ -8,7 +9,7 @@ CROWDIN_BRANCH := release
 export SETUPTOOLS_SCM_PRETEND_METADATA_FOR_KOLIBRI := {dirty=false}
 
 # List most target names as 'PHONY' to prevent Make from thinking it will be creating a file of the same name
-.PHONY: help clean clean-assets clean-build clean-pyc clean-docs lint test test-all assets coverage docs release staticdeps staticdeps-cext strip-staticdeps setrequirements buildconfig pex i18n-extract-frontend i18n-extract-backend i18n-transfer-context i18n-extract i18n-django-compilemessages i18n-upload i18n-pretranslate i18n-pretranslate-approve-all i18n-download i18n-regenerate-fonts i18n-stats i18n-install-font i18n-download-translations i18n-download-glossary i18n-upload-glossary docker-demoserver docker-devserver docker-envlist
+.PHONY: help clean clean-assets clean-build clean-pyc clean-docs lint test test-all assets coverage docs release staticdeps staticdeps-cext strip-staticdeps setrequirements buildconfig pex i18n-extract-frontend i18n-extract-backend i18n-transfer-context i18n-extract i18n-django-compilemessages i18n-upload i18n-pretranslate i18n-pretranslate-approve-all i18n-download i18n-regenerate-fonts i18n-stats i18n-install-font i18n-download-translations i18n-upload-autofixes i18n-download-glossary i18n-upload-glossary docker-demoserver docker-devserver docker-envlist
 
 
 help:
@@ -52,13 +53,14 @@ help:
 	@echo "i18n-pretranslate: pretranslate on Crowdin"
 	@echo "i18n-pretranslate-approve: pretranslate and pre-approve on Crowdin"
 	@echo "i18n-download: download strings from Crowdin"
+	@echo "i18n-upload-autofixes pr=<number>: upload the autofixes ticked in a download PR to Crowdin"
 	@echo "i18n-download-source-fonts: retrieve source Google Noto fonts"
 	@echo "i18n-regenerate-fonts: regenerate font files"
 	@echo "i18n-stats: output information about translation status"
 	@echo "i18n-django-compilemessages: compiles .po files to .mo files for Django"
 	@echo "i18n-install-font name=<noto-font>: Downloads and installs a new or updated font"
-	@echo "i18n-download-glossary: Download the glossary file from crowdin and update locally
-	@echo "i18n-upload-glossary: Upload the local file to crowdin
+	@echo "i18n-download-glossary: Download the glossary file from crowdin and update locally"
+	@echo "i18n-upload-glossary: Upload the local file to crowdin"
 
 
 clean: clean-build clean-pyc clean-assets clean-staticdeps
@@ -238,6 +240,7 @@ I18N_PLUGIN_DIRS := $(shell find python_packages -mindepth 3 -maxdepth 3 -name k
 # Subset that ship a frontend bundle; only these are valid for --plugins extraction
 # (webpack_json.py raises ImportError for a --plugins module with no buildConfig.js).
 I18N_PLUGIN_FRONTEND_DIRS := $(shell find python_packages -mindepth 3 -maxdepth 3 -name buildConfig.js -not -path '*/node_modules/*' -printf '%h ')
+I18N_FRONTEND_LOCALES := kolibri/locale $(patsubst %,%/locale,$(I18N_PLUGIN_FRONTEND_DIRS))
 
 i18n-extract-backend:
 	cd kolibri && uv run python -m kolibri manage makemessages -- -l en --ignore 'node_modules/*' --ignore 'kolibri/dist/*' --all
@@ -321,11 +324,15 @@ i18n-download-translations: i18n-extract-frontend
 		echo "Creating message files for $$module"; \
 		pnpm exec kolibri-i18n create-message-files --plugins $$module --ignore '**/node_modules/!(kolibri-common)/**','**/static/**' || exit 1; \
 	done
+	pnpm exec kolibri-i18n check-translations --localeDataFolders $(I18N_FRONTEND_LOCALES) --output-file kolibri/locale/translation-report.md
 	# prek exits non-zero when it fixes a file, so the second run confirms nothing is left.
 	@files=$$(git ls-files -mo --exclude-standard); \
 	if [ -n "$$files" ]; then \
 		uv run --group dev prek run --files $$files || uv run --group dev prek run --files $$files; \
 	fi
+
+i18n-upload-autofixes:
+	gh pr view $(pr) --json body --jq .body | pnpm exec kolibri-i18n upload-autofixes --localeDataFolders $(I18N_FRONTEND_LOCALES) --project-id $(CROWDIN_PROJECT_ID) --branch $(CROWDIN_BRANCH)
 
 i18n-download-source-fonts:
 	uv run --script build_tools/i18n/fonts.py download-source-fonts

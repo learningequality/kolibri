@@ -18,6 +18,8 @@ const csvToJSON = require('./csvToJSON');
 const untranslatedMessages = require('./untranslatedMessages');
 const profileStrings = require('./ProfileStrings');
 const auditStrings = require('./auditMessages');
+const { collectFailures, renderReport, acceptedFixes } = require('./translationReport');
+const uploadAutofixes = require('./uploadAutofixes');
 const { stripEnLcMessages } = require('./utils');
 
 const cliLogging = logger.getLogger('Kolibri I18N CLI');
@@ -269,6 +271,55 @@ _addPathOptions(i18nCreateMessageFilesCommand)
     );
   });
 
+function _addCheckOptions(cmd) {
+  return cmd
+    .requiredOption(
+      '--localeDataFolders <localeDataFolders...>',
+      'Locale folders holding the files written by create-message-files',
+    )
+    .option(
+      '--lang-info <langInfo>',
+      'Set path for file that contains language information',
+      filePath,
+      langInfoDefault,
+    );
+}
+
+// I18N Check translations
+_addCheckOptions(program.command('check-translations'))
+  .requiredOption('--output-file <outputFile>', 'Markdown file to write the report to', filePath)
+  .action(function (options) {
+    const failures = collectFailures(options.localeDataFolders, require(options.langInfo));
+    fs.writeFileSync(options.outputFile, renderReport(failures));
+    if (failures.length) {
+      const autofixes = failures.filter(({ fix }) => fix !== null).length;
+      cliLogging.warn(
+        `${failures.length} broken translations, ${autofixes} with an autofix: see ${options.outputFile}`,
+      );
+    }
+  });
+
+// I18N Upload accepted autofixes
+_addCheckOptions(
+  program
+    .command('upload-autofixes')
+    .description('Upload the autofixes ticked in the PR body given on stdin to Crowdin'),
+)
+  .requiredOption('--project-id <projectId>', 'Crowdin project id')
+  .requiredOption('--branch <branch>', 'Crowdin branch')
+  .action(async function (options) {
+    const token = process.env.CROWDIN_PERSONAL_TOKEN;
+    if (!token) {
+      throw new Error('Set CROWDIN_PERSONAL_TOKEN to your Crowdin API key');
+    }
+    const failures = collectFailures(options.localeDataFolders, require(options.langInfo));
+    const fixes = acceptedFixes(failures, fs.readFileSync(0, 'utf-8'));
+    if (!fixes.length) {
+      throw new Error('No autofixes are ticked in the PR');
+    }
+    await uploadAutofixes(fixes, { projectId: options.projectId, branch: options.branch, token });
+  });
+
 // I18N Untranslated, used messages
 const i18nUntranslatedMessagesCommand = program.command('untranslated-messages');
 _addPathOptions(i18nUntranslatedMessagesCommand)
@@ -335,4 +386,4 @@ _addPathOptions(i18nAuditCommand)
     );
   });
 
-program.parse(process.argv);
+program.parseAsync(process.argv);

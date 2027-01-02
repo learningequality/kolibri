@@ -50,6 +50,7 @@ kolibrihome_test/
 kolibri/locale/**/LC_MESSAGES/*.csv
 kolibri/locale/en/LC_MESSAGES/profiles/*
 kolibri/locale/.crowdin-download-marker
+kolibri/locale/translation-report.md
 # Same transient Crowdin-upload CSVs, for plugins packaged under python_packages/.
 python_packages/*/*/locale/**/LC_MESSAGES/*.csv
 

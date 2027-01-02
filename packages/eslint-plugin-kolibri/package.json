@@ -10,10 +10,12 @@
     "directory": "packages/eslint-plugin-kolibri"
   },
   "dependencies": {
+    "@eslint-community/eslint-utils": "^4.9.1",
     "eslint-plugin-vue": "^9.33.0",
     "known-css-properties": "^0.37.0",
     "kolibri-css-variables": "workspace:*",
     "espree": "^11.2.0",
+    "intl-messageformat-parser": "1.2.0",
     "lodash": "catalog:",
     "requireindex": "^1.1.0"
   },
