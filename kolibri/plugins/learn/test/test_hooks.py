@@ -4,6 +4,7 @@ from django.test import TestCase
 
 from kolibri.core.discovery.hooks import NetworkLocationDiscoveryHook
 from kolibri.core.discovery.models import NetworkLocation
+from kolibri.plugins.learn.kolibri_plugin import LearnAsset
 
 
 class NetworkDiscoveryForSoUDHookTestCase(TestCase):
@@ -53,3 +54,11 @@ class NetworkDiscoveryForSoUDHookTestCase(TestCase):
         self.mock_location.subset_of_users_device = True
         self.hook.on_connect(self.mock_location)
         self.mock_begin.assert_not_called()
+
+
+class LearnAssetPluginDataTestCase(TestCase):
+    def test_names_a_language_kolibri_is_not_translated_into(self):
+        self.assertIn(
+            {"id": "eu", "lang_name": "euskara, euskera"},
+            LearnAsset().plugin_data["baseLanguageLabels"],
+        )

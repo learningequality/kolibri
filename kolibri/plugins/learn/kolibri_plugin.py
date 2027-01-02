@@ -1,10 +1,12 @@
 from django.urls import reverse
 from le_utils.constants import modalities
+from le_utils.constants.languages import LANGUAGELIST
 
 from kolibri.core.auth.constants.user_kinds import ANONYMOUS
 from kolibri.core.auth.constants.user_kinds import LEARNER
 from kolibri.core.content.hooks import ContentNodeDisplayHook
 from kolibri.core.content.hooks import ShareFileHook
+from kolibri.core.content.utils.languages import build_base_language_labels
 from kolibri.core.device.hooks import CheckIsMeteredHook
 from kolibri.core.device.utils import allow_learner_unassigned_resource_access
 from kolibri.core.device.utils import allow_other_browsers_to_connect
@@ -91,6 +93,10 @@ class LearnAsset(webpack_hooks.WebpackBundleHook):
                 "instance_id": CENTRAL_CONTENT_BASE_INSTANCE_ID,
             },
             "courses_exist": courses_exist,
+            "baseLanguageLabels": build_base_language_labels(
+                (language.code, language.primary_code, language.native_name)
+                for language in LANGUAGELIST
+            ),
         }
 
 

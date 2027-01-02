@@ -23,6 +23,7 @@ import { PageNames } from '../../constants';
 import { learnStrings } from '../commonLearnStrings';
 import { pageTitleStrings } from '../LibraryPage/NoResourcePage';
 import LibraryPage from '../LibraryPage';
+import { languagePreferenceChipStrings } from '../LibraryPage/LanguagePreferenceChip';
 import SearchFiltersSidePanel from '../SearchFiltersSidePanel';
 import OtherLibraries from '../LibraryPage/OtherLibraries';
 /* eslint-disable import-x/named */
@@ -34,6 +35,10 @@ import { setSeedingBaseLanguages } from '../../composables/useLanguageFilter';
 import { languageFilterEmptyMessageStrings } from '../LanguageFilterEmptyMessage';
 
 jest.mock('kolibri/utils/appError');
+jest.mock('kolibri-plugin-data', () => ({
+  __esModule: true,
+  default: { baseLanguageLabels: [{ id: 'es', lang_name: 'Español' }] },
+}));
 
 const mockLockrStore = {};
 jest.mock('lockr', () => ({
@@ -88,9 +93,15 @@ jest.mock('kolibri-common/components/syncComponentSet/SelectDeviceModalGroup/use
   default: () => ({ hasFetched: false, devices: [] }),
 }));
 
-function makeStore() {
+// KModal 5.9.0 pulls focus back from any other open KModal without end, which hangs Jest.
+jest.mock('../../../../device/frontend/views/PostSetupModalGroup.vue', () => ({
+  name: 'PostSetupModalGroup',
+  render: h => h('div', { attrs: { 'data-testid': 'post-setup-modals' } }),
+}));
+
+function makeStore(state = {}) {
   return new Store({
-    state: { core: {} },
+    state: { core: {}, ...state },
     getters: {},
     mutations: {
       SET_WELCOME_MODAL_VISIBLE: jest.fn(),
@@ -881,6 +892,7 @@ describe('LibraryPage', () => {
   describe('when the language filter empties the channel list', () => {
     const PEER_ID = 'peer-id';
     const USER_ID = 'user-1';
+    const SPANISH_AUTONYM = 'Español';
     const ROOT_NODE = { id: 'root', title: 'root', channel_id: CHANNEL_ID };
     const deviceDataDefaults = currentDeviceData();
     const setCurrentDeviceDefault = setCurrentDevice.getMockImplementation();
@@ -900,8 +912,8 @@ describe('LibraryPage', () => {
       await viewRouter.replace({ name: PageNames.LIBRARY, params, query }).catch(() => {});
     }
 
-    async function renderPage() {
-      render({ render: h => h('router-view') }, { store: makeStore(), router: viewRouter });
+    async function renderPage(state) {
+      render({ render: h => h('router-view') }, { store: makeStore(state), router: viewRouter });
       await flushPromises();
     }
 
@@ -1138,6 +1150,47 @@ describe('LibraryPage', () => {
       expect(handleApiError).not.toHaveBeenCalled();
       expect(viewRouter.currentRoute.params.deviceId).toBe('peer-b');
       expect(screen.getByTestId('channel-cards')).toBeInTheDocument();
+    });
+
+    it('reloads the library when the preferred languages are changed', async () => {
+      await renderPage();
+      await userEvent.click(
+        screen.getByRole('button', {
+          name: languagePreferenceChipStrings.selectedLanguagesLabel$({
+            languages: SPANISH_AUTONYM,
+          }),
+        }),
+      );
+      const modal = within(screen.getByRole('dialog'));
+      await userEvent.click(modal.getByRole('checkbox', { name: SPANISH_AUTONYM }));
+      await userEvent.click(modal.getByRole('button', { name: coreStrings.continueAction$() }));
+      await flushPromises();
+      expect(fetchChannels).toHaveBeenCalledTimes(2);
+      const cards = within(screen.getByTestId('channel-cards'));
+      expect(cards.getByRole('heading', { name: CHANNEL.name })).toBeInTheDocument();
+    });
+
+    it('holds the welcome modal back while the language modal is open', async () => {
+      let finishLoading;
+      fetchChannels.mockReturnValue(
+        new Promise(resolve => {
+          finishLoading = () => resolve([CHANNEL]);
+        }),
+      );
+      await renderPage({ welcomeModalVisible: true });
+      await userEvent.click(
+        screen.getByRole('button', {
+          name: languagePreferenceChipStrings.selectedLanguagesLabel$({
+            languages: SPANISH_AUTONYM,
+          }),
+        }),
+      );
+      finishLoading();
+      await flushPromises();
+      expect(screen.queryByTestId('post-setup-modals')).not.toBeInTheDocument();
+      const modal = within(screen.getByRole('dialog'));
+      await userEvent.click(modal.getByRole('button', { name: coreStrings.cancelAction$() }));
+      expect(screen.getByTestId('post-setup-modals')).toBeInTheDocument();
     });
 
     it('lists every channel and stores the choice when "Show all languages" is activated', async () => {
