@@ -99,6 +99,12 @@ def clear_device_settings_memo():
     _device_settings_memo.clear()
 
 
+def clear_device_settings_cache():
+    """Drop every cached copy of the settings, so that the next read is from the database."""
+    _device_settings_memo.clear()
+    cache.delete(DEVICE_SETTINGS_CACHE_KEY)
+
+
 class DeviceSettingsQuerySet(QuerySet):
     def delete(self, **kwargs):
         _device_settings_memo.clear()

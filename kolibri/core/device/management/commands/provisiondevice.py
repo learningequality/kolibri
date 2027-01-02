@@ -9,11 +9,14 @@ from django.core.management.base import CommandError
 
 from kolibri.core.auth.constants.facility_presets import presets
 from kolibri.core.auth.errors import IncompatibleDeviceSettingError
+from kolibri.core.device.utils import device_provisioned
 from kolibri.core.device.utils import DeviceAlreadyProvisioned
 from kolibri.core.device.utils import get_facility_by_name
 from kolibri.core.device.utils import setup_device_and_facility
 from kolibri.core.device.utils import validate_device_settings
+from kolibri.core.device.utils import validate_facility_name
 from kolibri.core.device.utils import validate_facility_settings
+from kolibri.core.device.utils import validate_superuser
 
 logger = logging.getLogger(__name__)
 
@@ -96,6 +99,12 @@ def validate_options(options):
         facility_name, preset, language_id, username, password = get_all_user_input(
             facility_name, preset, language_id, username, password
         )
+
+    try:
+        validate_facility_name(facility_name)
+        validate_superuser(username, password)
+    except ValueError as e:
+        raise CommandError(str(e)) from e
 
     facility = get_facility_by_name(facility_name)
 
@@ -189,6 +198,9 @@ class Command(BaseCommand):
         logger.warning(
             "The 'provisiondevice' command is experimental, and the API and behavior will change in a future release"
         )
+
+        if device_provisioned():
+            raise CommandError("Device has already been provisioned.")
 
         (
             facility,

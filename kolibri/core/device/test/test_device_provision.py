@@ -201,6 +201,32 @@ class DeviceProvisionCommandValidationTestCase(TestCase):
         self.provision(language_id=language_id, device_settings=device_settings)
         self.assertEqual(DeviceSettings.objects.get().language_id, expected)
 
+    @parameterized.expand(
+        [
+            ("blank_facility", {"facility": ""}, "facility name"),
+            ("long_facility", {"facility": "a" * 101}, "facility name"),
+            ("username", {"superusername": "bad name"}, "superuser username"),
+            ("password", {"superuserpassword": "a" * 129}, "superuser password"),
+        ]
+    )
+    def test_invalid_names_and_password(self, _, options, field):
+        with self.assertRaisesRegex(CommandError, field):
+            self.provision(**options)
+        self.assertFalse(device_provisioned())
+        self.assertFalse(Facility.objects.exists())
+
+    def test_existing_superuser_username(self):
+        facility = Facility.objects.create(name="Test")
+        user = FacilityUser.objects.create(username="admin", facility=facility)
+        self.provision(superusername="Admin")
+        self.assertTrue(device_provisioned())
+        self.assertEqual(FacilityUser.objects.get(), user)
+
+    def test_provisioned_device_without_facility(self):
+        provision_device(language_id="en")
+        with self.assertRaisesRegex(CommandError, "already been provisioned"):
+            self.provision(facility=None)
+
     def test_provisioned_device(self):
         self.provision()
         with self.assertRaisesRegex(CommandError, "already been provisioned"):
@@ -362,6 +388,18 @@ class DeviceProvisionFileUnhappyTestCase(TestCase):
                 "landing_page",
             ),
             (
+                "device_setting_unsupported_language",
+                "device_settings",
+                {"language_id": "xx"},
+                "language_id",
+            ),
+            (
+                "device_name_not_a_string",
+                "device_settings",
+                {"name": ["My Device"]},
+                "'name'",
+            ),
+            (
                 "device_setting_not_for_provisioning",
                 "device_settings",
                 {"enable_automatic_download": False},
@@ -394,7 +432,20 @@ class DeviceProvisionFileUnhappyTestCase(TestCase):
                 },
                 "learner_can_login_with_no_password",
             ),
+            ("facility_name_not_a_string", "facility_name", ["New"], "facility name"),
             ("superuser_not_an_object", "superuser", None, "superuser"),
+            (
+                "superuser_username_invalid",
+                "superuser",
+                {"username": "bad name", "password": "password"},
+                "superuser username",
+            ),
+            (
+                "superuser_password_not_a_string",
+                "superuser",
+                {"username": "admin", "password": 123},
+                "superuser password",
+            ),
             ("unknown_preset", "preset", "bogus", "preset"),
         ]
     )
@@ -432,6 +483,14 @@ class AutomaticProvisionTestCase(TestCase):
                 "landing_page",
             ),
             ("superuser_not_an_object", {"superuser": None}, "superuser"),
+            (
+                "superuser_username_invalid",
+                {
+                    "facility_name": "Test",
+                    "superuser": {"username": "bad name", "password": "password"},
+                },
+                "superuser username",
+            ),
             ("unknown_preset", {"facility_name": "Test", "preset": "bogus"}, "preset"),
         ]
     )
@@ -444,6 +503,7 @@ class AutomaticProvisionTestCase(TestCase):
         self.assertIn(logged, "\n".join(logs.output))
         self.assertFalse(device_provisioned())
         self.assertFalse(Facility.objects.exists())
+        self.assertTrue(os.path.exists(self.provision_file))
 
     def test_startup_logs_unexpected_error_and_continues(self):
         with override_option("Paths", "AUTOMATIC_PROVISION_FILE", self.provision_file):
@@ -453,6 +513,30 @@ class AutomaticProvisionTestCase(TestCase):
                 main._upgrades_after_django_setup(False, None)
         self.assertIsInstance(logs.records[0].exc_info[1], RuntimeError)
         self.assertFalse(device_provisioned())
+
+    def test_startup_error_after_saving_settings_leaves_device_unprovisioned(self):
+        with open(self.provision_file, "w", encoding="utf-8") as f:
+            json.dump(
+                {
+                    "facility_name": "Test",
+                    "superuser": {"username": "admin", "password": "password"},
+                },
+                f,
+            )
+
+        def fail(*args, **kwargs):
+            self.assertTrue(device_provisioned())
+            raise RuntimeError("Unexpected")
+
+        with override_option("Paths", "AUTOMATIC_PROVISION_FILE", self.provision_file):
+            with mock.patch.object(
+                FacilityUser.objects, "create_superuser", side_effect=fail
+            ), self.assertLogs("kolibri.utils.main", "ERROR") as logs:
+                main._upgrades_after_django_setup(False, None)
+        self.assertIsInstance(logs.records[0].exc_info[1], RuntimeError)
+        self.assertFalse(device_provisioned())
+        self.assertFalse(Facility.objects.exists())
+        self.assertTrue(os.path.exists(self.provision_file))
 
 
 class DeviceProvisionFileEncodingTestCase(TestCase):
