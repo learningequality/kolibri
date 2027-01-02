@@ -59,8 +59,8 @@ help:
 	@echo "i18n-stats: output information about translation status"
 	@echo "i18n-django-compilemessages: compiles .po files to .mo files for Django"
 	@echo "i18n-install-font name=<noto-font>: Downloads and installs a new or updated font"
-	@echo "i18n-download-glossary: Download the glossary file from crowdin and update locally
-	@echo "i18n-upload-glossary: Upload the local file to crowdin
+	@echo "i18n-download-glossary: Download the glossary file from crowdin and update locally"
+	@echo "i18n-upload-glossary: Upload the local file to crowdin"
 
 
 clean: clean-build clean-pyc clean-assets clean-staticdeps
