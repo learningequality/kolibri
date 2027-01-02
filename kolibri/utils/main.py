@@ -251,6 +251,12 @@ def _upgrades_after_django_setup(updated, version):
                 "Tried to automatically provision the device but received an error"
             )
             logger.error(e)
+        except Exception:
+            # A provisioning file that can't be used mustn't stop every
+            # kolibri command, so log the error and carry on unprovisioned.
+            logger.exception(
+                "Tried to automatically provision the device but received an error"
+            )
 
 
 def set_django_settings_and_python_path(django_settings, pythonpath):
