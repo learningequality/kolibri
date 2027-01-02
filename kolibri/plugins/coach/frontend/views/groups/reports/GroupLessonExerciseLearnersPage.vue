@@ -29,7 +29,6 @@
 
   import sortBy from 'lodash/sortBy';
   import { mapState } from 'vuex';
-  import { useRoute } from 'vue-router/composables';
   import usePageTitle from 'kolibri/composables/usePageTitle';
   import commonCoreStrings from 'kolibri/uiText/commonCoreStrings';
   import { pageLoading } from 'kolibri-common/composables/usePageLoading';
@@ -42,7 +41,7 @@
   import ReportsControls from '../../common/ReportsControls';
   import ReportsLearnersTable from '../../common/tables/ReportsLearnersTable';
   import { coachStrings } from '../../common/commonCoachStrings';
-  import store from '../../../store';
+  import useClassSummary from '../../../composables/useClassSummary';
 
   export default {
     name: 'GroupLessonExerciseLearnersPage',
@@ -54,31 +53,21 @@
     },
     mixins: [commonCoach, commonCoreStrings],
     setup() {
-      const route = useRoute();
+      const { className, content, group, lesson } = useClassSummary();
       usePageTitle(
-        () => {
-          const { contentMap, groupMap, lessonMap, name } = store.state.classSummary;
-          const { exerciseId, groupId, lessonId } = route.params;
-          return [
-            coachStrings.learnersLabel$(),
-            contentMap[exerciseId]?.title,
-            lessonMap[lessonId]?.title,
-            groupMap[groupId]?.name,
-            name,
-          ];
-        },
+        () => [
+          coachStrings.learnersLabel$(),
+          content.value?.title,
+          lesson.value?.title,
+          group.value?.name,
+          className.value,
+        ],
         { hasVisibleHeading: true },
       );
-      return { pageLoading };
+      return { pageLoading, lesson, group };
     },
     computed: {
       ...mapState('resourceDetail', ['resource']),
-      lesson() {
-        return this.lessonMap[this.$route.params.lessonId];
-      },
-      group() {
-        return this.groupMap[this.$route.params.groupId];
-      },
       recipients() {
         return this.getLearnersForGroups([this.$route.params.groupId]);
       },

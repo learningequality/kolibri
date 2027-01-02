@@ -29,12 +29,14 @@
   import ImmersivePage from 'kolibri/components/pages/ImmersivePage';
   import NotificationsRoot from 'kolibri/components/pages/NotificationsRoot';
   import useCoreCoach from '../composables/useCoreCoach';
+  import useClassSummary from '../composables/useClassSummary';
 
   export default {
     name: 'CoachImmersivePage',
     components: { ImmersivePage, NotificationsRoot },
     setup() {
       const { authorized, appBarTitle } = useCoreCoach();
+      useClassSummary();
 
       return {
         authorized,

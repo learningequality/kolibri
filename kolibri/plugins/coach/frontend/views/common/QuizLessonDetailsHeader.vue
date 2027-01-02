@@ -46,12 +46,12 @@
 
 <script>
 
-  import { mapState } from 'vuex';
   import UiAlert from 'kolibri-design-system/lib/keen/UiAlert';
   import MissingResourceAlert from 'kolibri-common/components/MissingResourceAlert';
   import NoResourceAlert from 'kolibri-common/components/NoResourceAlert.vue';
   import { searchAndFilterStrings } from 'kolibri-common/strings/searchAndFilterStrings';
   import useChannels from 'kolibri-common/composables/useChannels';
+  import useClassSummary from '../../composables/useClassSummary';
   import BackLink from './BackLink';
 
   export default {
@@ -63,11 +63,13 @@
       NoResourceAlert,
     },
     setup() {
+      const { quiz, lesson } = useClassSummary();
       const { fetchChannels } = useChannels();
       const { warningForQuizFromOldKolibri$ } = searchAndFilterStrings;
       return {
+        exam: quiz,
+        lesson,
         fetchChannels,
-
         warningForQuizFromOldKolibri$,
       };
     },
@@ -96,24 +98,17 @@
       };
     },
     computed: {
-      ...mapState('classSummary', ['examMap', 'lessonMap']),
-      exam() {
-        return this.examMap[this.$route.params.quizId] || {};
-      },
-      lesson() {
-        return this.lessonMap[this.$route.params.lessonId] || {};
-      },
       resource() {
-        return this.isExam ? this.exam : this.lesson;
+        return (this.isExam ? this.exam : this.lesson) || {};
       },
       isActive() {
-        return this.exam.active;
+        return Boolean(this.isExam && this.exam && this.exam.active);
       },
       isExamDraft() {
-        return this.exam.draft;
+        return Boolean(this.isExam && this.exam && this.exam.draft);
       },
       isExamOldVersion() {
-        return this.exam.data_model_version < 3;
+        return Boolean(this.isExam && this.exam && this.exam.data_model_version < 3);
       },
       isFromOldKolibri() {
         return this.isExamOldVersion && !this.isExamDraft && !this.isActive;

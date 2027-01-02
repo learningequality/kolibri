@@ -22,13 +22,15 @@ export function setItemStats(store, { classId, exerciseId, quizId, lessonId, gro
     itemPromise = ExamResource.retrieve(quizId).then(fetchExamWithContent);
   } else {
     pk = exerciseId;
-    practiceQuiz =
-      get(store.rootState.classSummary.contentMap[pk], ['options', 'modality']) === Modalities.QUIZ;
+    const content = store.rootState.classSummary.contentMap[pk];
+    if (!content) {
+      return Promise.resolve();
+    }
+    practiceQuiz = get(content, ['options', 'modality']) === Modalities.QUIZ;
     resource = practiceQuiz ? PracticeQuizDifficulties : ExerciseDifficulties;
-    itemPromise = ContentNodeResource.retrieve(
-      store.rootState.classSummary.contentMap[pk].node_id,
-      { params: { no_available_filtering: true } },
-    );
+    itemPromise = ContentNodeResource.retrieve(content.node_id, {
+      params: { no_available_filtering: true },
+    });
   }
 
   const difficultiesPromise = resource.fetchDifficultQuestions(
