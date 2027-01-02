@@ -1,5 +1,7 @@
 # Multi-Agent / Multi-Worktree Setup
 
+`agent-containers` gives each worktree its own ports and data: see [QA in the dev containers](qa_guide.md). The steps below are for running Kolibri on the host.
+
 When multiple agents run simultaneously on the same machine (e.g., in separate git worktrees), each needs an isolated environment to avoid database locking, port conflicts, and state collisions.
 
 ## 1. Isolate KOLIBRI_HOME
