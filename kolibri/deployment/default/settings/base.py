@@ -16,7 +16,7 @@ import pytz
 from django.conf import locale
 from morango.constants import settings as morango_settings
 from tzlocal import get_localzone_name
-from tzlocal.utils import ZoneInfoNotFoundError
+from zoneinfo import ZoneInfoNotFoundError
 
 import kolibri
 from kolibri.deployment.default.cache import CACHES

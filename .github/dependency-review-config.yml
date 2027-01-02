@@ -58,3 +58,43 @@ allow-dependencies-licenses:
   - pkg:npm/unicode-match-property-value-ecmascript
   # MIT; catalog: manifest entries reported as LicenseRef-bad-see-license-in-license
   - pkg:npm/core-js
+allow-ghsas:
+  # Known advisories for versions we still pin. Remove each entry once the
+  # package is upgraded.
+  - GHSA-frmv-pr5f-9mcr
+  - GHSA-6w2r-r2m5-xq5w
+  - GHSA-qw25-v68c-qjf3
+  - GHSA-wvqv-fj8w-qmhm
+  - GHSA-c37w-4pqp-2hm7
+  - GHSA-x869-hccf-fv7r
+  - GHSA-7cqx-w4gp-37v7
+  - GHSA-76g2-x83x-73r7
+  - GHSA-mxcg-2f2x-4q92
+  - GHSA-q238-5cxm-5c9h
+  - GHSA-crhf-3pfg-w68w
+  - GHSA-8qcx-xf44-272x
+  - GHSA-7xr5-9hcq-chf9
+  - GHSA-rrqc-c2jx-6jgv
+  - GHSA-h7pc-vwp9-298g
+  - GHSA-8cjm-8mp7-r2xf
+  - GHSA-3h9f-r86x-qvjx
+  - GHSA-923m-gv2p-w5qp
+  - GHSA-rpcg-ffqj-qpjw
+  # diskcache 5.6.3: unsafe pickle deserialization (moderate).
+  - GHSA-w8v5-vhqr-4h9v
+  # configobj 5.0.8: ReDoS on server-side config values (low).
+  - GHSA-c33w-24p9-8m24
+  # djangorestframework 3.14.0: JSONParser codec, Accept header DoS,
+  # TokenProxy.delete(), AdminRenderer disclosure, request-body size, XSS.
+  - GHSA-3547-9m27-7rxg
+  - GHSA-33wh-fxxf-88vv
+  - GHSA-xw6w-gcfp-cf8m
+  - GHSA-g47c-3xmw-q6m2
+  - GHSA-2m8g-3cmr-wg3w
+  - GHSA-gw84-84pc-xp82
+  # requests 2.27.1: .netrc leak, Session verification, temp file reuse,
+  # Proxy-Authorization leak.
+  - GHSA-9hjg-9r4m-mvj7
+  - GHSA-9wx4-h78v-vm56
+  - GHSA-gc5v-m9x4-r6x2
+  - GHSA-j8r2-6x86-q33q

@@ -1,0 +1,17 @@
+# Exact versions the static wheel vendors. pyproject.toml declares ranges for
+# most of these so the dynamic wheel can co-install with apps that pin other
+# versions; the static wheel carries no dependency metadata, so it pins here
+# what it actually ships. `make staticdeps` passes this file as constraints
+# to `uv pip install`, which rejects a pin outside the range declared in
+# pyproject.toml.
+click==8.0.4
+django-filter==21.1
+django-mptt==0.14.0
+django-redis-cache==3.0.1
+djangorestframework==3.14.0
+idna==3.15
+le-utils==0.2.20
+pytz==2026.6
+redis==3.5.3
+requests==2.27.1
+tzlocal==4.2
