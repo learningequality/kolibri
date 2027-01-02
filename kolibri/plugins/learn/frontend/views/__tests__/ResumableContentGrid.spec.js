@@ -83,15 +83,19 @@ describe('Resumable content', () => {
 
     expect(screen.getByRole('heading', { name: resources[0].title })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: resources[5].title })).not.toBeInTheDocument();
-    expect(screen.queryByText(viewMoreAction$())).not.toBeInTheDocument();
+    expect(screen.queryByTestId('view-more-resumable-nodes-button')).not.toBeInTheDocument();
 
-    await userEvent.click(screen.getByText(showMoreAction$()));
+    const showMoreButton = screen.getByTestId('show-more-resumable-nodes-button');
+    expect(showMoreButton).toHaveTextContent(showMoreAction$());
+    await userEvent.click(showMoreButton);
 
     expect(screen.getByRole('heading', { name: resources[5].title })).toBeInTheDocument();
-    expect(screen.queryByText(showMoreAction$())).not.toBeInTheDocument();
+    expect(screen.queryByTestId('show-more-resumable-nodes-button')).not.toBeInTheDocument();
     expect(fetchMore).not.toHaveBeenCalled();
 
-    await userEvent.click(screen.getByText(viewMoreAction$()));
+    const viewMoreButton = screen.getByTestId('view-more-resumable-nodes-button');
+    expect(viewMoreButton).toHaveTextContent(viewMoreAction$());
+    await userEvent.click(viewMoreButton);
 
     expect(fetchMore).toHaveBeenCalledTimes(1);
   });
@@ -100,7 +104,7 @@ describe('Resumable content', () => {
     renderGrid({ nodes: resources.slice(0, 1) });
 
     expect(screen.getByRole('heading', { name: resources[0].title })).toBeInTheDocument();
-    expect(screen.queryByText(showMoreAction$())).not.toBeInTheDocument();
-    expect(screen.queryByText(viewMoreAction$())).not.toBeInTheDocument();
+    expect(screen.queryByTestId('show-more-resumable-nodes-button')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('view-more-resumable-nodes-button')).not.toBeInTheDocument();
   });
 });
