@@ -19,11 +19,19 @@ class Mediator {
    * Leave unset for a mediator that must also hear the content frame the sandbox hosts.
    * When set, a ported message whose event has no registered callback gets an error reply,
    * so this mediator must handle every ported message from `source`.
+   * @param {string} [options.targetOrigin] - Origin passed to `remote.postMessage`.
+   * @param {string[]} [options.allowedOrigins] - The only origins whose messages are handled.
+   * Leave unset to accept messages from any origin.
    */
-  constructor(remote, { source = null } = {}) {
+  constructor(
+    remote,
+    { source = null, targetOrigin = window.location.origin, allowedOrigins = null } = {},
+  ) {
     this.local = window;
     this.remote = remote;
     this.source = source;
+    this.targetOrigin = targetOrigin;
+    this.allowedOrigins = allowedOrigins ? new Set(allowedOrigins) : null;
     this.__boundHandleMessage = this.handleMessage.bind(this);
     this.local.addEventListener('message', this.__boundHandleMessage);
     this.__messageHandlers = Object.create(null);
@@ -39,7 +47,10 @@ class Mediator {
     if (this.source && message.source !== this.source) {
       return;
     }
-    const { nameSpace, event, data } = message.data;
+    if (this.allowedOrigins && !this.allowedOrigins.has(message.origin)) {
+      return;
+    }
+    const { nameSpace, event, data } = message.data || {};
     // nameSpace and event should be defined, otherwise, it's not our message!
     if (isUndefined(nameSpace) || isUndefined(event)) {
       return;
@@ -69,12 +80,8 @@ class Mediator {
     }
   }
 
-  sendLocalMessage({ event, data, nameSpace } = {}) {
-    this.local.postMessage({ event, data, nameSpace }, '*');
-  }
-
   sendMessage({ event, data, nameSpace }) {
-    this.remote.postMessage({ event, data, nameSpace }, '*');
+    this.remote.postMessage({ event, data, nameSpace }, this.targetOrigin);
   }
 
   request({ event, data, nameSpace }, registerCancel) {
@@ -98,7 +105,7 @@ class Mediator {
       };
       registerCancel?.(cancel);
       try {
-        this.remote.postMessage({ event, data, nameSpace }, '*', [port2]);
+        this.remote.postMessage({ event, data, nameSpace }, this.targetOrigin, [port2]);
       } catch {
         port2.close();
         cancel(requestError('Sandbox request could not be sent', 400));

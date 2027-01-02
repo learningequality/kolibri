@@ -38,7 +38,11 @@ jest.mock('kolibri-sandbox', () =>
   }),
 );
 
-jest.mock('kolibri/urls', () => ({ sandbox: () => '/sandbox/', sandboxPolyfills: () => null }));
+jest.mock('kolibri/urls', () => ({
+  sandbox: () => '/sandbox/',
+  sandboxPolyfills: () => null,
+  zipContentOrigin: () => 'http://localhost:8001',
+}));
 
 jest.mock('screenfull', () => ({
   isEnabled: true,

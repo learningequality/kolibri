@@ -18,12 +18,32 @@ const logging = console; //eslint-disable-line no-console
  * Content-type specific handling (H5P, Bloom, etc.) is done via pluggable
  * handlers loaded dynamically based on content type.
  */
+function parseOrigin(value) {
+  if (!value) {
+    return null;
+  }
+  try {
+    const { origin } = new URL(value);
+    return origin !== 'null' ? origin : null;
+  } catch {
+    return null;
+  }
+}
+
 export default class SandboxEnvironment {
-  constructor() {
+  constructor({ parentOrigin } = {}) {
+    const hostOrigin = parseOrigin(parentOrigin) || window.location.origin;
     // Initialize the Mediator to listen to send messages on the parent of
     // this window (i.e. the iframe parent)
-    this.mediator = new Mediator(window.parent);
-    this.hostMediator = new Mediator(window.parent, { source: window.parent });
+    this.mediator = new Mediator(window.parent, {
+      targetOrigin: hostOrigin,
+      allowedOrigins: [hostOrigin, window.location.origin],
+    });
+    this.hostMediator = new Mediator(window.parent, {
+      source: window.parent,
+      targetOrigin: hostOrigin,
+      allowedOrigins: [hostOrigin],
+    });
 
     // Handler state for pluggable handler system
     this.handler = null;

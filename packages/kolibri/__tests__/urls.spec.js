@@ -104,7 +104,9 @@ describe('UrlResolver', () => {
     });
 
     it('generates sandbox URLs', () => {
-      expect(Urls.sandbox()).toBe('http://localhost:8000/sandbox/');
+      expect(Urls.sandbox()).toBe(
+        'http://localhost:8000/sandbox/?origin=http%3A%2F%2Fkolibri.time',
+      );
     });
 
     it('generates zip content URLs', () => {

@@ -169,10 +169,14 @@ class UrlResolver {
     if (!this.__sandboxUrl) {
       throw new ReferenceError('Hashi Url is not defined');
     }
-    return generateUrl(this.__sandboxUrl, {
-      origin: this.__zipContentOrigin,
-      port: this.__zipContentPort,
-    });
+    const url = new URL(
+      generateUrl(this.__sandboxUrl, {
+        origin: this.__zipContentOrigin,
+        port: this.__zipContentPort,
+      }),
+    );
+    url.searchParams.set('origin', window.location.origin);
+    return url.href;
   }
   sandboxPolyfills() {
     return this.__sandboxPolyfillUrl || null;
