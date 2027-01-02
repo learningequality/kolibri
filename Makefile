@@ -238,6 +238,7 @@ I18N_PLUGIN_DIRS := $(shell find python_packages -mindepth 3 -maxdepth 3 -name k
 # Subset that ship a frontend bundle; only these are valid for --plugins extraction
 # (webpack_json.py raises ImportError for a --plugins module with no buildConfig.js).
 I18N_PLUGIN_FRONTEND_DIRS := $(shell find python_packages -mindepth 3 -maxdepth 3 -name buildConfig.js -not -path '*/node_modules/*' -printf '%h ')
+I18N_FRONTEND_LOCALES := kolibri/locale $(patsubst %,%/locale,$(I18N_PLUGIN_FRONTEND_DIRS))
 
 i18n-extract-backend:
 	cd kolibri && uv run python -m kolibri manage makemessages -- -l en --ignore 'node_modules/*' --ignore 'kolibri/dist/*' --all
@@ -321,6 +322,7 @@ i18n-download-translations: i18n-extract-frontend
 		echo "Creating message files for $$module"; \
 		pnpm exec kolibri-i18n create-message-files --plugins $$module --ignore '**/node_modules/!(kolibri-common)/**','**/static/**' || exit 1; \
 	done
+	pnpm exec kolibri-i18n check-translations --localeDataFolders $(I18N_FRONTEND_LOCALES) --output-file kolibri/locale/translation-report.md
 	# prek exits non-zero when it fixes a file, so the second run confirms nothing is left.
 	@files=$$(git ls-files -mo --exclude-standard); \
 	if [ -n "$$files" ]; then \

@@ -18,6 +18,7 @@ const csvToJSON = require('./csvToJSON');
 const untranslatedMessages = require('./untranslatedMessages');
 const profileStrings = require('./ProfileStrings');
 const auditStrings = require('./auditMessages');
+const { collectFailures, renderReport } = require('./translationReport');
 const { stripEnLcMessages } = require('./utils');
 
 const cliLogging = logger.getLogger('Kolibri I18N CLI');
@@ -269,6 +270,34 @@ _addPathOptions(i18nCreateMessageFilesCommand)
     );
   });
 
+function _addCheckOptions(cmd) {
+  return cmd
+    .requiredOption(
+      '--localeDataFolders <localeDataFolders...>',
+      'Locale folders holding the files written by create-message-files',
+    )
+    .option(
+      '--lang-info <langInfo>',
+      'Set path for file that contains language information',
+      filePath,
+      langInfoDefault,
+    );
+}
+
+// I18N Check translations
+_addCheckOptions(program.command('check-translations'))
+  .requiredOption('--output-file <outputFile>', 'Markdown file to write the report to', filePath)
+  .action(function (options) {
+    const failures = collectFailures(options.localeDataFolders, require(options.langInfo));
+    fs.writeFileSync(options.outputFile, renderReport(failures));
+    if (failures.length) {
+      const autofixes = failures.filter(({ fix }) => fix !== null).length;
+      cliLogging.warn(
+        `${failures.length} broken translations, ${autofixes} with an autofix: see ${options.outputFile}`,
+      );
+    }
+  });
+
 // I18N Untranslated, used messages
 const i18nUntranslatedMessagesCommand = program.command('untranslated-messages');
 _addPathOptions(i18nUntranslatedMessagesCommand)
@@ -335,4 +364,4 @@ _addPathOptions(i18nAuditCommand)
     );
   });
 
-program.parse(process.argv);
+program.parseAsync(process.argv);

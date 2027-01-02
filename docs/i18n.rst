@@ -463,8 +463,18 @@ This will do a number of things for you:
 * Run Django's ``compilemessages`` command
 * Regenerate all font and css files
 * Regenerate Intl JS files
+* Check that each frontend translation parses and has the same arguments as the English, and write any that fail to ``kolibri/locale/translation-report.md``
 
-Check in all the updated files to git and submit them in a PR to the release branch.
+Check in all the updated files to git and submit them in a PR to the release branch. The "Download translations from Crowdin" GitHub workflow does all of this, and puts the report in the body of its PR.
+
+
+Fixing broken translations
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Correct translations in Crowdin, never in the downloaded files: the next download overwrites them. The body of the download PR has up to two lists of broken translations:
+
+* **Autofixes** each have a fix proposed by a rule. A fix can be valid and still say the wrong thing, so read it before you accept it.
+* **Needs a translator** have to be corrected in Crowdin by someone who knows the language.
 
 
 .. _new_language:
