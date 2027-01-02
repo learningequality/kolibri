@@ -1,11 +1,21 @@
-import { mount, createLocalVue, enableAutoDestroy } from '@vue/test-utils';
+import { render, screen, fireEvent } from '@testing-library/vue';
+import { coreStrings } from 'kolibri/uiText/commonCoreStrings';
+import { createTranslator } from 'kolibri/utils/i18n';
+import { profileStrings } from '../../commonProfileStrings';
 import UsernameExists from '../UsernameExists';
 
-const localVue = createLocalVue();
+const { changeFacilityInfoLine1$, changeFacilityInfoLine2$ } = createTranslator(
+  UsernameExists.name,
+  UsernameExists.$trs,
+);
+
+const USERNAME = 'test1';
+const FACILITY_NAME = 'Test Facility';
+
 const sendMachineEvent = jest.fn();
 
-function makeWrapper({ targetFacility, username } = {}) {
-  return mount(UsernameExists, {
+function renderComponent({ targetFacility = { name: FACILITY_NAME }, username = USERNAME } = {}) {
+  return render(UsernameExists, {
     provide: {
       changeFacilityService: {
         send: sendMachineEvent,
@@ -17,58 +27,49 @@ function makeWrapper({ targetFacility, username } = {}) {
         },
       },
     },
-    localVue,
   });
 }
 
-const getMergeButton = wrapper => wrapper.find('[data-testid="mergeButton"]');
-const getCreateButton = wrapper => wrapper.find('[data-testid="createButton"]');
-const clickMergeButton = wrapper => getMergeButton(wrapper).trigger('click');
-const clickCreateButton = wrapper => getCreateButton(wrapper).trigger('click');
+const getMergeButton = () => screen.getByRole('button', { name: profileStrings.mergeAccounts$() });
+const getCreateButton = () => screen.getByRole('button', { name: profileStrings.createAccount$() });
 
-describe(`ChangeFacility/UsernameExists`, () => {
-  enableAutoDestroy(afterEach);
-
+describe('ChangeFacility/UsernameExists', () => {
   beforeEach(() => {
     jest.clearAllMocks();
   });
 
-  it(`smoke test`, () => {
-    const wrapper = makeWrapper();
-    expect(wrapper.exists()).toBeTruthy();
-  });
-  it(`Show correct info`, () => {
-    const wrapper = makeWrapper({
-      targetFacility: { name: 'Test Facility' },
-      username: 'test1',
-    });
-    const line1Paragraph = wrapper.find('[data-testid="line1"]');
-    expect(line1Paragraph.text()).toEqual(
-      "An account with the username 'test1' already exists in the 'Test Facility' learning facility. You can merge your account and its progress data with this account.",
-    );
-    const line2Paragraph = wrapper.find('[data-testid="line2"]');
-    expect(line2Paragraph.text()).toEqual(
-      'Alternatively, you can create a new account and all your progress data will be moved to this new account.',
-    );
-  });
-  it(`shows the buttons`, () => {
-    const wrapper = makeWrapper();
-    expect(getMergeButton(wrapper).exists()).toBeTruthy();
-    expect(getCreateButton(wrapper).exists()).toBeTruthy();
+  it('smoke test', () => {
+    renderComponent();
+    expect(
+      screen.getByRole('heading', { name: coreStrings.changeLearningFacility$() }),
+    ).toBeInTheDocument();
   });
 
-  it(`clicking the merge button sends the merge event to the state machine`, () => {
-    const wrapper = makeWrapper();
-    clickMergeButton(wrapper);
-    expect(sendMachineEvent).toHaveBeenCalledWith({
-      type: 'MERGE',
-    });
+  it('explains that the username already exists in the target facility', () => {
+    renderComponent();
+    expect(screen.getByTestId('line1')).toHaveTextContent(
+      changeFacilityInfoLine1$({ username: USERNAME, target_facility: FACILITY_NAME }),
+    );
+    expect(screen.getByTestId('line2')).toHaveTextContent(
+      changeFacilityInfoLine2$({ target_facility: FACILITY_NAME }),
+    );
   });
-  it(`clicking the create button sends the new event to the state machine`, () => {
-    const wrapper = makeWrapper();
-    clickCreateButton(wrapper);
-    expect(sendMachineEvent).toHaveBeenCalledWith({
-      type: 'NEW',
-    });
+
+  it('goes to merging the accounts when the merge button is clicked', async () => {
+    renderComponent();
+    await fireEvent.click(getMergeButton());
+    expect(sendMachineEvent).toHaveBeenCalledWith({ type: 'MERGE' });
+  });
+
+  it('goes to creating a new account when the create button is clicked', async () => {
+    renderComponent();
+    expect(getCreateButton()).toBeEnabled();
+    await fireEvent.click(getCreateButton());
+    expect(sendMachineEvent).toHaveBeenCalledWith({ type: 'NEW' });
+  });
+
+  it('does not allow creating a new account when the facility does not allow learner sign-up', () => {
+    renderComponent({ targetFacility: { name: FACILITY_NAME, learner_can_sign_up: false } });
+    expect(getCreateButton()).toBeDisabled();
   });
 });
