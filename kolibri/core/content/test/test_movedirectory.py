@@ -177,3 +177,30 @@ class ContentMoveDirectoryTestCase(TestCase):
         with self.assertRaises(SystemExit):
             call_command("content", "movedirectory", OPTIONS["Paths"]["CONTENT_DIR"])
             migrate_mock.assert_not_called()
+
+    @patch("kolibri.core.content.management.commands.content.Command.migrate")
+    @patch(
+        "kolibri.core.content.management.commands.content.os.path.exists",
+        return_value=True,
+    )
+    def test_destination_inside_current_dir(
+        self, path_exists_mock, migrate_mock, update_mock
+    ):
+        subdir = os.path.join(OPTIONS["Paths"]["CONTENT_DIR"], "nested")
+        with self.assertRaises(SystemExit):
+            call_command("content", "movedirectory", subdir)
+        migrate_mock.assert_not_called()
+
+    @patch("kolibri.core.content.management.commands.content.shutil.rmtree")
+    @patch("kolibri.core.content.management.commands.content.Command.copy_content")
+    @patch(
+        "kolibri.core.content.management.commands.content.os.path.exists",
+        return_value=True,
+    )
+    def test_config_write_failure_keeps_source(
+        self, path_exists_mock, copy_mock, remove_mock, update_mock
+    ):
+        update_mock.side_effect = OSError("disk full")
+        with self.assertRaises(OSError):
+            call_command("content", "movedirectory", success_path)
+        remove_mock.assert_not_called()
