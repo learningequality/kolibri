@@ -476,6 +476,14 @@ Correct translations in Crowdin, never in the downloaded files: the next downloa
 * **Autofixes** each have a fix proposed by a rule. A fix can be valid and still say the wrong thing, so read it before you accept it.
 * **Needs a translator** have to be corrected in Crowdin by someone who knows the language.
 
+To accept autofixes, tick their checkboxes in the PR body. Then, with the `GitHub CLI <https://cli.github.com/>`__ installed and the PR's branch checked out, run:
+
+.. code-block:: bash
+
+  make i18n-upload-autofixes pr=<PR number>
+
+This adds each ticked fix to Crowdin as the approved translation. Unticked fixes are not uploaded, and neither is a fix whose approved translation in Crowdin has changed since the download: the command names it and fails. Run it before running the download workflow again, which rewrites the PR body and clears the ticks.
+
 
 .. _new_language:
 

@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { collectFailures, renderReport } from '../translationReport';
+import { collectFailures, renderReport, acceptedFixes } from '../translationReport';
 
 const languageInfo = [
   { crowdin_code: 'ach', intl_code: 'ach-ug', english_name: 'In context translation' },
@@ -102,4 +102,30 @@ describe('translation report', () => {
     expect(report).not.toBe('');
     expect(fs.readFileSync(outputFile, 'utf-8')).toBe(report);
   }, 30000);
+
+  describe('acceptedFixes', () => {
+    it('returns only the ticked fixes', () => {
+      const failures = writeFailures();
+      const body = renderReport(failures)
+        .replace('- [ ] **Hausa (ha)** `Time.opened`', '- [x] **Hausa (ha)** `Time.opened`')
+        .replace(/\n/g, '\r\n');
+
+      expect(acceptedFixes(failures, body)).toEqual([
+        expect.objectContaining({
+          crowdinCode: 'ha',
+          id: 'Time.opened',
+          fix: 'An buɗe {time}',
+        }),
+      ]);
+    });
+
+    it('refuses a ticked fix that differs from the one in this checkout', () => {
+      const failures = writeFailures();
+      const body = renderReport(failures)
+        .replace('- [ ] **Hausa (ha)** `Time.opened`', '- [x] **Hausa (ha)** `Time.opened`')
+        .replace('Proposed: An buɗe {time}', 'Proposed: Buɗe {time}');
+
+      expect(() => acceptedFixes(failures, body)).toThrow('1 ticked');
+    });
+  });
 });

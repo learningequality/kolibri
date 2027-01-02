@@ -4,6 +4,8 @@ const glob = require('kolibri-glob');
 const checkTranslation = require('./checkTranslation');
 const { toLocale } = require('./utils');
 
+const TICKED_FIX = /^- \[x\] \*\*/gm;
+
 function readMessages(localeFolders, locale) {
   const files = localeFolders.flatMap(folder =>
     glob.sync(path.resolve(folder, locale, 'LC_MESSAGES', '*-messages.json')),
@@ -80,4 +82,19 @@ function renderReport(failures) {
   return sections.map(section => `${section}\n`).join('\n');
 }
 
-module.exports = { collectFailures, renderReport };
+function acceptedFixes(failures, body) {
+  // A browser can submit an edited PR body with CRLF line endings.
+  const text = body.replace(/\r\n/g, '\n').replace(/^- \[X\]/gm, '- [x]');
+  const accepted = failures.filter(
+    failure => failure.fix !== null && text.includes(renderFailure(failure, '[x] ')),
+  );
+  const ticked = (text.match(TICKED_FIX) || []).length;
+  if (ticked !== accepted.length) {
+    throw new Error(
+      `${ticked} ticked in the PR, but ${accepted.length} of them match the translations here. Check out the PR's branch and try again.`,
+    );
+  }
+  return accepted;
+}
+
+module.exports = { collectFailures, renderReport, acceptedFixes };

@@ -1,5 +1,6 @@
 SHELL := /bin/bash
 CROWDIN_BRANCH := release
+CROWDIN_PROJECT_ID := $(shell sed -n 's/^"project_id": "\(.*\)"/\1/p' crowdin.yml)
 
 # `dist` writes to tracked files before it builds (setrequirements, assets
 # compression), so setuptools_scm sees a dirty tree and stamps the next
@@ -8,7 +9,7 @@ CROWDIN_BRANCH := release
 export SETUPTOOLS_SCM_PRETEND_METADATA_FOR_KOLIBRI := {dirty=false}
 
 # List most target names as 'PHONY' to prevent Make from thinking it will be creating a file of the same name
-.PHONY: help clean clean-assets clean-build clean-pyc clean-docs lint test test-all assets coverage docs release staticdeps staticdeps-cext strip-staticdeps setrequirements buildconfig pex i18n-extract-frontend i18n-extract-backend i18n-transfer-context i18n-extract i18n-django-compilemessages i18n-upload i18n-pretranslate i18n-pretranslate-approve-all i18n-download i18n-regenerate-fonts i18n-stats i18n-install-font i18n-download-translations i18n-download-glossary i18n-upload-glossary docker-demoserver docker-devserver docker-envlist
+.PHONY: help clean clean-assets clean-build clean-pyc clean-docs lint test test-all assets coverage docs release staticdeps staticdeps-cext strip-staticdeps setrequirements buildconfig pex i18n-extract-frontend i18n-extract-backend i18n-transfer-context i18n-extract i18n-django-compilemessages i18n-upload i18n-pretranslate i18n-pretranslate-approve-all i18n-download i18n-regenerate-fonts i18n-stats i18n-install-font i18n-download-translations i18n-upload-autofixes i18n-download-glossary i18n-upload-glossary docker-demoserver docker-devserver docker-envlist
 
 
 help:
@@ -52,6 +53,7 @@ help:
 	@echo "i18n-pretranslate: pretranslate on Crowdin"
 	@echo "i18n-pretranslate-approve: pretranslate and pre-approve on Crowdin"
 	@echo "i18n-download: download strings from Crowdin"
+	@echo "i18n-upload-autofixes pr=<number>: upload the autofixes ticked in a download PR to Crowdin"
 	@echo "i18n-download-source-fonts: retrieve source Google Noto fonts"
 	@echo "i18n-regenerate-fonts: regenerate font files"
 	@echo "i18n-stats: output information about translation status"
@@ -328,6 +330,9 @@ i18n-download-translations: i18n-extract-frontend
 	if [ -n "$$files" ]; then \
 		uv run --group dev prek run --files $$files || uv run --group dev prek run --files $$files; \
 	fi
+
+i18n-upload-autofixes:
+	gh pr view $(pr) --json body --jq .body | pnpm exec kolibri-i18n upload-autofixes --localeDataFolders $(I18N_FRONTEND_LOCALES) --project-id $(CROWDIN_PROJECT_ID) --branch $(CROWDIN_BRANCH)
 
 i18n-download-source-fonts:
 	uv run --script build_tools/i18n/fonts.py download-source-fonts
