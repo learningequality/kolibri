@@ -1266,6 +1266,30 @@ class ProgressTrackingViewSetStartSessionAssessmentResumeTestCase(APITestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(MasteryLog.objects.all().count(), 2)
 
+    def test_start_assessment_session_logged_in_completed_repeat_new_after_older_try_updated(
+        self,
+    ):
+        self.mastery_log.complete = True
+        self.mastery_log.save()
+        MasteryLog.objects.create(
+            mastery_criterion=self.mastery_model,
+            summarylog=self.summary_log,
+            start_timestamp=self.summary_log.start_timestamp,
+            end_timestamp=local_now(),
+            user=self.user,
+            mastery_level=2,
+            complete=True,
+        )
+        # Update the older try last, so it is the most recently updated one
+        self.mastery_log.end_timestamp = local_now()
+        self.mastery_log.save()
+
+        response = self._make_request({"repeat": True})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(MasteryLog.objects.all().count(), 3)
+        self.assertTrue(MasteryLog.objects.filter(mastery_level=3).exists())
+
     def test_start_assessment_session_logged_in_completed_practice_quiz_repeat_new(
         self,
     ):

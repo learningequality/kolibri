@@ -9,6 +9,7 @@ from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models import Case
 from django.db.models import IntegerField
+from django.db.models import Max
 from django.db.models import Q
 from django.db.models import Sum
 from django.db.models import Value
@@ -683,9 +684,10 @@ class ProgressTrackingViewSet(viewsets.GenericViewSet):
                 # p = 0.000001 for one in a million
                 mastery_level = randint(MIN_INTEGER, -1)
             else:
-                mastery_level = (
-                    masterylog.mastery_level + 1 if masterylog is not None else 1
-                )
+                highest_level = masterylogs.aggregate(highest=Max("mastery_level"))[
+                    "highest"
+                ]
+                mastery_level = (highest_level or 0) + 1
 
             masterylog = MasteryLog.objects.create(
                 summarylog=summarylog,
