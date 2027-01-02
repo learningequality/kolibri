@@ -1,4 +1,5 @@
 import 'intersection-observer';
+import { nextTick } from 'vue';
 import { render, fireEvent } from '@testing-library/vue';
 import RecyclableScroller from '../RecyclableScroller';
 
@@ -7,7 +8,7 @@ const VIEWPORT_HEIGHT = 800;
 const PAGES = 9;
 const CONTENT_HEIGHT = PAGE_HEIGHT * PAGES;
 
-function renderScroller() {
+function renderScroller(extraListeners = {}) {
   const onUpdate = jest.fn();
   const { container } = render(RecyclableScroller, {
     props: {
@@ -15,11 +16,11 @@ function renderScroller() {
       keyField: 'index',
       emitUpdate: true,
     },
-    listeners: { update: onUpdate },
+    listeners: { update: onUpdate, ...extraListeners },
   });
   const scroller = container.querySelector('.vue-recycle-scroller');
-  Object.defineProperty(scroller, 'clientHeight', { value: VIEWPORT_HEIGHT });
-  Object.defineProperty(scroller, 'scrollHeight', { value: CONTENT_HEIGHT });
+  Object.defineProperty(scroller, 'clientHeight', { value: VIEWPORT_HEIGHT, configurable: true });
+  Object.defineProperty(scroller, 'scrollHeight', { value: CONTENT_HEIGHT, configurable: true });
   return { scroller, onUpdate };
 }
 
@@ -56,5 +57,51 @@ describe('RecyclableScroller', () => {
     await scrollTo(scroller, CONTENT_HEIGHT - VIEWPORT_HEIGHT);
 
     expect(onUpdate).toHaveBeenCalled();
+  });
+
+  describe('resize handling', () => {
+    const OriginalResizeObserver = window.ResizeObserver;
+
+    afterEach(() => {
+      window.ResizeObserver = OriginalResizeObserver;
+    });
+
+    it('emits resize and updates visible items when the scroller element resizes', async () => {
+      let notify;
+      window.ResizeObserver = class {
+        constructor(callback) {
+          notify = callback;
+          this.observe = jest.fn();
+          this.disconnect = jest.fn();
+        }
+      };
+      const onResize = jest.fn();
+      const { scroller, onUpdate } = renderScroller({ resize: onResize });
+      await nextTick();
+      onUpdate.mockClear();
+
+      Object.defineProperty(scroller, 'clientHeight', { value: 2500, configurable: true });
+      notify([]);
+
+      expect(onResize).toHaveBeenCalledTimes(1);
+      expect(onUpdate).toHaveBeenCalled();
+      const [startIndex, endIndex] = onUpdate.mock.calls[0];
+      expect(startIndex).toBe(0);
+      expect(endIndex).toBeGreaterThan(2);
+    });
+
+    it('emits resize and updates visible items when the window resizes without ResizeObserver', async () => {
+      delete window.ResizeObserver;
+      const onResize = jest.fn();
+      const { scroller, onUpdate } = renderScroller({ resize: onResize });
+      await nextTick();
+      onUpdate.mockClear();
+
+      Object.defineProperty(scroller, 'clientHeight', { value: 2500, configurable: true });
+      await fireEvent(window, new Event('resize'));
+
+      expect(onResize).toHaveBeenCalledTimes(1);
+      expect(onUpdate).toHaveBeenCalled();
+    });
   });
 });

@@ -12,7 +12,7 @@ jest.mock('pdfjs-dist/legacy/build/pdf', () => require('../__mocks__/pdfjsMock')
 jest.mock('lodash/debounce', () => fn => fn);
 jest.mock('lodash/throttle', () => fn => fn);
 
-const { zoomIn$, zoomOut$ } = coreStrings;
+const { zoomIn$, zoomOut$, bookmarksLabel$ } = coreStrings;
 
 const DUMMY_PDF_URL = 'http://localhost:8000/test.pdf';
 
@@ -380,6 +380,59 @@ describe('PdfRendererIndex', () => {
       await global.flushPromises();
 
       expect(localStorage.getItem('pdf_scale')).toBeNull();
+    });
+  });
+
+  describe('Viewer resize', () => {
+    afterEach(() => {
+      localStorage.removeItem('pdf_scale');
+    });
+
+    it('re-fits the page scale when the viewer width changes', async () => {
+      localStorage.removeItem('pdf_scale');
+      await loadPdfContainer();
+      const scroller = vm.$refs.recycleList.$el;
+      vm.firstPageWidth = 100;
+      Object.defineProperty(scroller, 'clientWidth', { value: 800, configurable: true });
+      await fireEvent(window, new Event('resize'));
+      await global.flushPromises();
+      const initialScale = vm.scale;
+      expect(initialScale).toBeGreaterThan(0);
+
+      Object.defineProperty(scroller, 'clientWidth', { value: 400, configurable: true });
+      await fireEvent(window, new Event('resize'));
+      await global.flushPromises();
+
+      expect(vm.scale).toBeCloseTo(initialScale / 2);
+    });
+
+    it('keeps a saved zoom when the viewer resizes', async () => {
+      await loadPdfContainer();
+      vm.firstPageWidth = 100;
+      localStorage.setItem('pdf_scale', '2');
+      vm.scale = 2;
+      await global.flushPromises();
+
+      vm.$refs.recycleList.$emit('resize');
+
+      expect(vm.scale).toBe(2);
+    });
+  });
+
+  describe('Sidebar toggle', () => {
+    it('notifies the scroller of resize when toggling the bookmarks sidebar', async () => {
+      mockPDFJS.PdfDocument.getOutline.mockResolvedValueOnce([
+        { title: 'Chapter 1', dest: null, items: [] },
+      ]);
+      await loadPdfContainer();
+      const onUpdate = jest.fn();
+      vm.$refs.recycleList.$on('update', onUpdate);
+
+      const bookmarksBtn = screen.getByRole('button', { name: bookmarksLabel$() });
+      await fireEvent.click(bookmarksBtn);
+      await global.flushPromises();
+
+      expect(onUpdate).toHaveBeenCalled();
     });
   });
 });

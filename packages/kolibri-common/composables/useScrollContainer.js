@@ -1,5 +1,5 @@
 import { ref, computed, onMounted } from 'vue';
-import { useEventListener, useResizeObserver } from '@vueuse/core';
+import useElementResize from './useElementResize';
 
 /**
  * Finds a scrollable ancestor of the given element.
@@ -106,10 +106,7 @@ export default function useScrollContainer(elementRef, { strategy = 'nearest' } 
     scrollContainer.value === document.documentElement ? null : scrollContainer.value,
   );
 
-  // Both auto-dispose on scope unmount; useResizeObserver no-ops when the
-  // ResizeObserver API is unavailable or the target is null.
-  useEventListener(window, 'resize', updateRect);
-  useResizeObserver(observedContainer, updateRect);
+  useElementResize(observedContainer, updateRect);
 
   return { containerRect, updateRect };
 }
