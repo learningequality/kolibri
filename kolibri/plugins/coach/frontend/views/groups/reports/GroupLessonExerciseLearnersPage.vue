@@ -13,6 +13,13 @@
         </p>
       </ReportsControls>
 
+      <p
+        v-if="$isPrint"
+        data-testid="status-summary"
+      >
+        <StatusSummary :tally="tally" />
+      </p>
+
       <ReportsLearnersTable
         :entries="table"
         :questionCount="
