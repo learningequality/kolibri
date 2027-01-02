@@ -13,7 +13,6 @@ from auth import get_os_user_auth_token
 from magicbus.plugins import SimplePlugin
 from org.learningequality.Kolibri import KolibriServerViewModel
 
-import kolibri.utils.logger as kolibri_logger
 from kolibri.core.device.utils import app_initialize_url
 from kolibri.utils import conf
 from kolibri.utils.server import BaseKolibriProcessBus
@@ -143,11 +142,6 @@ def start_server(port, stop_requested):
     global _server_bus
 
     logger.info("Starting Kolibri server")
-
-    # Reset queue logging flag so the server can reinitialize logging on restart.
-    # Kolibri's _replace_handlers_with_queue sets this flag to True and never resets
-    # it, so a second start_server() call in the same process would fail.
-    kolibri_logger._queue_logging_initialized_for_process = False
 
     # Resolve before constructing, not inside the bus: PIDPlugin writes bus.port to the
     # PID file during construction.

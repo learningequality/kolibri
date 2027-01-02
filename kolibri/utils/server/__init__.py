@@ -535,19 +535,27 @@ class DaemonizePlugin(SimplePlugin):
 
 
 class LogPlugin(SimplePlugin):
+    queue_listener = None
+    _listener_lock = threading.Lock()
+
     def ENTER(self):
         # Do this setup during INITIAL, so we wait
         # until after any WSGI application has been
         # imported, as that will trigger Django setup
         # which will reinitialize logging, and override
         # what we are doing here.
-        self.queue_listener = setup_queue_logging()
+        with self._listener_lock:
+            # Another thread can stop the bus before this listener runs.
+            if self.bus.state != "EXITED":
+                self.queue_listener = setup_queue_logging()
 
     def log(self, msg, level):
         logger.log(level, msg)
 
     def EXITED(self):
-        cleanup_queue_logging(self.queue_listener)
+        with self._listener_lock:
+            cleanup_queue_logging(self.queue_listener)
+            self.queue_listener = None
 
     # Set this to priority 100 so that it gets executed after any other EXITED handlers.
     EXITED.priority = 100
