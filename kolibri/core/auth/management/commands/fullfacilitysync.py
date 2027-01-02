@@ -13,6 +13,7 @@ from requests.exceptions import ConnectionError
 
 from kolibri.core.auth.constants.morango_sync import PROFILE_FACILITY_DATA
 from kolibri.core.auth.constants.morango_sync import ScopeDefinitions
+from kolibri.core.auth.management.utils import _interactive_server_facility_selection
 from kolibri.core.auth.models import FacilityUser
 from kolibri.core.device.models import DevicePermissions
 from kolibri.core.device.utils import device_provisioned
@@ -25,8 +26,12 @@ from kolibri.core.utils.urls import reverse_path
 class Command(AsyncCommand):
     def add_arguments(self, parser):
         parser.add_argument("--dataset-id", type=str)
-        parser.add_argument("--no-push", type=bool, default=False)
-        parser.add_argument("--no-pull", type=bool, default=False)
+        parser.add_argument(
+            "--no-push", action="store_true", help="Do not push data to the server"
+        )
+        parser.add_argument(
+            "--no-pull", action="store_true", help="Do not pull data from the server"
+        )
         parser.add_argument("--base-url", type=str)
         parser.add_argument("--username", type=str)
         parser.add_argument("--password", type=str)
@@ -39,11 +44,7 @@ class Command(AsyncCommand):
         facility_resp = client.get(facility_url)
         facilities = facility_resp.json()
         if len(facilities) > 1 and not dataset_id:
-            message = "Please choose a facility to sync with:\n"
-            for idx, f in enumerate(facilities):
-                message += "{}. {}\n".format(idx + 1, f["name"])
-            idx = input(message)
-            dataset_id = facilities[int(idx) - 1]["dataset"]
+            dataset_id = _interactive_server_facility_selection(facilities)["dataset"]
         elif not dataset_id:
             dataset_id = facilities[0]["dataset"]
         return dataset_id

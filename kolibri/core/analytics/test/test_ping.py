@@ -6,14 +6,19 @@ from unittest import mock
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import TestCase
+from django.test import TransactionTestCase
 from requests.models import Response
 
 from kolibri.core.analytics.models import PingbackStatus
 from kolibri.core.analytics.tasks import _ping
 from kolibri.core.analytics.tasks import DEFAULT_PING_CHECKRATE
+from kolibri.core.analytics.tasks import DEFAULT_PING_INTERVAL
+from kolibri.core.analytics.tasks import DEFAULT_PING_JOB_ID
 from kolibri.core.analytics.tasks import DEFAULT_SERVER_URL
 from kolibri.core.analytics.tasks import PingAtStartup
 from kolibri.core.analytics.utils import ping_once
+from kolibri.core.tasks.exceptions import JobNotFound
+from kolibri.core.tasks.main import job_storage
 from kolibri.utils import conf
 from kolibri.utils.time_utils import local_now
 
@@ -140,3 +145,31 @@ class PingCommandTestCase(BaseDeviceSetupMixin, TestCase):
             call_command("ping", once=True)
         after = local_now()
         assert before <= PingbackStatus.objects.get().last_succeeded <= after
+
+
+class PingScheduleCommandTestCase(TransactionTestCase):
+    databases = "__all__"
+
+    def setUp(self):
+        job_storage.clear(force=True)
+
+    def _assert_scheduled(self, interval, retry_interval):
+        orm_job = job_storage.get_orm_job(DEFAULT_PING_JOB_ID)
+        self.assertEqual(orm_job.interval, interval)
+        self.assertEqual(orm_job.retry_interval, retry_interval)
+
+    def test_schedule_uses_default_rates(self):
+        call_command("ping")
+        self._assert_scheduled(DEFAULT_PING_INTERVAL * 60, DEFAULT_PING_CHECKRATE * 60)
+
+    def test_schedule_uses_given_rates(self):
+        call_command("ping", "--interval", "5", "--checkrate", "0.5")
+        self._assert_scheduled(300, 30)
+
+    def test_non_numeric_rate_is_rejected(self):
+        for option in ("--interval", "--checkrate"):
+            with self.subTest(option=option):
+                with self.assertRaisesRegex(CommandError, f"argument {option}: .*abc"):
+                    call_command("ping", option, "abc")
+        with self.assertRaises(JobNotFound):
+            job_storage.get_orm_job(DEFAULT_PING_JOB_ID)

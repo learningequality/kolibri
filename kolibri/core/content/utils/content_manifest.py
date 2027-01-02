@@ -65,6 +65,8 @@ class ContentManifest:
                 raise ContentManifestParseError(
                     f"{filename} is not encoded as UTF-8"
                 ) from error
+            except ContentManifestParseError as error:
+                raise ContentManifestParseError(f"{filename}: {error}") from error
             else:
                 files_read.append(filename)
 
@@ -90,10 +92,20 @@ class ContentManifest:
         Raises `ContentManifestParseError` if the dict has an incorrect schema.
         """
 
-        if validate:
-            self._validate_manifest_data(manifest_data)
+        if not isinstance(manifest_data, dict):
+            raise ContentManifestParseError("Manifest must be a JSON object")
 
         channels_list = manifest_data.get("channels", [])
+
+        if not isinstance(channels_list, list) or not all(
+            isinstance(channel_data, dict) for channel_data in channels_list
+        ):
+            raise ContentManifestParseError(
+                "Manifest channels must be a list of JSON objects"
+            )
+
+        if validate:
+            self._validate_manifest_data(manifest_data)
 
         for channel_data in channels_list:
             channel_id = channel_data.get("id", None)
