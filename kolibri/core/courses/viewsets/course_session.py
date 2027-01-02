@@ -1,7 +1,6 @@
 import itertools
 import logging
 import types
-from collections import OrderedDict
 
 from django.db import transaction
 from django.db.models import Exists
@@ -32,6 +31,7 @@ from kolibri.core.auth.constants.collection_kinds import ADHOCLEARNERSGROUP
 from kolibri.core.auth.models import Collection
 from kolibri.core.auth.models import FacilityUser
 from kolibri.core.auth.models import Membership
+from kolibri.core.auth.permissions import _ensure_raw_dict
 from kolibri.core.auth.permissions import KolibriAuthPermissions
 from kolibri.core.auth.permissions import KolibriAuthPermissionsFilter
 from kolibri.core.auth.serializers import AssignableCollectionField
@@ -179,8 +179,6 @@ class CourseSessionSerializer(ModelSerializer):
         return attrs
 
     def to_internal_value(self, data):
-        data = OrderedDict(data)
-
         instance = super().to_internal_value(data)
 
         # course is a UUIDField on the model (not a FK); validate and resolve
@@ -288,12 +286,6 @@ class CourseSessionSerializer(ModelSerializer):
         serializer = CourseSessionAssignmentSerializer(data={}, context=self.context)
         serializer.is_valid(raise_exception=True)
         return serializer.save(**params)
-
-
-def _ensure_raw_dict(d):
-    if hasattr(d, "dict"):
-        d = d.dict()
-    return dict(d)
 
 
 class CourseSessionPermissions(KolibriAuthPermissions):

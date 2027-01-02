@@ -68,6 +68,14 @@ class CourseSessionAPITestCase(AdHocLearnersAPITestMixin, APITestCase):
         self.assertEqual(response.status_code, 201, response.data)
         return response.data["id"]
 
+    def test_non_object_post_returns_400(self):
+        self.client.force_authenticate(self.admin)
+        url = reverse("kolibri:core:coursesession-list")
+        for body in (5, "ab", [5], [[1, 2]], 0, False):
+            with self.subTest(body=body):
+                response = self.client.post(url, body, format="json")
+                self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
     def test_update_assignments_keeps_every_adhoc_assignment(self):
         learner_a, learner_b = self.create_classroom_learners("a", "b")
         groups = [

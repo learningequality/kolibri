@@ -1,6 +1,9 @@
 from unittest.mock import Mock
 
 from django.test import TestCase
+from django.urls import reverse
+from rest_framework import status
+from rest_framework.test import APITestCase
 
 from ..models import Facility
 from ..models import FacilityUser
@@ -10,6 +13,7 @@ from ..permissions.base import BasePermissions
 from ..permissions.general import AllowAll
 from ..permissions.general import DenyAll
 from .helpers import create_superuser
+from .helpers import provision_device
 
 
 class BasePermissionsThrowExceptionsTestCase(TestCase):
@@ -149,3 +153,26 @@ class KolibriAuthPermissionsTestCase(TestCase):
         obj = Mock()
         perm_obj = KolibriAuthPermissions()
         self.assertFalse(perm_obj.has_object_permission(request, view, obj))
+
+
+class MalformedPostBodyTestCase(APITestCase):
+    @classmethod
+    def setUpTestData(cls):
+        provision_device()
+        cls.facility = Facility.objects.create()
+        cls.superuser = create_superuser(cls.facility)
+
+    def test_anonymous_non_object_post_returns_400(self):
+        url = reverse("kolibri:core:facilityuser-list")
+        for body in (5, "ab", [5], [[1, 2]]):
+            with self.subTest(body=body):
+                response = self.client.post(url, body, format="json")
+                self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_logged_in_non_object_post_returns_400(self):
+        self.client.force_authenticate(self.superuser)
+        url = reverse("kolibri:core:facilityuser-list")
+        for body in (5, "ab", [5], [[1, 2]]):
+            with self.subTest(body=body):
+                response = self.client.post(url, body, format="json")
+                self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
