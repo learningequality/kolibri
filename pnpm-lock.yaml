@@ -1241,12 +1241,18 @@ importers:
 
   packages/eslint-plugin-kolibri:
     dependencies:
+      '@eslint-community/eslint-utils':
+        specifier: ^4.9.1
+        version: 4.9.1(eslint@9.39.4(jiti@2.6.1))
       eslint-plugin-vue:
         specifier: ^9.33.0
         version: 9.33.0(eslint@9.39.4(jiti@2.6.1))
       espree:
         specifier: ^11.2.0
         version: 11.2.0
+      intl-messageformat-parser:
+        specifier: 1.2.0
+        version: 1.2.0
       known-css-properties:
         specifier: ^0.37.0
         version: 0.37.0

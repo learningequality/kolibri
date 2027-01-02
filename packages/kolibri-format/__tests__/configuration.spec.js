@@ -149,10 +149,10 @@ describe('eslint.config.mjs', () => {
     TIMEOUT,
   );
 
-  it(
-    'enforces `kolibri/vue-no-theme-accessor-in-inline-styles`',
-    () => {
-      expect(configuredRule('kolibri/vue-no-theme-accessor-in-inline-styles')).toEqual([ERROR]);
+  it.each(['kolibri/vue-no-theme-accessor-in-inline-styles', 'kolibri/valid-message-syntax'])(
+    'enforces `%s`',
+    ruleId => {
+      expect(configuredRule(ruleId)).toEqual([ERROR]);
     },
     TIMEOUT,
   );
