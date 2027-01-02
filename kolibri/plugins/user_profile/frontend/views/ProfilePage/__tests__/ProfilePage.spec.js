@@ -1,6 +1,7 @@
+import ContentNodeResource from 'kolibri-common/apiResources/ContentNodeResource';
 import FacilityUserResource from 'kolibri-common/apiResources/FacilityUserResource';
 import { mount, RouterLinkStub, createLocalVue, enableAutoDestroy } from '@vue/test-utils';
-import { render, screen } from '@testing-library/vue';
+import { render, screen, waitFor, within } from '@testing-library/vue';
 import { nextTick, ref } from 'vue';
 import VueRouter from 'vue-router';
 import useKResponsiveWindow from 'kolibri-design-system/lib/composables/useKResponsiveWindow';
@@ -9,6 +10,7 @@ import { UserKinds } from 'kolibri/constants';
 import { coreStrings } from 'kolibri/uiText/commonCoreStrings';
 import { createTranslator } from 'kolibri/utils/i18n';
 import { PicturePasswordIconStyle } from 'kolibri-common/constants/Auth';
+import useLanguagePreference from 'kolibri-common/composables/useLanguagePreference';
 import ProfilePage, { pageTitleStrings } from '../index';
 import makeStore from '../../../__tests__/utils/makeStore';
 import useOnMyOwnSetup, {
@@ -24,11 +26,18 @@ jest.mock('kolibri/composables/useUser');
 jest.mock('kolibri/urls');
 jest.mock('kolibri-common/composables/useFacilities');
 jest.mock('kolibri-common/composables/useFacility');
+jest.mock('kolibri-plugin-data', () => ({
+  __esModule: true,
+  default: { baseLanguageLabels: [{ id: 'en', lang_name: 'English' }] },
+}));
 
-const { fullNameLabel$, profileLabel$ } = coreStrings;
+const { fullNameLabel$, languageLabel$, profileLabel$ } = coreStrings;
 const { changePasswordPrompt$ } = createTranslator(ProfilePage.name, ProfilePage.$trs);
 
 jest.spyOn(FacilityUserResource, 'retrieve').mockResolvedValue({});
+jest.spyOn(ContentNodeResource, 'list').mockResolvedValue({
+  labels: { base_languages: [{ id: 'sw', lang_name: 'Kiswahili' }] },
+});
 
 const localVue = createLocalVue();
 localVue.use(VueRouter);
@@ -221,4 +230,26 @@ describe('rendered page', () => {
       expect(screen.getByText(changePasswordPrompt$())).toBeVisible();
     },
   );
+
+  describe('Language row', () => {
+    function languageCell() {
+      const row = screen
+        .getAllByRole('row')
+        .find(tr => within(tr).queryByRole('columnheader', { name: languageLabel$() }));
+      return within(row).getByRole('cell');
+    }
+
+    it('names the preferred languages, including one the library lacks', async () => {
+      useLanguagePreference().storeLanguagePreference('sw,en');
+      await renderProfile();
+      await waitFor(() => expect(languageCell()).toHaveTextContent(/^English, Kiswahili$/));
+    });
+
+    it('shows the empty-value placeholder when all languages are preferred', async () => {
+      useLanguagePreference().storeLanguagePreference('');
+      await renderProfile();
+      await new Promise(resolve => setTimeout(resolve));
+      expect(within(languageCell()).getByTestId('language-empty')).toBeInTheDocument();
+    });
+  });
 });

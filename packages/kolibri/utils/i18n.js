@@ -306,14 +306,27 @@ export function localeCompare(str1, str2, locale, options) {
   }
 }
 
-// Wrapper to Intl.ListFormat
-export function formatList(array) {
+/**
+ * Wrapper to Intl.ListFormat's formatToParts
+ * @param {string[]} array - Strings to join into a list
+ * @returns {{type: ('element'|'literal'), value: string}[]} The strings, as 'element' parts in
+ * their given order, and the separators between them, as 'literal' parts.
+ */
+export function formatListToParts(array) {
   if (Intl.ListFormat) {
     const formatter = new Intl.ListFormat(currentLanguage, { style: 'short', type: 'unit' });
-    return formatter.format(array);
-  } else {
-    return array.join(', ');
+    return formatter.formatToParts(array);
   }
+  return array.flatMap((value, index) => [
+    ...(index ? [{ type: 'literal', value: ', ' }] : []),
+    { type: 'element', value },
+  ]);
+}
+
+export function formatList(array) {
+  return formatListToParts(array)
+    .map(({ value }) => value)
+    .join('');
 }
 
 /**
