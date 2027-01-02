@@ -1,6 +1,5 @@
 import datetime
 import uuid
-from random import randint
 from typing import ClassVar
 
 from django.utils import timezone
@@ -14,7 +13,7 @@ from kolibri.core.content.models import AssessmentMetaData
 from kolibri.core.content.models import ContentNode
 from kolibri.core.logger.models import AttemptLog
 from kolibri.core.logger.models import MasteryLog
-from kolibri.core.logger.viewsets.progress_tracking import MIN_INTEGER
+from kolibri.core.logger.utils.mastery_level import random_mastery_level
 
 from .factory_logger import ContentSessionLogFactory
 from .factory_logger import ContentSummaryLogFactory
@@ -125,7 +124,7 @@ class EvaluationMixin:
             user=user,
             summarylog=cls.summary_logs[user_index][(user_index + 1) % 2],
             start_timestamp=try_start,
-            mastery_level=randint(MIN_INTEGER, -1),
+            mastery_level=random_mastery_level(),
         )
 
         start_offset = datetime.timedelta(minutes=5)
@@ -167,7 +166,7 @@ class EvaluationMixin:
             completion_timestamp=end_timestamp,
             complete=True,
             mastery_level=(
-                randint(MIN_INTEGER, -1) if mastery_level is None else mastery_level
+                random_mastery_level() if mastery_level is None else mastery_level
             ),
             time_spent=duration * 60,
         )

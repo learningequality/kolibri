@@ -1,10 +1,10 @@
-import hashlib
 import logging
+from collections import Counter
 from datetime import timedelta
 from itertools import groupby
 from math import ceil
-from random import randint
 
+from django.core.exceptions import ImproperlyConfigured
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models import Case
@@ -18,7 +18,6 @@ from django.http import Http404
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_protect
 from le_utils.constants import content_kinds
-from le_utils.constants import exercises
 from rest_framework import serializers
 from rest_framework import viewsets
 from rest_framework.exceptions import ValidationError
@@ -26,13 +25,8 @@ from rest_framework.response import Response
 from rest_framework.serializers import Serializer
 
 from kolibri.core.auth.models import dataset_cache
-from kolibri.core.courses.models import CourseSession
-from kolibri.core.courses.models import UnitTestAssignment
-from kolibri.core.exams.models import Exam
-from kolibri.core.lessons.models import Lesson
 from kolibri.core.logger.constants import interaction_types
-from kolibri.core.logger.constants.exercise_attempts import MAPPING
-from kolibri.core.logger.utils.pre_post_test import get_synthetic_content_id
+from kolibri.core.logger.hooks import SessionTypeHook
 from kolibri.core.notifications.api import create_summarylog
 from kolibri.core.notifications.api import finish_lesson_resource
 from kolibri.core.notifications.api import parse_attemptslog
@@ -42,6 +36,7 @@ from kolibri.core.notifications.api import quiz_completed_notification
 from kolibri.core.notifications.api import quiz_started_notification
 from kolibri.core.notifications.api import start_lesson_resource
 from kolibri.core.notifications.tasks import wrap_to_save_queue
+from kolibri.core.serializers import HexOnlyUUIDField
 from kolibri.utils.time_utils import local_now
 
 from ..models import AttemptLog
@@ -52,125 +47,70 @@ from ..models import MasteryLog
 logger = logging.getLogger(__name__)
 
 
-class HexStringUUIDField(serializers.UUIDField):
-    def __init__(self, **kwargs):
-        self.uuid_format = "hex"
-        super().__init__(**kwargs)
-
-    def to_internal_value(self, data):
-        return super().to_internal_value(data).hex
-
-
-class MasteryModelSerializer(serializers.Serializer):
-    type = serializers.ChoiceField(
-        choices=[
-            choice
-            for choice in exercises.MASTERY_MODELS
-            if choice[0] != exercises.PRE_POST_TEST
-        ]
-    )
-    m = serializers.IntegerField(required=False)
-    n = serializers.IntegerField(required=False)
-
-
 class StartSessionSerializer(serializers.Serializer):
-    lesson_id = HexStringUUIDField(required=False)
-    node_id = HexStringUUIDField(required=False)
-    content_id = HexStringUUIDField(required=False)
-    channel_id = HexStringUUIDField(required=False)
-    kind = serializers.ChoiceField(choices=content_kinds.choices, required=False)
-    mastery_model = MasteryModelSerializer(required=False)
-    course_session_id = HexStringUUIDField(required=False)
-    # Do this as a special way of handling our coach generated quizzes
-    quiz_id = HexStringUUIDField(required=False)
-    # Pre/post test fields
-    unit_id = HexStringUUIDField(required=False)
-    test_type = serializers.ChoiceField(
-        choices=[("pre", "Pre"), ("post", "Post")], required=False
-    )
-    # A flag to indicate whether to start the session over again
-    repeat = serializers.BooleanField(required=False, default=False)
+    session_type = serializers.CharField()
+
+    def validate_session_type(self, name):
+        session_type = SessionTypeHook.for_name(name)
+        if session_type is None:
+            raise ValidationError(f'"{name}" is not a valid session_type')
+        return session_type
 
     def validate(self, data):
-        self._validate_required_fields(data)
-        self._validate_context_exclusivity(data)
-        self._validate_node_id_fields(data)
-        self._validate_unit_id_fields(data)
-        return data
+        session_type = data["session_type"]
+        type_serializer = self._get_hook_serializer(session_type)
+        context_serializers = [
+            self._get_hook_serializer(hook) for hook in session_type.contexts
+        ]
+        self._validate_field_names(type_serializer, *context_serializers)
 
-    def _validate_required_fields(self, data):
-        if "node_id" not in data and "quiz_id" not in data and "unit_id" not in data:
-            raise ValidationError("One of node_id, quiz_id, or unit_id is required")
+        requested_contexts = [
+            serializer
+            for serializer in context_serializers
+            if not serializer.fields.keys().isdisjoint(self.initial_data)
+        ]
+        if len(requested_contexts) > 1:
+            raise ValidationError("A session can only be opened from one context")
 
-    def _validate_context_exclusivity(self, data):
-        if "quiz_id" in data and ("lesson_id" in data or "node_id" in data):
-            raise ValidationError("quiz_id must not be mixed with other context")
-        if "quiz_id" in data and data["repeat"]:
-            raise ValidationError(
-                {"repeat": "repeat must not be combined with quiz_id"}
-            )
-        if "course_session_id" in data and "lesson_id" in data:
-            raise ValidationError(
-                "The course_session_id and lesson_id are mutually exclusive identifiers"
-            )
-        if "unit_id" in data and ("node_id" in data or "quiz_id" in data):
-            raise ValidationError(
-                "unit_id must not be combined with node_id or quiz_id"
-            )
-
-    def _validate_node_id_fields(self, data):
-        if "node_id" not in data:
-            return
+        context = {"session_type": session_type.name}
+        fields = {}
         errors = {}
-        if "kind" not in data:
-            errors["kind"] = ValidationError("kind is required for any node_id")
-        else:
-            self._validate_mastery_model(data, errors)
-        if "content_id" not in data:
-            errors["content_id"] = ValidationError(
-                "content_id is required for any node_id"
-            )
-        if "channel_id" not in data:
-            errors["channel_id"] = ValidationError(
-                "channel_id is required for any node_id"
-            )
+        for serializer in (type_serializer, *requested_contexts):
+            if serializer.is_valid():
+                fields.update(serializer.validated_data)
+                context.update(
+                    {
+                        field: serializer.validated_data[field]
+                        for field in serializer.stored_fields
+                        if field in serializer.validated_data
+                    }
+                )
+            else:
+                errors.update(serializer.errors)
         if errors:
             raise ValidationError(errors)
+        return {"session_type": session_type, "fields": fields, "context": context}
 
-    def _validate_mastery_model(self, data, errors):
-        is_exercise = data["kind"] == content_kinds.EXERCISE
-        has_mastery_model = "mastery_model" in data
-        if is_exercise and not has_mastery_model:
-            errors["mastery_model"] = ValidationError(
-                "mastery model must be specified for exercise kinds"
-            )
-        elif not is_exercise and has_mastery_model:
-            errors["mastery_model"] = ValidationError(
-                "mastery model must not be specified for non-exercise kinds"
-            )
+    def _get_hook_serializer(self, hook):
+        return hook.serializer_class(data=self.initial_data, context=self.context)
 
-    def _validate_unit_id_fields(self, data):
-        if "unit_id" not in data:
-            return
-        errors = {}
-        if "test_type" not in data:
-            errors["test_type"] = ValidationError(
-                "test_type is required when unit_id is provided"
+    def _validate_field_names(self, *serializers):
+        counts = Counter(["session_type", "mastery_level"])
+        for serializer in serializers:
+            counts.update(serializer.fields.keys())
+        clashes = [name for name, count in counts.items() if count > 1]
+        if clashes:
+            raise ImproperlyConfigured(
+                f"Session hooks use the same field names: {', '.join(clashes)}"
             )
-        if "course_session_id" not in data:
-            errors["course_session_id"] = ValidationError(
-                "course_session_id is required when unit_id is provided"
-            )
-        if data["repeat"]:
-            errors["repeat"] = ValidationError(
-                "repeat must not be combined with unit_id"
-            )
-        if errors:
-            raise ValidationError(errors)
+        allowed = counts.keys() - {"mastery_level"}
+        unrecognised = [name for name in self.initial_data if name not in allowed]
+        if unrecognised:
+            raise ValidationError(dict.fromkeys(unrecognised, "Unrecognised field"))
 
 
 class InteractionSerializer(serializers.Serializer):
-    id = HexStringUUIDField(required=False)
+    id = HexOnlyUUIDField(required=False)
     item = serializers.CharField()
     correct = serializers.FloatField(min_value=0, max_value=1)
     complete = serializers.BooleanField(required=False, default=False)
@@ -205,10 +145,6 @@ class UpdateSessionSerializer(serializers.Serializer):
         return data
 
 
-# The lowest integer that can be encoded
-# in a Django IntegerField across all backends
-MIN_INTEGER = -2147483648
-
 attemptlog_fields = [
     "id",
     "correct",
@@ -219,86 +155,6 @@ attemptlog_fields = [
     "answer",
     "time_spent",
 ]
-
-
-class LogContext:
-    """
-    Object used to provide a limited dict like interface for encoding the
-    context that can be stored in the sessionlog, and which is then
-    returned to the frontend as part of the initialization of a content
-    session.
-    node_id - represents a specific ContentNode in a topic tree, while the
-    content_id for that node is recorded directly on the sessionlog.
-    quiz_id - represents the id of the Exam Model object that this session
-    is regarding (if any).
-    lesson_id - represents the id of the lesson this node_id is being engaged
-    with from within (if any).
-    mastery_level - represents the current 'try' at an assessment, whether an exercise
-    a practice quiz or a coach assigned quiz. Different mastery_level values
-    indicate a different try at the assessment.
-    course_session_id - represents the id of the CourseSession model object that this
-    session is regarding (if any).
-    unit_id - represents the id of the unit ContentNode for pre/post test sessions.
-    test_type - represents whether a pre/post test session is the pre or the post test.
-    This is used to encode the values that are sent when initializing a session
-    (see its use in the _get_context method below)
-    and then also used to hold the values from an existing sessionlog when
-    updating a session (see _update_session method).
-    """
-
-    __slots__ = (
-        "course_session_id",
-        "lesson_id",
-        "mastery_level",
-        "node_id",
-        "quiz_id",
-        "test_type",
-        "unit_id",
-    )
-
-    def __init__(self, **kwargs):
-        for key, value in kwargs.items():
-            self[key] = value
-
-    def __setitem__(self, key, value):
-        if key not in self.__slots__:
-            return
-        setattr(self, key, value)
-
-    def __getitem__(self, key):
-        if key not in self.__slots__:
-            return None
-        return getattr(self, key, None)
-
-    def __contains__(self, key):
-        return key in self.__slots__ and hasattr(self, key)
-
-    def to_dict(self):
-        """
-        Provide a dictionary of the keys stored in the context object.
-        Used to serialize for inclusion in an API Response.
-        """
-        output = {}
-        for slot in self.__slots__:
-            if hasattr(self, slot):
-                output[slot] = getattr(self, slot)
-        return output
-
-
-def _is_finished_coach_quiz(masterylog):
-    criterion = masterylog.mastery_criterion
-    return (
-        masterylog.complete
-        and criterion.get("type") == exercises.QUIZ
-        and criterion.get("coach_assigned")
-    )
-
-
-def _is_finished_pre_post_test(masterylog):
-    return (
-        masterylog.complete
-        and masterylog.mastery_criterion.get("type") == exercises.PRE_POST_TEST
-    )
 
 
 @method_decorator(csrf_protect, name="dispatch")
@@ -323,126 +179,18 @@ class ProgressTrackingViewSet(viewsets.GenericViewSet):
         )
         dataset_cache.set(key, user.dataset_id)
 
-    def _check_quiz_permissions(self, user, quiz_id):
-        if user.is_anonymous:
-            raise PermissionDenied("Cannot access a quiz if not logged in")
-        if not Exam.objects.filter(
-            active=True,
-            archive=False,
-            assignments__collection_id__in=user.memberships.all().values(
-                "collection_id"
-            ),
-            id=quiz_id,
-        ).exists():
-            raise PermissionDenied("User does not have access to this quiz_id")
+    def _check_session_permissions(self, session_type, sessionlog):
+        self.permission_classes = session_type.permission_classes
+        self.check_permissions(self.request)
+        self.check_object_permissions(self.request, sessionlog)
 
-    def _check_lesson_permissions(self, user, lesson_id):
-        if user.is_anonymous:
-            raise PermissionDenied("Cannot access a lesson if not logged in")
-        if not Lesson.objects.filter(
-            lesson_assignments__collection_id__in=user.memberships.all().values(
-                "collection_id"
-            ),
-            id=lesson_id,
-        ).exists():
-            raise ValidationError("Invalid lesson_id")
-
-    def _check_course_session_permissions(self, user, course_session_id):
-        if user.is_anonymous:
-            raise PermissionDenied("Cannot access a course if not logged in")
-        if not CourseSession.objects.filter(
-            assignments__collection_id__in=user.memberships.all().values(
-                "collection_id"
-            ),
-            id=course_session_id,
-        ).exists():
-            raise ValidationError("Invalid course_session_id")
-
-    def _check_unit_test_permissions(self, user, course_session_id, unit_id, test_type):
-        if user.is_anonymous:
-            raise PermissionDenied("Cannot access a course if not logged in")
-        user_collection_ids = user.memberships.all().values("collection_id")
-        if not UnitTestAssignment.objects.filter(
-            course_session_id=course_session_id,
-            course_session__assignments__collection_id__in=user_collection_ids,
-            unit_contentnode_id=unit_id,
-            test_type=test_type,
-            closed=False,
-            collection_id__in=user_collection_ids,
-        ).exists():
-            raise PermissionDenied("User does not have access to this test")
-
-    def _check_node_content_id(self, user, content_id):
-        if user.is_anonymous:
-            return
-        if Exam.objects.filter(id=content_id).exists():
-            raise PermissionDenied("content_id must not identify a quiz")
-
-    def _get_context(self, user, validated_data):
-        node_id = validated_data.get("node_id")
-        quiz_id = validated_data.get("quiz_id")
-        lesson_id = validated_data.get("lesson_id")
-        course_session_id = validated_data.get("course_session_id")
-
-        context = LogContext()
-
-        if node_id is not None:
-            mastery_model = validated_data.get("mastery_model")
-            content_id = validated_data.get("content_id")
-            channel_id = validated_data.get("channel_id")
-            kind = validated_data.get("kind")
-            self._check_node_content_id(user, content_id)
-            context["node_id"] = node_id
-            if lesson_id:
-                self._check_lesson_permissions(user, lesson_id)
-                context["lesson_id"] = lesson_id
-            if course_session_id:
-                self._check_course_session_permissions(user, course_session_id)
-                context["course_session_id"] = course_session_id
-        elif quiz_id is not None:
-            self._check_quiz_permissions(user, quiz_id)
-            mastery_model = {"type": exercises.QUIZ, "coach_assigned": True}
-            content_id = quiz_id
-            channel_id = None
-            kind = content_kinds.QUIZ
-            context["quiz_id"] = quiz_id
-        else:
-            # Pre/post test branch — unit_id is guaranteed present by validation
-            unit_id = validated_data["unit_id"]
-            test_type = validated_data["test_type"]
-            self._check_unit_test_permissions(
-                user, course_session_id, unit_id, test_type
-            )
-
-            # Deterministic hash for A/B split: same user always gets the same version
-            # per unit, but pre and post tests get opposite versions so learners don't
-            # see the same questions on both. Last hex digit parity drives the split.
-            # See PR #14316 (issue #14133) for the pre/post test design rationale.
-            raw = f"{user.id}:{course_session_id}:{unit_id}"
-            deterministic_hash = hashlib.md5(raw.encode()).hexdigest()
-
-            # A/B version: last hex digit even -> pre=A/post=B; odd -> reverse
-            last_digit = int(deterministic_hash[-1], 16)
-            if last_digit % 2 == 0:
-                version = "A" if test_type == "pre" else "B"
-            else:
-                version = "B" if test_type == "pre" else "A"
-
-            mastery_model = {
-                "type": exercises.PRE_POST_TEST,
-                "version": version,
-                "test_type": test_type,
-            }
-
-            # Synthetic content_id: shared across all learners for this test instance.
-            content_id = get_synthetic_content_id(course_session_id, unit_id, test_type)
-            channel_id = None
-            kind = content_kinds.QUIZ
-
-            context["unit_id"] = unit_id
-            context["test_type"] = test_type
-            context["course_session_id"] = course_session_id
-        return content_id, channel_id, kind, mastery_model, context
+    def _check_content_id_not_reserved(self, session_type, content_id):
+        if any(
+            other.reserves_content_id(content_id)
+            for other in SessionTypeHook.registered_hooks
+            if other is not session_type
+        ):
+            raise PermissionDenied("content_id is reserved by another session type")
 
     def _get_or_create_summarylog(
         self,
@@ -453,6 +201,7 @@ class ProgressTrackingViewSet(viewsets.GenericViewSet):
         mastery_model,
         start_timestamp,
         repeat,
+        session_type,
         context,
     ):
         if not user:
@@ -509,6 +258,7 @@ class ProgressTrackingViewSet(viewsets.GenericViewSet):
                 user,
                 start_timestamp,
                 repeat,
+                session_type,
                 context,
             )
             output.update(assessment_output)
@@ -519,17 +269,18 @@ class ProgressTrackingViewSet(viewsets.GenericViewSet):
         """
         Make a POST request to start a content session.
 
-        Requires one of either:
-        - node_id: the pk of the resource
-        - quiz_id: the pk of the quiz (Exam) object
+        Requires:
+        - session_type: the name of a registered session type, such as resource or coach_quiz
+        - the required fields of that session type, such as the node_id of a resource
 
         Optional parameters:
-        - repeat: whether to reset previous progress on this content to zero and start fresh
-        - lesson_id: if this is being engaged within a lesson
+        - any other fields of that session type
+        - the fields of one context that session type accepts, such as the lesson_id of a lesson
 
         Returns object with properties:
         - session_id: id of the session object that was created by this call
-        - context: contains node_id, quiz_id, lesson_id, and mastery_level as appropriate
+        - context: contains session_type, the values stored for the session type and context, and
+                   mastery_level as appropriate
         - progress: any previous progress on this content resource
         - time_spent: any previous time spent on this content resource
         - extra_fields: any previously recorded additional data stored for this resource
@@ -545,45 +296,45 @@ class ProgressTrackingViewSet(viewsets.GenericViewSet):
         )
         serializer.is_valid(raise_exception=True)
         start_timestamp = local_now()
-        repeat = serializer.validated_data["repeat"]
+        session_type = serializer.validated_data["session_type"]
+        fields = serializer.validated_data["fields"]
+        context = serializer.validated_data["context"]
 
-        content_id, channel_id, kind, mastery_model, context = self._get_context(
-            request.user, serializer.validated_data
+        user = None if request.user.is_anonymous else request.user
+        # Must ensure there is no user here to maintain user privacy for logging.
+        visitor_id = (
+            request.COOKIES.get("visitor_id")
+            if hasattr(request, "COOKIES") and not user
+            else None
         )
+        sessionlog = ContentSessionLog(
+            start_timestamp=start_timestamp,
+            end_timestamp=start_timestamp,
+            user=user,
+            visitor_id=visitor_id,
+            extra_fields={"context": context},
+            **session_type.get_log_fields(fields),
+        )
+        self._check_session_permissions(session_type, sessionlog)
+        if user:
+            self._check_content_id_not_reserved(session_type, sessionlog.content_id)
 
         with transaction.atomic(), dataset_cache:
-            user = None if request.user.is_anonymous else request.user
-
             self._precache_dataset_id(user)
 
             output = self._get_or_create_summarylog(
                 user,
-                content_id,
-                channel_id,
-                kind,
-                mastery_model,
+                sessionlog.content_id,
+                sessionlog.channel_id,
+                sessionlog.kind,
+                session_type.get_mastery_criterion(request.user, fields),
                 start_timestamp,
-                repeat,
+                session_type.starts_over(fields),
+                session_type,
                 context,
             )
-
-            # Must ensure there is no user here to maintain user privacy for logging.
-            visitor_id = (
-                request.COOKIES.get("visitor_id")
-                if hasattr(request, "COOKIES") and not user
-                else None
-            )
-            sessionlog = ContentSessionLog.objects.create(
-                content_id=content_id,
-                channel_id=channel_id,
-                start_timestamp=start_timestamp,
-                end_timestamp=start_timestamp,
-                user=user,
-                kind=kind,
-                visitor_id=visitor_id,
-                extra_fields={"context": context.to_dict()},
-            )
-            output.update({"session_id": sessionlog.id, "context": context.to_dict()})
+            sessionlog.save(force_insert=True)
+            output.update({"session_id": sessionlog.id, "context": context})
         return Response(output)
 
     def _process_created_notification(self, summarylog, context):
@@ -626,26 +377,16 @@ class ProgressTrackingViewSet(viewsets.GenericViewSet):
         repeat,
         mastery_model,
         start_timestamp,
+        session_type,
         context,
     ):
-        is_quiz = mastery_model["type"] in (exercises.QUIZ, exercises.PRE_POST_TEST)
-        masterylogs = MasteryLog.objects.filter(
-            summarylog=summarylog,
-            user=user,
+        masterylogs = session_type.filter_masterylogs(
+            MasteryLog.objects.filter(
+                summarylog=summarylog,
+                user=user,
+            ),
+            mastery_model,
         )
-
-        # Just in case there is an exercise that might have the same content_id
-        # and hence the same SummaryLog as a practice quiz, we filter masterylogs
-        # here by whether they have a negative mastery_level or not, depending
-        # on whether this is a quiz or an exercise.
-        if is_quiz:
-            masterylogs = masterylogs.filter(mastery_level__lt=0)
-        else:
-            masterylogs = masterylogs.filter(mastery_level__gt=0)
-        if mastery_model["type"] == exercises.PRE_POST_TEST:
-            masterylogs = masterylogs.pre_post_tests()
-        else:
-            masterylogs = masterylogs.exclude_pre_post_tests()
         # complete ascending (False < True) puts incomplete logs first, so we
         # resume an in-progress attempt before a completed one. Within each
         # group, most recent timestamp wins. Previously ordered by "-complete"
@@ -661,31 +402,7 @@ class ProgressTrackingViewSet(viewsets.GenericViewSet):
             # identifier being created. So if the same user engages with the same assessment on different
             # devices, when the data synchronizes, if the mastery_level is the same, this data will be
             # unified under a single try.
-            if is_quiz:
-                # To prevent coach assigned quiz mastery logs from propagating to older
-                # Kolibri versions, we use negative mastery levels for these.
-                # Also, to prevent collisions between mastery logs for practice quizzes
-                # and mastery logs for exercises with the same content_id we also
-                # use negative mastery levels for practice quizzes.
-                # In older versions of Kolibri the mastery_level is validated to be
-                # between 1 and 10 - so these values will fail validation and hence will
-                # not be deserialized from the morango store.
-                # We choose a random integer across the range of acceptable values,
-                # in order to prevent collisions across multiple devices when users
-                # start different tries of the same coach assigned quiz.
-                # With a length of 9 digits for the decimal number, we would need approximately
-                # 45 tries to have a 1 in a million chance of a collision.
-                # Numbers derived using the formula for the generalized birthday problem:
-                # https://en.wikipedia.org/wiki/Birthday_problem#The_generalized_birthday_problem
-                # n=sqrt(2*d*ln(1/(1-p))
-                # where d is the number of combinations of d digits, p is the probability
-                # So for 9 digits, d = 10^9
-                # p = 0.000001 for one in a million
-                mastery_level = randint(MIN_INTEGER, -1)
-            else:
-                mastery_level = (
-                    masterylog.mastery_level + 1 if masterylog is not None else 1
-                )
+            mastery_level = session_type.get_mastery_level(mastery_model, masterylog)
 
             masterylog = MasteryLog.objects.create(
                 summarylog=summarylog,
@@ -696,12 +413,22 @@ class ProgressTrackingViewSet(viewsets.GenericViewSet):
                 mastery_level=mastery_level,
             )
             self._process_masterylog_created_notification(masterylog, context)
-        elif _is_finished_coach_quiz(masterylog):
-            raise PermissionDenied("Cannot update a finished coach assigned quiz")
+        elif any(
+            other.refuses_resume(masterylog)
+            for other in SessionTypeHook.registered_hooks
+        ):
+            raise PermissionDenied("Cannot resume a finished assessment")
         return masterylog
 
     def _start_assessment_session(
-        self, mastery_model, summarylog, user, start_timestamp, repeat, context
+        self,
+        mastery_model,
+        summarylog,
+        user,
+        start_timestamp,
+        repeat,
+        session_type,
+        context,
     ):
         masterylog = self._get_or_create_masterylog(
             user,
@@ -709,24 +436,14 @@ class ProgressTrackingViewSet(viewsets.GenericViewSet):
             repeat,
             mastery_model,
             start_timestamp,
+            session_type,
             context,
         )
 
         mastery_criterion = masterylog.mastery_criterion
-        exercise_type = mastery_criterion.get("type")
-        attemptlogs = masterylog.attemptlogs.values(*attemptlog_fields).order_by(
-            "-start_timestamp"
+        attemptlogs = session_type.get_past_attempts(
+            masterylog.attemptlogs.values(*attemptlog_fields), mastery_criterion
         )
-
-        # get the first x logs depending on the exercise type
-        if exercise_type == exercises.M_OF_N:
-            attemptlogs = attemptlogs[: mastery_criterion["n"]]
-        elif exercise_type in MAPPING:
-            attemptlogs = attemptlogs[: MAPPING[exercise_type]]
-        elif exercise_type in (exercises.QUIZ, exercises.PRE_POST_TEST):
-            attemptlogs = attemptlogs.order_by()
-        else:
-            attemptlogs = attemptlogs[:10]
 
         return {
             "mastery_criterion": mastery_criterion,
@@ -768,7 +485,7 @@ class ProgressTrackingViewSet(viewsets.GenericViewSet):
     def _update_and_return_mastery_log_id(
         self, user, complete, time_spent_delta, summarylog_id, end_timestamp, context
     ):
-        if not user.is_anonymous and context["mastery_level"] is not None:
+        if not user.is_anonymous and context.get("mastery_level") is not None:
             try:
                 masterylog = MasteryLog.objects.get(
                     user=user,
@@ -789,12 +506,11 @@ class ProgressTrackingViewSet(viewsets.GenericViewSet):
                         "completion_timestamp",
                     )
                     self._process_masterylog_completed_notification(masterylog, context)
-                elif _is_finished_coach_quiz(masterylog) or _is_finished_pre_post_test(
-                    masterylog
+                elif any(
+                    session_type.refuses_update(masterylog)
+                    for session_type in SessionTypeHook.registered_hooks
                 ):
-                    raise PermissionDenied(
-                        "Cannot update a finished coach assigned quiz or test"
-                    )
+                    raise PermissionDenied("Cannot update a finished assessment")
                 if update_fields:
                     if end_timestamp:
                         masterylog.end_timestamp = end_timestamp
@@ -946,8 +662,8 @@ class ProgressTrackingViewSet(viewsets.GenericViewSet):
             wrap_to_save_queue(
                 parse_attemptslog,
                 attemptlog,
-                getattr(context, "node_id", None),
-                course_session_id=getattr(context, "course_session_id", None),
+                context.get("node_id"),
+                course_session_id=context.get("course_session_id"),
             )
         if created and "quiz_id" in context:
             wrap_to_save_queue(
@@ -1027,18 +743,11 @@ class ProgressTrackingViewSet(viewsets.GenericViewSet):
     def _update_session(self, session_id, user, end_timestamp, validated_data):
         sessionlog = self._get_session_log(session_id, user)
 
-        context = LogContext(**sessionlog.extra_fields.get("context", {}))
-
-        if "quiz_id" in context:
-            self._check_quiz_permissions(user, context["quiz_id"])
-
-        if "unit_id" in context:
-            self._check_unit_test_permissions(
-                user,
-                context["course_session_id"],
-                context["unit_id"],
-                context["test_type"],
-            )
+        context = sessionlog.extra_fields.get("context", {})
+        session_type = SessionTypeHook.for_name(context.get("session_type"))
+        if session_type is None:
+            raise ValidationError("This session has no registered session_type")
+        self._check_session_permissions(session_type, sessionlog)
 
         update_fields = self._update_content_log(
             sessionlog, end_timestamp, validated_data

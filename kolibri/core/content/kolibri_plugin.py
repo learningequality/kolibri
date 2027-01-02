@@ -1,11 +1,14 @@
 import logging
 from typing import ClassVar
 
+from le_utils.constants import exercises
 from morango.sync.operations import LocalOperation
 
 from kolibri.core.auth.hooks import FacilityDataSyncHook
 from kolibri.core.auth.sync_event_hook_utils import get_dataset_id
 from kolibri.core.auth.sync_operations import KolibriSyncOperationMixin
+from kolibri.core.content.hooks import ResourceContextHook
+from kolibri.core.content.progress_tracking import ResourceSessionSerializer
 from kolibri.core.content.tasks import enqueue_automatic_resource_import_if_needed
 from kolibri.core.content.utils.content_request import incomplete_downloads_queryset
 from kolibri.core.content.utils.content_request import process_metadata_import
@@ -16,6 +19,9 @@ from kolibri.core.device.models import DeviceStatus
 from kolibri.core.device.models import LearnerDeviceStatus
 from kolibri.core.device.utils import get_device_setting
 from kolibri.core.discovery.hooks import NetworkLocationDiscoveryHook
+from kolibri.core.logger.constants.exercise_attempts import MAPPING
+from kolibri.core.logger.hooks import SessionTypeHook
+from kolibri.core.logger.utils.mastery_level import random_mastery_level
 from kolibri.plugins.hooks import register_hook
 
 logger = logging.getLogger(__name__)
@@ -105,3 +111,54 @@ class NetworkDiscoveryForAutomaticResourceImportHook(NetworkLocationDiscoveryHoo
             enqueue_automatic_resource_import_if_needed(
                 instance_id=network_location.instance_id
             )
+
+
+@register_hook
+class ResourceSessionType(SessionTypeHook):
+    name = "resource"
+    context_hook = ResourceContextHook
+    serializer_class = ResourceSessionSerializer
+    permission_classes = ()
+
+    def get_log_fields(self, validated_data):
+        return {
+            "content_id": validated_data["content_id"],
+            "channel_id": validated_data["channel_id"],
+            "kind": validated_data["kind"],
+        }
+
+    def starts_over(self, validated_data):
+        return validated_data["repeat"]
+
+    def get_mastery_criterion(self, user, validated_data):
+        return validated_data.get("mastery_model")
+
+    def filter_masterylogs(self, masterylogs, mastery_criterion):
+        # Just in case there is an exercise that might have the same content_id
+        # and hence the same SummaryLog as a practice quiz, we filter masterylogs
+        # here by whether they have a negative mastery_level or not, depending
+        # on whether this is a quiz or an exercise.
+        if mastery_criterion["type"] == exercises.QUIZ:
+            masterylogs = masterylogs.filter(mastery_level__lt=0)
+        else:
+            masterylogs = masterylogs.filter(mastery_level__gt=0)
+        return masterylogs.exclude_pre_post_tests()
+
+    def get_mastery_level(self, mastery_criterion, previous_masterylog):
+        if mastery_criterion["type"] == exercises.QUIZ:
+            return random_mastery_level()
+        return (
+            previous_masterylog.mastery_level + 1
+            if previous_masterylog is not None
+            else 1
+        )
+
+    def get_past_attempts(self, attemptlogs, mastery_criterion):
+        # get the first x logs depending on the exercise type
+        exercise_type = mastery_criterion.get("type")
+        if exercise_type == exercises.QUIZ:
+            return attemptlogs
+        attemptlogs = attemptlogs.order_by("-start_timestamp")
+        if exercise_type == exercises.M_OF_N:
+            return attemptlogs[: mastery_criterion["n"]]
+        return attemptlogs[: MAPPING.get(exercise_type, 10)]

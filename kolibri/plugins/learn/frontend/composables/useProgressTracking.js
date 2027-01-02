@@ -170,9 +170,9 @@ export default function useProgressTracking() {
   }
 
   const SessionStrategyType = {
-    QUIZ: 'quiz',
-    NODE: 'node',
-    COURSE_TEST: 'course_test',
+    QUIZ: 'coach_quiz',
+    NODE: 'resource',
+    COURSE_TEST: 'pre_post_test',
   };
 
   // Each strategy encapsulates one session type's rules
@@ -352,7 +352,7 @@ export default function useProgressTracking() {
       return;
     }
 
-    const data = strategy.buildData(params);
+    const data = { session_type: strategyType, ...strategy.buildData(params) };
 
     if (repeat) {
       data.repeat = repeat;

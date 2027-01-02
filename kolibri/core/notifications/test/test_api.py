@@ -2676,6 +2676,7 @@ class CourseSessionSyncNotificationsTestCase(APITestCase):
 
     def _track_progress(self, node, *updates, repeat=False, **context):
         data = {
+            "session_type": "resource",
             "node_id": node.id,
             "content_id": node.content_id,
             "channel_id": self.channel_id,

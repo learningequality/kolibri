@@ -378,10 +378,8 @@
           })
           .catch(error => {
             if (
-              error.response &&
-              error.response.status === 400 &&
-              error.response.data &&
-              error.response.data.includes('Invalid lesson_id')
+              error.response?.status === 400 &&
+              error.response.data?.some?.(({ metadata }) => metadata?.field === 'lesson_id')
             ) {
               this.$router.replace({ ...this.$route, query: null });
               return this.initContentSession({

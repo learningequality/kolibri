@@ -189,6 +189,7 @@ describe('useProgressTracking composable', () => {
       });
       await initContentSession({ node, lessonId: lesson_id });
       expect(client.mock.calls[0][0].data).toEqual({
+        session_type: 'resource',
         node_id: node.id,
         kind: node.kind,
         content_id: node.content_id,
@@ -203,7 +204,10 @@ describe('useProgressTracking composable', () => {
         context: { node_id, quiz_id },
       });
       await initContentSession({ node: null, quizId: quiz_id });
-      expect(client.mock.calls[0][0].data).toEqual({ quiz_id: quiz_id });
+      expect(client.mock.calls[0][0].data).toEqual({
+        session_type: 'coach_quiz',
+        quiz_id: quiz_id,
+      });
     });
     it('should set the logging state with the return data from the client', async () => {
       const {
@@ -442,6 +446,7 @@ describe('useProgressTracking composable', () => {
       });
       await initContentSession({ node, courseSessionId: course_session_id });
       expect(client.mock.calls[0][0].data).toEqual({
+        session_type: 'resource',
         node_id: node.id,
         kind: node.kind,
         content_id: node.content_id,
@@ -533,6 +538,7 @@ describe('useProgressTracking composable', () => {
         courseSessionId: course_session_id,
       });
       expect(client.mock.calls[0][0].data).toEqual({
+        session_type: 'pre_post_test',
         course_session_id: course_session_id,
         unit_id: unit_id,
         test_type: test_type,

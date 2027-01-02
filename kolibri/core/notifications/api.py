@@ -1084,7 +1084,7 @@ def _get_assigned_course_resource(
 def _get_assigned_course_sessions(user_ids):
     """
     Returns the (user_id, course_session_id) pairs assigned to the users'
-    collections. Ignores `is_active`, as `_check_course_session_permissions` does.
+    collections. Ignores `is_active`, as `CourseSessionContextSerializer` does.
     """
     return set(
         CourseSessionAssignment.objects.filter(
