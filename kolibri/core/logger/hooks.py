@@ -59,8 +59,8 @@ class SessionTypeHook(KolibriHook):
     @abstractmethod
     def permission_classes(self):
         """
-        DRF permission classes, whose has_object_permission is given a ContentSessionLog when a
-        session starts (the log is unsaved) and on every update
+        DRF permission classes, checked when a session starts and on every update.
+        has_object_permission is given the ContentSessionLog, which is unsaved at the start
         """
 
     @classmethod
