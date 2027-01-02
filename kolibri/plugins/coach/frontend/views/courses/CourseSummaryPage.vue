@@ -390,7 +390,7 @@
   import CoachAppBarPage from '../CoachAppBarPage.vue';
   import useCourseSession from '../../composables/useCourseSession';
   import useClassSummary from '../../composables/useClassSummary.js';
-  import useCourseNotificationPolling from '../../composables/useCourseNotificationPolling';
+  import useNotificationRefresh from '../../composables/useNotificationRefresh';
   import { TestType, UnitPhase } from '../../constants/courseConstants';
   import UnitReportResource from '../../apiResources/unitReport';
   import { deriveUnitReportInfo } from '../../utils/scoreBucketing';
@@ -678,7 +678,11 @@
         }
       });
 
-      useCourseNotificationPolling(store, courseSessionId, fetchAllUnitReports);
+      useNotificationRefresh(
+        store,
+        n => n.course_session_id === courseSessionId.value,
+        fetchAllUnitReports,
+      );
 
       const activeUnitReport = computed(() => unitReportInfo.value[activeUnit.value?.id] || null);
       const activeUnitTotalLearners = computed(
