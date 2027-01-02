@@ -11,10 +11,8 @@ import logger from 'kolibri-logging';
 
 const logging = logger.getLogger(__filename);
 
-// The refs are defined in the outer scope so they can be used as a shared store
+// The ref is defined in the outer scope so it can be used as a shared store
 const channelsMap = ref({});
-
-const localChannelsCache = ref([]);
 
 function storeChannels(channels) {
   for (const channel of channels) {
@@ -29,9 +27,6 @@ function fetchChannels(params) {
   }
   return ChannelResource.list({ available: true, ...params }).then(channels => {
     storeChannels(channels);
-    if (Object.keys(params).length === 0) {
-      set(localChannelsCache, channels);
-    }
     return channels;
   });
 }
@@ -85,7 +80,6 @@ function getChannelTitle(channelId) {
 export default function useChannels() {
   return {
     channelsMap,
-    localChannelsCache,
     fetchChannels,
     getChannelThumbnail,
     getChannelTitle,

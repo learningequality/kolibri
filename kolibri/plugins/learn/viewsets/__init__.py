@@ -187,25 +187,20 @@ class LearnHomePageHydrationView(APIView):
             # resource is actively in-progress (0 < progress < 1); suppressed when
             # the user has in-progress classroom work to focus on (b6d46e2822).
             if not classrooms or not any(_resumable_resources(classrooms)):
+                params = {
+                    "resume": True,
+                    "max_results": 12,
+                    "ordering": "-last_interacted",
+                    "exclude_course_ancestry": True,
+                }
+                base_languages = request.query_params.get("base_languages")
+                if base_languages:
+                    params["base_languages"] = base_languages
                 resumable_resources = UserContentNodeViewset.serialize_list(
-                    request,
-                    {
-                        "resume": True,
-                        "max_results": 12,
-                        "ordering": "-last_interacted",
-                        "exclude_course_ancestry": True,
-                    },
+                    request, params
                 )
                 resumable_resources_progress = (
-                    ContentNodeProgressViewset.serialize_list(
-                        request,
-                        {
-                            "resume": True,
-                            "max_results": 12,
-                            "ordering": "-last_interacted",
-                            "exclude_course_ancestry": True,
-                        },
-                    )
+                    ContentNodeProgressViewset.serialize_list(request, params)
                 )
 
         return Response(

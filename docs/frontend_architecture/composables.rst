@@ -85,11 +85,10 @@ For state that needs to be shared globally across components, define refs/reacti
 
 .. code-block:: javascript
 
-  import { ref, reactive } from 'vue';
+  import { reactive } from 'vue';
 
   // Module-level state - shared across all consumers
   const channelsMap = reactive({});
-  const localChannelsCache = ref([]);
 
   export default function useChannels() {
     // Functions that operate on shared state
@@ -99,7 +98,6 @@ For state that needs to be shared globally across components, define refs/reacti
 
     return {
       channelsMap,       // Shared reactive state
-      localChannelsCache, // Shared ref
       fetchChannels,
     };
   }
