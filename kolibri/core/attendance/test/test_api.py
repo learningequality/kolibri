@@ -225,6 +225,35 @@ class AttendanceSessionAPITestCase(APITestCase):
         self.assertEqual(record.user, self.learner)
         self.assertTrue(record.present)
 
+    @parameterized.expand([("post",), ("put",), ("patch",)])
+    def test_session_rejects_duplicate_users_without_saving(self, method):
+        self._login(self.coach)
+        session = None
+        if method != "post":
+            session = self._create_session()
+            AttendanceRecord.objects.create(
+                attendance_session=session, user=self.learner, present=False
+            )
+        url = _session_list_url() if method == "post" else _session_detail_url(session.id)
+        response = getattr(self.client, method)(
+            url,
+            {
+                "collection": self.classroom.id,
+                "attendance_records": [
+                    {"user": self.learner.id, "present": True},
+                    {"user": self.learner.id, "present": False},
+                ],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(AttendanceSession.objects.count(), int(session is not None))
+        self.assertEqual(AttendanceRecord.objects.count(), int(session is not None))
+        if session is not None:
+            record = AttendanceRecord.objects.get(attendance_session=session)
+            self.assertFalse(record.present)
+
     # ---- READ (GET list) ----
 
     def test_coach_can_list_sessions(self):
