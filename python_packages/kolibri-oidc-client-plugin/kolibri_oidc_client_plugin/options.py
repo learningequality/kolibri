@@ -35,5 +35,25 @@ option_spec = {
             "default": "",
             "envvars": ("KOLIBRI_OIDC_JWKS_URI",),
         },
+        "VERIFY_SSL": {
+            "type": "boolean",
+            "default": False,
+            "envvars": ("KOLIBRI_OIDC_VERIFY_SSL",),
+        },
+        "SCOPES": {
+            "type": "string",
+            "default": "openid profile email",
+            "envvars": ("KOLIBRI_OIDC_SCOPES",),
+        },
+        "USERNAME_CLAIM": {
+            "type": "string",
+            "default": "",
+            "envvars": ("KOLIBRI_OIDC_USERNAME_CLAIM",),
+        },
+        "ALLOWED_DOMAINS": {
+            "type": "string",
+            "default": "",
+            "envvars": ("KOLIBRI_OIDC_ALLOWED_DOMAINS",),
+        },
     }
 }

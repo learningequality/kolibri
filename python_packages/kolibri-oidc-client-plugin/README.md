@@ -109,6 +109,34 @@ KOLIBRI_OIDC_ENDSESSION_ENDPOINT
 KOLIBRI_OIDC_CLIENT_URL
 ```
 
+### Additional options
+
+You can configure SSL verification, requested scopes, the claim used for Kolibri usernames, and allowed Google Workspace hosted domains in the `[OIDCClient]` section of `$KOLIBRI_HOME/options.ini` or via environment variables:
+
+In the `options.ini` file:
+
+```ini
+[OIDCClient]
+VERIFY_SSL = false
+SCOPES = openid profile email
+USERNAME_CLAIM =
+ALLOWED_DOMAINS =
+```
+
+Or, as environment variables:
+
+```
+KOLIBRI_OIDC_VERIFY_SSL
+KOLIBRI_OIDC_SCOPES
+KOLIBRI_OIDC_USERNAME_CLAIM
+KOLIBRI_OIDC_ALLOWED_DOMAINS
+```
+
+- `VERIFY_SSL`: Boolean controlling whether SSL certificates are verified for requests to the OIDC provider (defaults to `false`).
+- `SCOPES`: Space-separated OAuth scopes requested from the provider (defaults to `openid profile email`).
+- `USERNAME_CLAIM`: Claim name used for the Kolibri username (for example, `email`). When empty, the plugin falls back to `nickname` and then `username`.
+- `ALLOWED_DOMAINS`: Comma-separated list of allowed hosted domains (for example, `example.org, other.edu`). When non-empty, the verified ID token must include `email_verified: true` and an `hd` claim matching one of the listed domains (case-insensitive); otherwise login is rejected.
+
 ### Ending session in the OIDC provider from kolibri
 If kolibri >= 0.14 is used, kolibri will be able to end the user session in the OIDC provider when the use logs out.
 For it to work correctly, the `ENDSESSION_ENDPOINT` must contain the OIDC provider url to end the session and another option: `CLIENT_URL` must be set containing the exact base url of the server running Kolibri, for example: http://localhost:9000 . This feature is available only if kolibri version >= 0.14
